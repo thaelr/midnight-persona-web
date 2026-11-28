@@ -121,7 +121,7 @@ export function createGateway(getToken: () => Promise<string | null>, options: G
         const code = isRecord(data) && typeof data.error === 'string' ? data.error : 'http_error';
         throw new ApiError(response.status, code, isRecord(data) ? publicErrorDetails(data) : {});
       }
-      if (!isRecord(data)||!validCriticalResponse(path,data)) throw new ApiError(response.status, 'invalid_response');
+      if (!isRecord(data)||!validCriticalResponse(path,data,method)) throw new ApiError(response.status, 'invalid_response');
       return data as T;
     };
     try {
@@ -159,6 +159,7 @@ export function createGateway(getToken: () => Promise<string | null>, options: G
     catalog: (chatCode?: string,signal?:AbortSignal) => request<Catalog>('GET', '/web/commerce/catalog', undefined, { chat_code: chatCode },false,signal),
     entitlements: (signal?:AbortSignal) => request<Entitlements>('GET', '/web/commerce/entitlements',undefined,undefined,false,signal),
     createPurchase: (input: PurchaseInput) => request<PurchaseResult>('POST', '/web/commerce/purchases', input),
+    purchaseByClient: (id:string)=>request<Purchase>('GET','/web/commerce/purchases',undefined,{client_message_id:id}),
     purchase: (id: string) => request<Purchase>('GET', `/web/commerce/purchases/${encodeURIComponent(id)}`),
     gallery: (code: string,signal?:AbortSignal) => request<Gallery>('GET', `${chatPath(code)}/media`,undefined,undefined,false,signal),
     unlockMedia: (code: string, id: string, input: UnlockInput) => request<UnlockResult>('POST', `${chatPath(code)}/media/${encodeURIComponent(id)}/unlock`, input),
@@ -166,7 +167,7 @@ export function createGateway(getToken: () => Promise<string | null>, options: G
     photoPanelAction:(code:string,anchor:string,input:{client_message_id:string;action:'photo_prev'|'photo_next'|'photo_regen';current_media_id?:string})=>request<PhotoPanel>('POST',`${chatPath(code)}/media/${encodeURIComponent(anchor)}/panel`,input),
     continuation: (code: string) => request<Continuation>('GET', `${chatPath(code)}/continuation`),
     videoAvailability: (code:string,mediaId:string)=>request<VideoAvailability>('GET',`${chatPath(code)}/media/${encodeURIComponent(mediaId)}/video`),
-    requestVideo: (code:string,mediaId:string,clientId:string)=>request<VideoDelivery>('POST',`${chatPath(code)}/media/${encodeURIComponent(mediaId)}/video`,{client_message_id:clientId}),
+    requestVideo: (code:string,mediaId:string,clientId:string,videoId?:string)=>request<VideoDelivery>('POST',`${chatPath(code)}/media/${encodeURIComponent(mediaId)}/video`,{client_message_id:clientId,...(videoId?{video_id:videoId}:{})}),
     videoDelivery: (id:string)=>request<VideoDelivery>('GET',`/web/commerce/video-deliveries/${encodeURIComponent(id)}`),
     summaries:()=>request<{chats:ChatSummary[]}>('GET','/web/chat-summaries'),
     markRead:(code:string,messageId:string)=>request<{read:boolean}>('POST',`${chatPath(code)}/read`,{message_id:messageId}),

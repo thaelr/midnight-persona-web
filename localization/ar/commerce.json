@@ -1,0 +1,85 @@
+{
+  "Action accepted": "تم قبول الطلب",
+  "Action accepted. The result will appear in your conversation.": "تم قبول الطلب. ستظهر النتيجة في محادثتك.",
+  "Action completed": "تم تنفيذ الطلب",
+  "Another tab already has a new request. Close and reopen this window to refresh its status.": "يوجد طلب جديد بالفعل في علامة تبويب أخرى. أغلق هذه النافذة وافتحها مجددًا لتحديث الحالة.",
+  "Awaiting payment": "بانتظار الدفع",
+  "Check again": "تحقق مجددًا",
+  "Check the previous request first.": "تحقق من الطلب السابق أولًا.",
+  "Checkout expired": "انتهت مهلة الدفع",
+  "Completed": "مكتمل",
+  "Completing your purchase…": "جارٍ إتمام عملية الشراء…",
+  "Confirm purchase": "تأكيد الشراء",
+  "Confirming the checkout status…": "جارٍ التحقق من حالة الدفع…",
+  "Continue": "متابعة",
+  "Could not load this offer.": "تعذر تحميل هذا العرض.",
+  "Could not prepare a new purchase.": "تعذر تجهيز عملية شراء جديدة.",
+  "Could not update the status. Checking again…": "تعذر تحديث الحالة. جارٍ التحقق مجددًا…",
+  "Could not use this benefit.": "تعذر استخدام هذه الميزة.",
+  "Loading the offer…": "جارٍ تحميل العرض…",
+  "New purchase": "شراء جديد",
+  "No free benefit is available. Choose a payment method.": "لا توجد ميزة مجانية متاحة. اختر طريقة الدفع.",
+  "One moment…": "لحظة…",
+  "Open checkout": "الانتقال للدفع",
+  "Payment method": "طريقة الدفع",
+  "Payment received": "تم استلام الدفع",
+  "Photo unlocked": "تم فتح الصورة",
+  "Preparing checkout…": "جارٍ تجهيز الدفع…",
+  "Price": "السعر",
+  "product_types": {
+    "base": {
+      "title": "Base · {days} يومًا",
+      "description": "مزايا Base وفق شروط الاشتراك الحالية."
+    },
+    "full": {
+      "title": "30 يومًا + فيديو",
+      "description": "مزايا Base بالإضافة إلى فيديوهات جديدة بلا حدود في جميع المحادثات. وتبقى الفيديوهات التي حصلت عليها محفوظة في سجل المحادثة."
+    },
+    "photo": {
+      "title": "فتح صورة",
+      "description": "افتح الصورة في هذه المحادثة."
+    },
+    "video_pass": {
+      "title": "محادثة وصور وفيديو لمدة {days} يومًا",
+      "description": "رسائل بلا حدود، وصور مجانية، وجميع الفيديوهات المتاحة في المشهد الحالي من هذه المحادثة لمدة {days} يومًا."
+    },
+    "scene_unlock": {
+      "title": "محادثة وصور لمدة {days} يومًا",
+      "description": "رسائل بلا حدود وصور مجانية في المشهد الحالي من هذه المحادثة لمدة {days} يومًا."
+    },
+    "video_unlock": {
+      "title": "تحريك الصورة",
+      "description": "فيديو واحد للصورة التي اخترتها. سيبقى الفيديو في سجل المحادثة لتتمكن من مشاهدته مجددًا."
+    },
+    "fast_scene_skip": {
+      "title": "تخطي مشهد Fast",
+      "description": "انتقل إلى المشهد التالي في وضع Fast."
+    },
+    "scene_unlock_upgrade": {
+      "title": "إضافة فيديوهات للمحادثة لمدة {days} يومًا",
+      "description": "أضف الفيديوهات المتاحة إلى المشهد الذي فتحته بالفعل بسعر خاص لمدة {days} يومًا.",
+      "discount_format": "{original} → {final} (خصم {percent}%)"
+    }
+  },
+  "Purchase": "شراء",
+  "Purchase completed": "اكتملت عملية الشراء",
+  "Purchase created": "تم إنشاء طلب الشراء",
+  "Purchase did not complete": "لم تكتمل عملية الشراء",
+  "Start a new purchase": "بدء عملية شراء جديدة",
+  "The action is still in progress.": "العملية لا تزال قيد التنفيذ.",
+  "The current purchase is still in progress.": "عملية الشراء الحالية لا تزال قيد التنفيذ.",
+  "The request could not be completed. A retry uses the same operation.": "تعذر إكمال الطلب. ستستخدم المحاولة التالية العملية نفسها.",
+  "There is no available payment method for this offer yet.": "لا تتوفر حاليًا طريقة دفع لهذا العرض.",
+  "This offer is currently unavailable.": "هذا العرض غير متاح حاليًا.",
+  "This payment needs support review.": "تحتاج عملية الدفع هذه إلى مراجعة فريق الدعم.",
+  "Use an available benefit": "استخدام ميزة متاحة",
+  "You can close this window. Your purchase status will be saved.": "يمكنك إغلاق هذه النافذة. ستبقى حالة الشراء محفوظة.",
+  "You’re all set": "كل شيء جاهز",
+  "Your benefits have been updated.": "تم تحديث مزاياك.",
+  "Your unfinished request is saved. Checking again does not create a second purchase.": "تم حفظ طلبك غير المكتمل. التحقق مجددًا لن ينشئ عملية شراء ثانية.",
+  "Discount": "خصم",
+  "Original price": "السعر الأصلي",
+  "Free": "مجانًا",
+  "Price unavailable": "السعر غير متاح",
+  "Duration in days": "المدة بالأيام"
+}

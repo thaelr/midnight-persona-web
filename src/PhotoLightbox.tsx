@@ -1,6 +1,6 @@
 import {useLayoutEffect, useRef, useState, type CSSProperties} from 'react';
 import {motion, useAnimationControls, useReducedMotion} from 'motion/react';
-import {useCopy} from './lib/localization';
+import {isArabic,useCopy,useLocalization} from './lib/localization';
 import {useOverlayBack} from './lib/overlayBack';
 import type {AuthorizedPhoto} from './lib/photoViewer';
 import {reducedTransition, sharedTransition, shortTransition} from './lib/motion';
@@ -77,6 +77,7 @@ function PhotoFrame({photo, thumbnail, direction, onFailure}: {
 export function PhotoLightbox({photos, selectedId, source, onSelect, onClose}: Props) {
   const t = useCopy();
   const reduced = useReducedMotion();
+  const axis = isArabic(useLocalization().language) ? -1 : 1;
   const dialog = useRef<HTMLDialogElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const controls = useAnimationControls();
@@ -148,7 +149,7 @@ export function PhotoLightbox({photos, selectedId, source, onSelect, onClose}: P
     onClick={event => {if (event.target === event.currentTarget) requestClose();}}
     onKeyDown={event => {
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-        event.preventDefault(); event.stopPropagation(); move(event.key === 'ArrowLeft' ? -1 : 1);
+        event.preventDefault(); event.stopPropagation(); move(event.key === 'ArrowLeft' ? -axis : axis);
       }
     }}>
     <button autoFocus className="chat-lightbox-close chat-icon" onClick={requestClose}
@@ -158,10 +159,10 @@ export function PhotoLightbox({photos, selectedId, source, onSelect, onClose}: P
       <motion.div className="photo-lightbox-gesture" drag={closing ? false : 'x'}
         dragConstraints={{left: 0, right: 0}} dragElastic={reduced ? 0 : .12} dragMomentum={false}
         onDragEnd={(_, info) => {
-          if (Math.abs(info.offset.x) > 45 && Math.abs(info.offset.x) > Math.abs(info.offset.y) * 1.25) move(info.offset.x < 0 ? 1 : -1);
+          if (Math.abs(info.offset.x) > 45 && Math.abs(info.offset.x) > Math.abs(info.offset.y) * 1.25) move(info.offset.x * axis < 0 ? 1 : -1);
         }}>
         {photo && <PhotoFrame key={`${photo.id}:${photo.url}`} photo={photo} thumbnail={thumbnail}
-          direction={direction} onFailure={() => {failedUrl.current = photo.url;}}/>}
+          direction={direction * axis} onFailure={() => {failedUrl.current = photo.url;}}/>}
       </motion.div>
     </motion.div>
     {photos.length > 1 && <nav className="chat-lightbox-navigation" aria-label={t('Полученные фотографии', 'Received photos')}>

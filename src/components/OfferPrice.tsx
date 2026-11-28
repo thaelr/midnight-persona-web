@@ -6,9 +6,10 @@ type PriceDetails=Pick<Product,'price'>&Partial<Pick<Product,'original_price'|'p
 export function OfferPrice({product,price=product.upgrade?.price??product.price}:{product:PriceDetails;price?:Product['price']}){
   const t=useCopy('commerce');
   const original=product.original_price;
-  const discounted=product.purchase_variant==='scene_unlock_upgrade'&&original&&(product.discount_percent??0)>0;
+  const discounted=original&&price&&original.currency===price.currency&&!product.upgrade&&
+    Number.isFinite(Number(original.amount))&&Number(original.amount)>Number(price.amount);
   return <>{discounted&&<><del aria-label={t('Исходная цена','Original price')}>{original.amount} {original.currency}</del>{' '}</>}
     {price?`${price.amount} ${price.currency}`:'—'}
-    {discounted&&<> · {t('Скидка','Discount')} {product.discount_percent}%</>}
+    {discounted&&(product.discount_percent??0)>0&&<> · {t('Скидка','Discount')} {product.discount_percent}%</>}
   </>;
 }

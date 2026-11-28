@@ -78,5 +78,8 @@
   "Your benefits have been updated.": "Your benefits have been updated.",
   "Your unfinished request is saved. Checking again does not create a second purchase.": "Your unfinished request is saved. Checking again does not create a second purchase.",
   "Discount": "Discount",
-  "Original price": "Original price"
+  "Original price": "Original price",
+  "Duration in days": "Duration in days",
+  "Free": "Free",
+  "Price unavailable": "Price unavailable"
 }

@@ -52,3 +52,16 @@ test('PWA checks once after a background hour, defers drafts, and reloads once a
  setActivity('test-draft',false);assert.equal(activations,1);restored();
  for(const [key,value]of Object.entries(previous))Object.defineProperty(globalThis,key,{value,configurable:true});
 });
+
+test('media and Commerce reject malformed eligibility and premature or private media URLs',()=>{
+ const receipt={delivery_id:'d',video_id:'v',ready_at:null,status:'queued',access_path:'/web/commerce/video-deliveries/d'};
+ assert.equal(validCriticalResponse('/web/commerce/video-deliveries/d',receipt),true);
+ assert.equal(validCriticalResponse('/web/commerce/video-deliveries/d',{...receipt,video_url:'https://storage.example/early'}),false);
+ assert.equal(validCriticalResponse('/web/chats/c/media',{media:[{media_id:'p',unlocked:false,photo_url:'https://storage.example/closed'}]}),false);
+ assert.equal(validCriticalResponse('/web/commerce/catalog',{products:[{sku:'pass',providers:[],free_available:'true'}]}),false);
+ assert.equal(validCriticalResponse('/web/commerce/purchases',{available:true,fulfilled:true,feature_key:'video_pass',video_delivery_id:10},'POST'),false);
+ const offer={media_id:'p',video_id:'v',animation_available:true,full_active:false,video_pass_active:false,gift_available:true,panel_delivered:true,scene_session_id:'s'};
+ assert.equal(validCriticalResponse('/web/chats/c/media/p/video',offer),true);
+ assert.equal(validCriticalResponse('/web/chats/c/media/p/video',offer,'POST'),false);
+ assert.equal(validCriticalResponse('/web/chats/c/media/p/video',{...offer,gift_available:1}),false);
+});

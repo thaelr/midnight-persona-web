@@ -270,7 +270,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Recover an existing checkout receipt by the original client request ID
+         * @description Looks up only this authenticated account’s submitted checkout, including durable retry aliases. Unknown IDs return 404. This read never creates a checkout.
+         */
+        get: operations["getWebPurchaseByClientId"];
         put?: never;
         /**
          * Create or recover an idempotent server-priced purchase
@@ -869,6 +873,8 @@ export interface components {
             purchase_variant?: "standard" | "scene_unlock_upgrade";
             discount_percent?: number;
             scene_session_id?: string | null;
+            /** @description Access currently offers a free redemption for this feature. */
+            free_available?: boolean;
         };
         Catalog: {
             products: components["schemas"]["Product"][];
@@ -972,7 +978,7 @@ export interface components {
                 /** @description Stable ID of this photo panel in the owned chat and scene. */
                 panel_id?: string;
             })[];
-            /** @description Unfinished Web deliveries in this chat, including previous scenes. Recover their existing IDs through the access endpoint; never create replacement purchases. */
+            /** @description Owned delivery receipts in creation order, including sequential clips attached to the same photo panel. */
             video_deliveries?: components["schemas"]["VideoDelivery"][];
         };
         /** @description Existing/free feature right; no external checkout. A fast skip remains unfulfilled until the engine commits its scene reset. */
@@ -981,11 +987,13 @@ export interface components {
             available: true;
             fulfilled: boolean;
             /** @enum {string} */
-            feature_key: "scene_unlock" | "fast_scene_skip";
+            feature_key: "scene_unlock" | "fast_scene_skip" | "video_pass" | "video_unlock";
             /** Format: uuid */
             operation_id?: string;
             /** @enum {string} */
             reason?: "already_entitled";
+            /** Format: uuid */
+            video_delivery_id?: string;
         };
         VideoAvailability: {
             /** Format: uuid */
@@ -998,6 +1006,8 @@ export interface components {
             panel_delivered: boolean;
             scene_session_id: string | null;
             delivery?: components["schemas"]["VideoDelivery"];
+            /** @description Access authorizes this video request using an existing gift. */
+            gift_available?: boolean;
         };
         /** @description An owned delivery journal entry. Paired deliveries stay in their existing photo panel; legacy unpaired deliveries remain playable in chat history. Each access issues a fresh signed Storage URL valid for 120 seconds, including after subscription or scene changes. An uncertain initial delivery is not automatically repeated. */
         VideoDelivery: {
@@ -1025,6 +1035,11 @@ export interface components {
             same_photo?: boolean | null;
             panel_id?: string | null;
             scene_session_id?: string | null;
+            /**
+             * Format: date-time
+             * @description Ledger timestamp for historical playback even if the originating panel is unavailable.
+             */
+            created_at?: string | null;
         };
         VideoDeliveredData: {
             id: string;
@@ -2792,6 +2807,118 @@ export interface operations {
             };
         };
     };
+    getWebPurchaseByClientId: {
+        parameters: {
+            query: {
+                client_message_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Purchase"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Invalid or expired Supabase bearer */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Payment required; select a configured Web provider */
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Consent required or unsupported login provider */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Owned resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Bootstrap required or conflicting client_message_id */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Existing account or dialogue limit exceeded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal failure without private details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Provider service failure */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     createPurchase: {
         parameters: {
             query?: never;
@@ -2814,6 +2941,11 @@ export interface operations {
                      * @enum {string}
                      */
                     subscription_change?: "renew" | "upgrade";
+                    /**
+                     * Format: uuid
+                     * @description Expected server-selected clip for the displayed photo offer. A changed selection is rejected.
+                     */
+                    video_id?: string;
                 };
             };
         };
@@ -3478,6 +3610,11 @@ export interface operations {
             content: {
                 "application/json": {
                     client_message_id: string;
+                    /**
+                     * Format: uuid
+                     * @description Expected server-selected clip for the displayed photo offer. A changed selection is rejected.
+                     */
+                    video_id?: string;
                 };
             };
         };

@@ -16,7 +16,7 @@ test('new locale matching and missing-copy fallback do not restrict types to RU/
  assert.equal(translatePair('fr',{Save:'Enregistrer'},'Сохранить','Save'),'Enregistrer');assert.equal(translatePair('fr',{},'Сохранить','Save'),'Save');
 });
 test('reset mode, profile text, providerless feature and paid-video receipt use exact contracts',async()=>{
- const calls:Array<{url:string;body:unknown}>=[];const g=createGateway(async()=>'token',{baseUrl:'https://gateway.example.test',fetchImpl:async(url,init)=>{calls.push({url:String(url),body:init?.body?JSON.parse(String(init.body)):null});return Response.json(String(url).endsWith('/web/me')?{user_id:'test-user',language:'en',age_confirmed_at:null,terms_accepted_at:null,needs_language_selection:false,entitlements:{}}:String(url).endsWith('/purchases')?{available:true,fulfilled:true}:{});}});
+ const calls:Array<{url:string;body:unknown}>=[];const g=createGateway(async()=>'token',{baseUrl:'https://gateway.example.test',fetchImpl:async(url,init)=>{calls.push({url:String(url),body:init?.body?JSON.parse(String(init.body)):null});return Response.json(String(url).endsWith('/web/me')?{user_id:'test-user',language:'en',age_confirmed_at:null,terms_accepted_at:null,needs_language_selection:false,entitlements:{}}:String(url).endsWith('/purchases')?{available:true,fulfilled:true,feature_key:'scene_unlock'}:String(url).includes('/video-deliveries/')?{delivery_id:'receipt',video_id:'video',status:'queued',ready_at:null,access_path:'/web/commerce/video-deliveries/receipt'}:{});}});
  await g.reset('c1234567',{client_message_id:'same',scene_mode:'roleplay'});await g.updateProfile({display_name:'Name',profile_text:'A note'});await g.createPurchase({client_message_id:'benefit',chat_code:'c1234567',sku:'server-feature'});await g.videoDelivery('receipt');
  assert.deepEqual(calls[0].body,{client_message_id:'same',scene_mode:'roleplay'});assert.deepEqual(calls[1].body,{display_name:'Name',profile_text:'A note'});assert.equal(Object.hasOwn(calls[2].body as object,'provider'),false);assert.match(calls[3].url,/video-deliveries\/receipt$/);
 });
@@ -49,7 +49,20 @@ test('Full succeeds but a stale photo panel ends animation recovery with one exp
 });
 
 test('photopanel actions preserve server anchor, current selection and retry ID without sending a photo URL',async()=>{
- const calls:Array<{url:string;body:unknown}>=[];const g=createGateway(async()=>'token',{baseUrl:'https://gateway.example.test',fetchImpl:async(url,init)=>{calls.push({url:String(url),body:init?.body?JSON.parse(String(init.body)):null});return Response.json({media_id:'selected',photo_url:null,unlocked:false,scene_session_id:'scene',actions:{previous:false,next:false,more:false}});}});
+ const calls:Array<{url:string;body:unknown}>=[];const g=createGateway(async()=>'token',{baseUrl:'https://gateway.example.test',fetchImpl:async(url,init)=>{calls.push({url:String(url),body:init?.body?JSON.parse(String(init.body)):null});return Response.json({media_id:'selected',photo_url:null,unlocked:false,position:null,count:0,scene_session_id:'scene',actions:{previous:false,next:false,more:false}});}});
  await g.photoPanel('c1234567','anchor','selected');const input={client_message_id:'persistent-panel-request',action:'photo_regen' as const,current_media_id:'selected'};await g.photoPanelAction('c1234567','anchor',input);await g.photoPanelAction('c1234567','anchor',input);
  assert.match(calls[0].url,/\/media\/anchor\/panel\?current_media_id=selected$/);assert.deepEqual(calls[1].body,input);assert.deepEqual(calls[2].body,input);assert.equal(Object.hasOwn(calls[1].body as object,'photo_url'),false);
+});
+
+test('checkout acknowledgement recovery only looks up a submitted ID and never posts from storage',async()=>{
+ const storage=new MemoryStorage(),clientMessageId='12000000-0000-4000-8000-000000000001';
+ storage.setItem('own:unsubmitted',JSON.stringify({clientMessageId,provider:'test'}));
+ storage.setItem('own:malformed','{');
+ storage.setItem('own:confirmed',JSON.stringify({clientMessageId,provider:'test',submittedSku:'plan'}));
+ let reads=0;
+ const gateway={purchaseByClient:async(id:string)=>{reads++;assert.equal(id,clientMessageId);throw new ApiError(404,'purchase_not_found');},
+  createPurchase:()=>assert.fail('storage cannot initiate a checkout'),purchase:()=>assert.fail('unknown receipt')} as unknown as Gateway;
+ await recoverPurchases(gateway,storage,'own:',()=>assert.fail('not settled'));
+ await recoverPurchases(gateway,storage,'own:',()=>assert.fail('not settled'));
+ assert.equal(reads,1);assert.equal(JSON.parse(storage.getItem('own:confirmed')!).purchaseId,undefined);
 });

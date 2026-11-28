@@ -6,6 +6,7 @@ const neutral='<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800">
 async function visualFixture(context:BrowserContext){
  const requests=await mockApp(context);
  await context.route('**/neutral.svg*',r=>r.fulfill({contentType:'image/svg+xml',body:neutral}));
+ await context.route('**/menu_gallery/*',r=>r.fulfill({contentType:'image/svg+xml',body:neutral}));
  return requests;
 }
 async function settled(page:Page){await expect(page.locator('.catalog-motion-root')).toHaveAttribute('data-catalog-moving','false');}
@@ -28,7 +29,7 @@ test('motion: continuous carousel, loop, interruption and axis isolation',async(
  const ids=await page.locator('[data-catalog-id]').evaluateAll(items=>items.map(item=>item.getAttribute('data-catalog-id')));expect(new Set(ids).size).toBe(ids.length);
  expect(ids.length).toBeLessThanOrEqual(5);
  await page.setViewportSize({width:1440,height:900});await settled(page);
- expect(await page.locator('.catalog-card-motion').evaluateAll(nodes=>nodes.filter(n=>Number(getComputedStyle(n).opacity)>.1).length)).toBeGreaterThanOrEqual(3);
+ await expect.poll(()=>page.locator('.catalog-card-motion').evaluateAll(nodes=>nodes.filter(n=>Number(getComputedStyle(n).opacity)>.1).length)).toBeGreaterThanOrEqual(3);
 });
 
 test('motion: selected image survives Grid/Swipe, detail and return',async({context,page})=>{
@@ -75,26 +76,54 @@ test('motion: Drawer swipe, Back, focus and sequential purchase keep one history
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
 
-test('motion: Intro finishes current cycle, Ambient persists, missing media is safe',async({context,page})=>{
- await visualFixture(context);let release:()=>void=()=>{};const ready=new Promise<void>(resolve=>release=resolve);
- await context.route('**/config.json',r=>r.fulfill({json:{apiBaseUrl:'https://gateway.test',supabaseUrl:'https://mp-test.supabase.co',supabasePublishableKey:'fixture-public-key',introVideo:origin+'/intro.webm',ambientVideo:origin+'/ambient.webm'}}));
- await context.route('**/web/auth/bootstrap',async r=>{await ready;await r.fulfill({json:profile});});
- await context.route('**/*.webm',()=>{});
- await page.goto('/',{waitUntil:'domcontentloaded'});const intro=page.locator('[data-background=intro]');await expect(intro).toHaveCount(1);await expect(intro).toHaveJSProperty('loop',true);await expect(page.locator('[data-background=ambient]')).toHaveCount(0);
- release();await expect(page.getByRole('heading',{name:'Who tonight?'})).toBeVisible();await expect(intro).toHaveJSProperty('loop',false);
- const ambient=page.locator('[data-background=ambient]');await expect(ambient).toHaveAttribute('preload','metadata');await expect(ambient).toHaveJSProperty('paused',true);
- await intro.dispatchEvent('ended');await expect(intro).toHaveCount(0);await ambient.evaluate(el=>el.setAttribute('data-continuity','same'));
- await page.getByRole('button',{name:'Profile',exact:true}).click();await expect(ambient).toHaveAttribute('data-continuity','same');
- await ambient.dispatchEvent('error');await expect(ambient).toHaveCount(0);await expect(page.getByText('Test reader')).toBeVisible();
+const videoConfig={apiBaseUrl:'https://gateway.test',supabaseUrl:'https://mp-test.supabase.co',supabasePublishableKey:'fixture-public-key',
+ introVideo:'/assets/video/intro-desktop.mp4',introVideoMobile:'/assets/video/intro-mobile.mp4',
+ ambientVideo:'/assets/video/ambient-desktop.mp4',ambientVideoMobile:'/assets/video/ambient-mobile.mp4'};
+
+test('motion: Intro finishes once, Ambient stays mounted and missing media reveals the poster',async({context,page})=>{
+ await visualFixture(context);
+ await context.route('**/config.json',route=>route.fulfill({json:videoConfig}));
+ let release!:()=>void;
+ const bootstrap=new Promise<void>(resolve=>release=resolve);
+ await context.route('**/web/auth/bootstrap',async route=>{await bootstrap;await route.fulfill({json:profile});});
+ const files:string[]=[];
+ page.on('request',request=>{if(request.url().endsWith('.mp4'))files.push(new URL(request.url()).pathname);});
+ await page.goto('/',{waitUntil:'domcontentloaded'});
+ const intro=page.locator('[data-background=intro]'),ambient=page.locator('[data-background=ambient]');
+ await expect(page.locator('.ambient img')).toBeVisible();
+ await expect(intro).toHaveJSProperty('loop',false);
+ await expect.poll(()=>intro.evaluate(node=>(node as HTMLVideoElement).currentTime)).toBeGreaterThan(.1);
+ await expect(ambient).toHaveCount(0);
+ expect([...new Set(files)]).toEqual([videoConfig.introVideo]);
+ await intro.evaluate(node=>node.setAttribute('data-continuity','first'));
+ release();
+ await expect(page.getByRole('heading',{name:'Who tonight?'})).toBeVisible();
+ await expect(intro).toHaveAttribute('data-continuity','first');
+ await intro.evaluate(node=>{const clip=node as HTMLVideoElement;clip.currentTime=clip.duration-2.3;});
+ await expect(ambient).toHaveAttribute('preload','metadata');
+ await expect(ambient).toHaveJSProperty('paused',true);
+ await expect(ambient).toHaveJSProperty('loop',true);
+ await expect(ambient).toHaveJSProperty('paused',false);
+ await expect(intro).toHaveCount(0);
+ await ambient.evaluate(node=>node.setAttribute('data-continuity','same'));
+ await page.getByRole('button',{name:'Profile',exact:true}).click();
+ await expect(ambient).toHaveAttribute('data-continuity','same');
+ await ambient.dispatchEvent('error');
+ await expect(ambient).toHaveCount(0);
+ await expect(page.locator('.ambient img')).toBeVisible();
+ await expect(page.getByText('Test reader')).toBeVisible();
+ expect([...new Set(files)]).toEqual([videoConfig.introVideo,videoConfig.ambientVideo]);
 });
 
 test('motion: reduced motion and three stable visual states',async({context,page})=>{
- await visualFixture(context);await page.emulateMedia({reducedMotion:'reduce'});await page.setViewportSize({width:390,height:844});
- await page.goto('/');await expect(page.getByRole('heading',{name:'Character 1',exact:true})).toBeVisible();await page.evaluate(()=>document.fonts.ready);
- await expect(page.locator('[data-background]')).toHaveCount(0);await expect(page).toHaveScreenshot('catalog-mobile.png',{animations:'disabled'});
- await page.setViewportSize({width:1440,height:900});await expect(page).toHaveScreenshot('catalog-desktop.png',{animations:'disabled'});
+ await visualFixture(context);await context.route('**/config.json',route=>route.fulfill({json:videoConfig}));
+ const clips:string[]=[];page.on('request',request=>{if(request.url().endsWith('.mp4'))clips.push(request.url());});
+ await page.emulateMedia({reducedMotion:'reduce'});await page.setViewportSize({width:390,height:844});
+ await page.goto('/');await expect(page.getByRole('heading',{name:'Character 1, 26',exact:true})).toBeVisible();await page.evaluate(()=>document.fonts.ready);
+ await expect(page.locator('[data-background]')).toHaveCount(0);await expect(page.locator('.ambient img')).toBeVisible();expect(clips).toEqual([]);await expect(page).toHaveScreenshot('catalog-design-mobile.png',{animations:'disabled'});
+ await page.setViewportSize({width:1440,height:900});await expect(page).toHaveScreenshot('catalog-design-desktop.png',{animations:'disabled'});
  await page.setViewportSize({width:390,height:844});await page.getByRole('button',{name:'Profile',exact:true}).click();await page.getByRole('button',{name:'Support',exact:true}).click();
- await expect(page.getByRole('dialog')).toBeVisible();await expect(page).toHaveScreenshot('drawer-mobile.png',{animations:'disabled'});
+ await expect(page.getByRole('dialog')).toBeVisible();await expect(page).toHaveScreenshot('drawer-design-mobile.png',{animations:'disabled'});
  await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);
  await page.setViewportSize({width:320,height:568});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
@@ -108,7 +137,7 @@ test('motion: throttled spatial movement and rapid reversal',async({browser},tes
   await cdp.send('Emulation.setCPUThrottlingRate',{rate:4});
   await cdp.send('Network.enable');
   await cdp.send('Network.emulateNetworkConditions',{offline:false,latency:200,downloadThroughput:96000,uploadThroughput:48000});
-  await page.goto('/');await expect(page.getByRole('heading',{name:'Character 1',exact:true})).toBeVisible();
+  await page.goto('/');await expect(page.getByRole('heading',{name:'Character 1, 26',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Next character',exact:true}).click();
   await page.getByRole('button',{name:'Previous character',exact:true}).click({force:true});await settled(page);
   await expect(page.locator('.catalog-motion-root')).toHaveAttribute('data-catalog-active','1');

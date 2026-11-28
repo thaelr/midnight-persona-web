@@ -1,3 +1,5 @@
+import {OfferButton,subscriptionOffers} from './components/OfferButton';
+import './purchase.css';
 import {OfferPrice} from './components/OfferPrice';
 import {CopyIcon} from './components/Icons';
 import {useServerQuery,queryClient,serverKey,ServerContext} from './lib/queries';
@@ -17,12 +19,12 @@ import { Sheet } from './components/Sheet';
 import './account.css';
 
 type Language = string;
-export type PurchaseRequest = { sku: string; chatCode?: string; mediaId?: string; subscriptionChange?: 'upgrade'|'renew';animateMediaId?:string };
+export type PurchaseRequest = { sku: string; chatCode?: string; mediaId?: string; subscriptionChange?: 'upgrade'|'renew';animateMediaId?:string;videoId?:string };
 type Notify = (message: string) => void;
 
 
-function Row({ title, subtitle, icon, onClick, trailing }: { title: string; subtitle?: string; icon: Parameters<typeof CopyIcon>[0]['kind']; onClick: () => void; trailing?: string }) {
-  return <button type="button" className="account-row" onClick={onClick}>
+function Row({ title, subtitle, icon, onClick, trailing, expanded }: { title: string; subtitle?: string; icon: Parameters<typeof CopyIcon>[0]['kind']; onClick: () => void; trailing?: string; expanded?:boolean }) {
+  return <button type="button" className="account-row" aria-expanded={expanded} onClick={onClick}>
     <CopyIcon kind={icon}/><span className="account-row-copy"><strong>{title}</strong>{subtitle && <small>{subtitle}</small>}</span>
     {trailing && <span className="account-trailing">{trailing}</span>}<span aria-hidden="true">↗</span>
   </button>;
@@ -33,7 +35,6 @@ function safeUrl(value: string | undefined, protocols: string[] = ['https:']) {
   try { const url = new URL(value); return protocols.includes(url.protocol) ? url.href : null; } catch { return null; }
 }
 function message(_error: unknown, fallback: string) { return fallback; }
-function priceText(price: Product['price']) { return price ? `${price.amount} ${price.currency}` : '—'; }
 
 export function ProfileView({ gateway, profile, onProfile, onPurchase, notify, onLinkGoogle, language, chats, onLinked,onLogout }: {
   gateway: Gateway;
@@ -80,8 +81,11 @@ export function ProfileView({ gateway, profile, onProfile, onPurchase, notify, o
     free_scene_unlocks: t('Бесплатные разблокировки сцен', 'Free scene unlocks'),
     free_photo_unlocks: t('Бесплатные фотографии', 'Free photos'),
     free_fast_scene_skips: t('Бесплатные пропуски сцен', 'Free scene skips'),
+    free_video_unlocks: t('Бесплатные видео', 'Free videos'),
+    free_video_passes: t('Подарочные VideoPass', 'Gift VideoPasses'),
   };
   const balances = Object.entries(rights?.balances ?? {}).filter(([, value]) => value > 0);
+  const plans=subscriptionOffers(catalog?.products??[],rights,true);
   const currentPlan = catalog?.products.find(item => item.sku === profile.subscription_sku);
   const until = profile.subscription_until && !Number.isNaN(Date.parse(profile.subscription_until))
     ? new Intl.DateTimeFormat(language, { dateStyle: 'medium' }).format(new Date(profile.subscription_until)) : null;
@@ -90,32 +94,33 @@ export function ProfileView({ gateway, profile, onProfile, onPurchase, notify, o
   const email = config.supportEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(config.supportEmail) ? config.supportEmail : null;
 
   return <div className="account-page">
-    <header className="account-heading"><span className="account-eyebrow">{t('ТВОЯ СТОРОНА ИСТОРИИ','YOUR SIDE OF THE STORY')}</span><h1>{t('Твоя сторона', 'Your side')}<span>.</span></h1><p>{t('Всё личное — в одном месте.', 'All the personal things, in one place.')}</p></header>
+    <header className="section-heading"><h1>{t('Профиль','Profile')}</h1></header>
+    <div className="account-groups">
     <div className="account-card">
-      <Row title={profile.display_name || t('Как тебя зовут?', 'What should we call you?')} subtitle={t('Имя и заметка', 'Name and note')} icon="person" onClick={() => toggle('name')}/>
+      <Row title={profile.display_name || t('Как тебя зовут?', 'What should we call you?')} subtitle={t('Имя и заметка', 'Name and note')} icon="person" expanded={section==='name'} onClick={() => toggle('name')}/>
       {section === 'name' && <form className="account-expand" onSubmit={event => { event.preventDefault(); if (name.trim()) void patch({ display_name: name.trim(),profile_text:note }); }}>
         <label>{t('Твоё имя', 'Your name')}<input autoFocus value={name} onChange={event => setName(event.target.value)} maxLength={120} autoComplete="nickname" required/></label>
         <label>{t('Чего ты хочешь?', 'What are you looking for?')}<textarea value={note} onChange={event=>setNote(event.target.value)} maxLength={2000}/></label>
         <button className="account-primary" disabled={busy || !name.trim()}>{busy ? t('Сохраняем…', 'Saving…') : t('Сохранить', 'Save')}</button>
       </form>}
-      <Row title={t('Подписка', 'Subscription')} subtitle={[currentPlan?.title ?? (profile.subscription_sku ? t('Подписка','Subscription') : t('Без подписки', 'No subscription')),rights?.subscription_active?t('Активна','Active'):rights&&profile.subscription_sku?t('Истекла','Expired'):null,until].filter(Boolean).join(' · ')} icon="spark" onClick={() => toggle('subscription')}/>
+      <Row title={t('Подписка', 'Subscription')} subtitle={[currentPlan?.title ?? (profile.subscription_sku ? t('Подписка','Subscription') : t('Без подписки', 'No subscription')),rights?.subscription_active?t('Активна','Active'):rights&&profile.subscription_sku?t('Истекла','Expired'):null,until].filter(Boolean).join(' · ')} icon="spark" expanded={section==='subscription'} onClick={() => toggle('subscription')}/>
       {section === 'subscription' && <section className="account-expand" aria-label={t('Подписка', 'Subscription')}>
         {until && <p className="account-hint">{t('Срок действия: ', 'Valid until: ')}{until}</p>}
         {currentPlan?.description && <p>{currentPlan.description}</p>}
         {error && <p className="account-error" role="alert">{error}</p>}
         {!catalog && !error && <p className="account-hint" role="status">{t('Загружаем предложения…', 'Loading offers…')}</p>}
-        {catalog?.products.filter(item => item.kind === 'subscription').map(item => <button type="button" className="account-offer" key={item.sku} onClick={() => onPurchase(item.sku, undefined,undefined,item.upgrade?'upgrade':undefined)} disabled={Boolean(item.requires_chat) || !item.providers.length || !item.price}>
-          <span><strong>{item.title}</strong><small>{item.description}</small></span><span>{priceText(item.upgrade?.price??item.price)} ↗</span>
-        </button>)}
-        {catalog && !catalog.products.some(item => item.kind === 'subscription') && <p className="account-hint">{t('Сейчас нет доступных предложений подписки.', 'There are no subscription offers available right now.')}</p>}
+        {plans.map(item=><OfferButton key={item.sku} product={item} disabled={Boolean(item.requires_chat)}
+          actionLabel={item.upgrade?t('Улучшить подписку','Upgrade subscription'):rights?.subscription_active&&item.sku===rights.subscription_sku?t('Продлить подписку','Renew subscription'):undefined}
+          onSelect={()=>onPurchase(item.sku,undefined,undefined,item.upgrade?'upgrade':undefined)}/>)}
+        {catalog && !plans.length && <p className="account-hint">{t('Сейчас нет доступных предложений подписки.', 'There are no subscription offers available right now.')}</p>}
       </section>}
       {balances.length > 0 && <>
-        <Row title={t('Мои возможности', 'My benefits')} subtitle={balances.map(([key, count]) => `${balanceNames[key] ?? t('Дополнительная возможность','Additional benefit')}: ${count}`).join(' · ')} icon="gift" onClick={() => toggle('benefits')}/>
+        <Row title={t('Мои возможности', 'My benefits')} subtitle={balances.map(([key, count]) => `${balanceNames[key] ?? t('Дополнительная возможность','Additional benefit')}: ${count}`).join(' · ')} icon="gift" expanded={section==='benefits'} onClick={() => toggle('benefits')}/>
         {section === 'benefits' && <div className="account-expand account-balances">{balances.map(([key, count]) => <div key={key}><span>{balanceNames[key] ?? t('Дополнительная возможность','Additional benefit')}</span><strong>{count}</strong></div>)}</div>}
       </>}
     </div>
     <div className="account-card account-connections">
-      <Row title={t('Связать с Telegram', 'Link Telegram')} subtitle={t('История, подписка и воспоминания', 'History, subscription and memories')} icon="link" onClick={() => toggle('telegram')}/>
+      <Row title={t('Связать с Telegram', 'Link Telegram')} subtitle={t('История, подписка и воспоминания', 'History, subscription and memories')} icon="link" expanded={section==='telegram'} onClick={() => toggle('telegram')}/>
       {section === 'telegram' && <div className="account-expand"><TelegramLink gateway={gateway} onLinked={onLinked}/></div>}
       <Row title={t('Вход через Google', 'Google sign-in')} subtitle={t('Сохрани доступ к своему профилю', 'Keep access to your profile')} icon="person" onClick={onLinkGoogle}/>
     </div>
@@ -124,7 +129,8 @@ export function ProfileView({ gateway, profile, onProfile, onPurchase, notify, o
       <Row title={t('Язык', 'Language')} trailing={languages.find(l=>l.locale===language)?.display_name??language} icon="globe" onClick={() => toggle('language')}/>
       <Row title={t('Поддержка', 'Support')} icon="help" onClick={() => toggle('support')}/>
     </div>
-    <div className="account-support"><a href="/terms">{t("Условия сервиса","Terms of service")}</a><a href="/privacy">{t("Конфиденциальность","Privacy policy")}</a><button onClick={onLogout}>{t("Выйти","Sign out")}</button></div><footer className="account-footer">MIDNIGHT PERSONA <span>{t('ПОСЛЕ ПОЛУНОЧИ. ТВОИ ПРАВИЛА.','AFTER HOURS, YOUR RULES.')}</span></footer>
+    <div className="account-support"><a href="/terms">{t("Условия сервиса","Terms of service")}</a><a href="/privacy">{t("Конфиденциальность","Privacy policy")}</a><button onClick={onLogout}>{t("Выйти","Sign out")}</button></div>
+    </div>
     {section === 'language' && <Sheet title={t('Язык', 'Language')} onClose={() => setSection(null)}>
       <div className="account-language" role="group" aria-label={t('Язык интерфейса', 'Interface language')}>
         {languages.map(({locale:value,display_name}) => <button type="button" key={value} className={language === value ? 'selected' : ''} disabled={busy} onClick={() => void patch({ language: value })}><span>{display_name}</span><span aria-hidden="true">{language === value ? '✓' : '○'}</span></button>)}
@@ -135,14 +141,14 @@ export function ProfileView({ gateway, profile, onProfile, onPurchase, notify, o
       <div className="account-support">
         {telegram && <div><a href={telegram} target="_blank" rel="noopener noreferrer"><span>Telegram</span><span>↗</span></a><button type="button" aria-label={t('Скопировать ссылку','Copy link')} onClick={()=>void navigator.clipboard.writeText(telegram).then(()=>notify(t('Адрес скопирован','Address copied'))).catch(()=>notify(t('Не удалось скопировать адрес','Could not copy the address')))}>⧉</button></div>}
         {email && <div><a href={`mailto:${email}`}>{email}</a><button type="button" aria-label={t('Скопировать email', 'Copy email')} onClick={() => void navigator.clipboard.writeText(email).then(() => notify(t('Адрес скопирован', 'Address copied'))).catch(() => notify(t('Не удалось скопировать адрес', 'Could not copy the address')))}>⧉</button></div>}
-        {faq && <a href={faq} target="_blank" rel="noopener noreferrer"><span>FAQ</span><span>↗</span></a>}
+        {faq && <a href={faq} target="_blank" rel="noopener noreferrer"><span>{t('FAQ','FAQ')}</span><span>↗</span></a>}
         {!telegram && !email && !faq && <p className="account-hint">{t('Контакты поддержки ещё не добавлены.', 'Support contact details have not been added yet.')}</p>}
       </div>
     </Sheet>}
   </div>;
 }
 
-type SavedAttempt = { clientMessageId: string; provider: string; purchaseId?: string; finished?: boolean; operationId?: string; pendingFeature?: boolean;animateMediaId?:string;chatCode?:string };
+type SavedAttempt = { clientMessageId: string; provider: string; purchaseId?: string; finished?: boolean; operationId?: string; pendingFeature?: boolean;submittedSku?:string;animateMediaId?:string;videoId?:string;chatCode?:string };
 function readAttempt(key: string): SavedAttempt | null {
   try {
     const raw = localStorage.getItem(key);
@@ -162,7 +168,7 @@ export function PurchaseSheet(props: {
   language?: Language;
 }) {
   if (!props.request) return null;
-  return <PurchaseContent key={`${props.request.chatCode}:${props.request.sku}:${props.request.mediaId ?? ''}:${props.request.subscriptionChange??'renew'}`} {...props} request={props.request}/>;
+  return <PurchaseContent key={`${props.request.chatCode}:${props.request.sku}:${props.request.mediaId ?? ''}:${props.request.subscriptionChange??'renew'}:${props.request.videoId??''}`} {...props} request={props.request}/>;
 }
 
 function PurchaseContent({ gateway, request, onClose, notify, onComplete, language = 'ru' }: {
@@ -186,7 +192,7 @@ function PurchaseContent({ gateway, request, onClose, notify, onComplete, langua
     if(!request.chatCode||!sceneProduct(item))return false;
     const latest=await gateway.catalog(request.chatCode);
     return latest.products.some(next=>next.sku===item.sku && next.scene_session_id===item.scene_session_id &&
-      next.purchase_variant===item.purchase_variant && next.providers.length>0);
+      next.purchase_variant===item.purchase_variant && (next.free_available||next.providers.length>0));
   };
   const [freeOperationPending, setFreeOperationPending] = useState(false);
   const announced = useRef(false);
@@ -208,6 +214,8 @@ function PurchaseContent({ gateway, request, onClose, notify, onComplete, langua
         const key = `mp:purchase:${encodeURIComponent(config.apiBaseUrl)}:${me.user_id}:${request.chatCode??'account'}:${request.sku}:${request.mediaId ?? ''}:${request.subscriptionChange??'renew'}`;
         let attemptKey=item.feature_key==='video_pass'&&item.scene_session_id
           ? `${key}:${item.scene_session_id}:${item.purchase_variant??'standard'}` : key;
+        if(request.videoId&&request.mediaId)attemptKey+=':'+request.videoId;
+        if(item.feature_key==='fast_scene_skip'&&item.scene_session_id)attemptKey+=':'+item.scene_session_id;
         // Finish an outstanding pre-v2.6 attempt before starting a new payment.
         const prior=attemptKey!==key&&!readAttempt(attemptKey)?readAttempt(key):null;
         if(prior&&!prior.finished){
@@ -236,7 +244,7 @@ function PurchaseContent({ gateway, request, onClose, notify, onComplete, langua
 
   useEffect(() => {
     if (!purchase) return;
-    if(purchase.review_required){setError(t('Оплата требует проверки поддержки.','This payment needs support review.'));return;}
+    if(purchase.review_required)return;
     if (purchase.status === 'fulfilled') {
       setFinished(true);
       // Do not write from the polling effect: another tab may already have started a new,
@@ -246,15 +254,33 @@ function PurchaseContent({ gateway, request, onClose, notify, onComplete, langua
     }
     if (purchase.status === 'failed' || purchase.status === 'expired') return;
     let live=true;const stop=startPolling(async()=>{const updated=await readPurchase(purchase.purchase_id);if(live){setPurchase(updated);setError('');}return true;},error=>{if(live)setError(message(error,t('Не удалось обновить статус. Проверяем ещё раз…','Could not update the status. Checking again…')));});return()=>{live=false;stop();};
-  }, [gateway, purchase?.purchase_id, purchase?.status, storageKey, attempt?.clientMessageId]);
+  }, [gateway, purchase?.purchase_id, purchase?.status, purchase?.review_required, storageKey, attempt?.clientMessageId]);
 
-  const submitFree = async () => {if(submitting.current||!storageKey||!product)return;submitting.current=true;setBusy(true);try{const key=storageKey+':redeem';let id=localStorage.getItem(key);if(!id){id=crypto.randomUUID();localStorage.setItem(key,id);}const result=await gateway.createPurchase({client_message_id:id,...(request.chatCode?{chat_code:request.chatCode}:{}),sku:request.sku,...(request.mediaId?{media_id:request.mediaId}:{})});if('available'in result&&result.available){
-      if(result.fulfilled&&product.feature_key==='scene_unlock'){
-        if(localStorage.getItem(key)===id)localStorage.removeItem(key);
-        setRenewableReceipt(await offeredAgain(product));
+  useEffect(()=>{
+    if(!freeOperationPending||!attempt?.operationId||!request.chatCode)return;
+    let live=true,cursor:string|undefined;const chat=request.chatCode,id=attempt.operationId;
+    const stop=startPolling(async()=>{
+      if(cursor===undefined)cursor=(await gateway.messages(chat,{limit:1})).event_cursor??'0';
+      let page;
+      try{page=await gateway.events(chat,{after:cursor,operation_ids:id});}
+      catch(e){if(e instanceof ApiError&&e.code==='event_cursor_gap'){cursor=undefined;return true;}throw e;}
+      if(!live)return false;cursor=page.cursor;
+      const operation=page.operations?.find(op=>op.operation_id===id);
+      if(!operation||!['completed','failed','stale'].includes(operation.status))return true;
+      setFreeOperationPending(false);
+      if(operation.status==='completed'){
+        const saved={...attempt,pendingFeature:false,finished:true};
+        if(readAttempt(storageKey)?.clientMessageId===attempt.clientMessageId)writeAttempt(storageKey,saved);
+        setAttempt(saved);setFinished(true);callbacks.current.onComplete();
+      }else{
+        if(readAttempt(storageKey)?.clientMessageId===attempt.clientMessageId)localStorage.removeItem(storageKey);
+        setAttempt(null);setError(t('Не удалось использовать бонус.','Could not use this benefit.'));
       }
-      setFinished(result.fulfilled);setFreeOperationPending(!result.fulfilled);callbacks.current.onComplete();callbacks.current.notify(t('Действие принято','Action accepted'));}}catch(e){setError(e instanceof ApiError&&e.status===402?t('Бесплатного бонуса нет. Выбери способ оплаты.','No free benefit is available. Choose a payment method.'):t('Не удалось использовать бонус.','Could not use this benefit.'));}finally{submitting.current=false;setBusy(false);}};
-  const submit = async () => {
+      return false;
+    },e=>{if(live)reportError('commerce','free_operation',e);});
+    return()=>{live=false;stop();};
+  },[freeOperationPending,attempt?.operationId,request.chatCode,storageKey,gateway]);
+  const submit = async (free=false) => {
     if (submitting.current || !product || !storageKey || purchase || finished) return;
     submitting.current = true;
     setBusy(true); setError('');
@@ -268,17 +294,18 @@ function PurchaseContent({ gateway, request, onClose, notify, onComplete, langua
         if (current?.finished) { setFinished(true); return; }
         if (current?.pendingFeature) { setFreeOperationPending(true); return; }
         if (!current) {
-          current = { clientMessageId: crypto.randomUUID(), provider, ...(request.animateMediaId?{animateMediaId:request.animateMediaId,chatCode:request.chatCode}:{}) };
+          current = { clientMessageId: crypto.randomUUID(), provider:free?'':provider,...(request.videoId?{videoId:request.videoId}:{}), ...(request.animateMediaId?{animateMediaId:request.animateMediaId,chatCode:request.chatCode}:{}) };
           writeAttempt(storageKey, current);
           setAttempt(current);
         }
+        if(current.provider&&!current.submittedSku){current={...current,submittedSku:request.sku};writeAttempt(storageKey,current);setAttempt(current);}
         const result = await gateway.createPurchase({
           client_message_id: current.clientMessageId,
           ...(request.chatCode?{chat_code:request.chatCode}:{}),
           sku: request.sku,
           ...(current.provider?{provider:current.provider}:{}),
           ...(request.subscriptionChange?{subscription_change:request.subscriptionChange}:{}),
-          ...(request.mediaId ? { media_id: request.mediaId } : {}),
+          ...(request.mediaId ? { media_id: request.mediaId,...(current.videoId?{video_id:current.videoId}:{}) } : {}),
         });
         if ('purchase_id' in result) {
           const saved = { ...current, purchaseId: result.purchase_id };
@@ -293,6 +320,7 @@ function PurchaseContent({ gateway, request, onClose, notify, onComplete, langua
             const saved = { ...current, finished: true };
             writeAttempt(storageKey, saved); setAttempt(saved);
             setFinished(true); callbacks.current.onComplete(); callbacks.current.notify(t('Действие выполнено', 'Action completed'));
+            if (!current.provider&&sceneProduct(product))void offeredAgain(product).then(setRenewableReceipt).catch(()=>{});
           } else {
             const saved = { ...current, pendingFeature: true, operationId: result.operation_id };
             writeAttempt(storageKey, saved); setAttempt(saved); setFreeOperationPending(true);
@@ -301,10 +329,14 @@ function PurchaseContent({ gateway, request, onClose, notify, onComplete, langua
         }
       });
     } catch (error) {
+      if(error instanceof ApiError&&error.status===402){const stored=readAttempt(storageKey);if(stored&&!stored.provider&&!stored.purchaseId&&!stored.finished&&!stored.pendingFeature){localStorage.removeItem(storageKey);setAttempt(null);setProduct(current=>current?{...current,free_available:false}:current);setError(t('Бесплатного бонуса нет. Выбери способ оплаты.','No free benefit is available. Choose a payment method.'));return;}}
       setError(message(error, t('Не удалось завершить запрос. Повторная попытка использует ту же операцию.', 'The request could not be completed. A retry uses the same operation.')));
     } finally { submitting.current = false; setBusy(false); }
   };
 
+  const shownPrice=purchase?.price??(request.subscriptionChange==='upgrade'?product?.upgrade?.price:product?.price);
+  const freeOffer=Boolean(product?.free_available&&!attempt&&!purchase);
+  const providerLabel=(value:string)=>value==='nowpayments'?'NOWPayments':value;
   const status: Record<Purchase['status'], string> = {
     created: t('Покупка создана', 'Purchase created'), creating: t('Готовим оплату…', 'Preparing checkout…'),
     creation_uncertain: t('Уточняем статус оплаты…', 'Confirming the checkout status…'), pending: t('Ожидаем оплату', 'Awaiting payment'),
@@ -312,7 +344,7 @@ function PurchaseContent({ gateway, request, onClose, notify, onComplete, langua
     fulfilled: t('Готово', 'Completed'), failed: t('Покупка не завершена', 'Purchase did not complete'), expired: t('Срок оплаты истёк', 'Checkout expired'),
   };
   const checkout = safeUrl(purchase?.checkout_url ?? undefined);
-  const actionableCheckout = purchase && ['created', 'pending'].includes(purchase.status) && checkout;
+  const actionableCheckout = purchase && !purchase.review_required && ['created', 'pending'].includes(purchase.status) && checkout;
   const startNewAttempt = async () => {
     if (submitting.current) return;
     submitting.current = true; setBusy(true);
@@ -327,7 +359,7 @@ function PurchaseContent({ gateway, request, onClose, notify, onComplete, langua
         if (latest?.pendingFeature) throw new Error(t('Действие ещё выполняется.', 'The action is still in progress.'));
         if (latest?.purchaseId) {
           const existing = await readPurchase(latest.purchaseId);
-          if (!['fulfilled', 'failed', 'expired'].includes(existing.status)) {
+          if (existing.review_required || !['fulfilled', 'failed', 'expired'].includes(existing.status)) {
             setPurchase(existing);
             throw new Error(t('Текущая покупка ещё выполняется.', 'The current purchase is still in progress.'));
           }
@@ -336,7 +368,7 @@ function PurchaseContent({ gateway, request, onClose, notify, onComplete, langua
           setRenewableReceipt(false);throw new Error(t('Это предложение сейчас недоступно.', 'This offer is currently unavailable.'));
         }
         localStorage.removeItem(storageKey);
-        setRenewableReceipt(false);setAttempt(null); setPurchase(null); setFinished(false); setFreeOperationPending(false); setError('');
+        setRenewableReceipt(false);setProvider(product?.providers[0]??'');setAttempt(null); setPurchase(null); setFinished(false); setFreeOperationPending(false); setError('');
         announced.current = false;
       });
     } catch (error) { setError(message(error, t('Не удалось подготовить новую покупку.', 'Could not prepare a new purchase.'))); }
@@ -344,20 +376,30 @@ function PurchaseContent({ gateway, request, onClose, notify, onComplete, langua
   };
   let body: ReactNode;
   if (loading) body = <p role="status" className="account-hint">{t('Загружаем условия…', 'Loading the offer…')}</p>;
-  else if (finished) body = <div className="account-purchase-result"><span aria-hidden="true">✓</span><h3>{t('Всё готово', 'You’re all set')}</h3><p>{t('Возможности обновлены.', 'Your benefits have been updated.')}</p><button type="button" className="account-primary" onClick={onClose}>{t('Продолжить', 'Continue')}</button>{product?.kind !== 'photo' && (!sceneProduct(product)||renewableReceipt) && <button type="button" disabled={busy} className="account-secondary" onClick={() => void startNewAttempt()}>{t('Новая покупка', 'New purchase')}</button>}</div>;
+  else if (finished) body = <div className="account-purchase-result"><span aria-hidden="true">✓</span><h3>{t('Всё готово', 'You’re all set')}</h3><p>{t('Возможности обновлены.', 'Your benefits have been updated.')}</p><button type="button" className="account-primary" onClick={onClose}>{t('Продолжить', 'Continue')}</button>{product?.kind !== 'photo' && product?.feature_key!=='video_unlock' && !request.animateMediaId && !request.mediaId && (!sceneProduct(product)||renewableReceipt) && <button type="button" disabled={busy} className="account-secondary" onClick={() => void startNewAttempt()}>{t('Новая покупка', 'New purchase')}</button>}</div>;
   else body = <>
-    {product && <><p className="account-purchase-description">{product.description}</p><div className="account-purchase-price"><span>{t('Стоимость', 'Price')}</span><strong><OfferPrice product={purchase??product} price={purchase?.price??(request.subscriptionChange==='upgrade'?product.upgrade?.price??product.price:product.price)}/></strong></div></>}
+    {product&&<div className="purchase-summary">
+      {product.description&&<p className="account-purchase-description">{product.description}</p>}
+      {product.kind==='subscription'&&(product.upgrade?.days??product.subscription_days)!=null&&<div className="account-purchase-price"><span>{t('Срок в днях','Duration in days')}</span><strong>{product.upgrade?.days??product.subscription_days}</strong></div>}
+      <div className="account-purchase-price"><span>{t('Стоимость','Price')}</span>
+        <strong>{freeOffer||attempt?.provider===''&&!purchase?t('Бесплатно','Free'):shownPrice?<OfferPrice product={purchase??product} price={shownPrice}/>:t('Цена недоступна','Price unavailable')}</strong>
+      </div>
+    </div>}
     {purchase ? <>
-      <p className="account-status" role="status"><span aria-hidden="true">◉</span>{status[purchase.status]}</p>
+      <p className="account-status" role="status"><span aria-hidden="true">◉</span>{purchase.review_required?t('Оплата требует проверки поддержки.','This payment needs support review.'):status[purchase.status]}</p>
       {actionableCheckout && <a className="account-primary account-pay-link" href={checkout} target="_blank" rel="noopener noreferrer">{t('Перейти к оплате', 'Open checkout')} ↗</a>}
-      {['failed', 'expired'].includes(purchase.status) && <button type="button" disabled={busy} className="account-secondary" onClick={() => void startNewAttempt()}>{t('Попробовать новую покупку', 'Start a new purchase')}</button>}
+      {!purchase.review_required&&['failed', 'expired'].includes(purchase.status) && <button type="button" disabled={busy} className="account-secondary" onClick={() => void startNewAttempt()}>{t('Попробовать новую покупку', 'Start a new purchase')}</button>}
       {!['failed', 'expired'].includes(purchase.status) && <p className="account-hint">{t('Можно закрыть это окно. Статус покупки сохранится.', 'You can close this window. Your purchase status will be saved.')}</p>}
     </> : freeOperationPending ? <p className="account-status" role="status">{t('Действие принято. Результат появится в диалоге.', 'Action accepted. The result will appear in your conversation.')}</p> : product && <>
-      {!attempt&&['scene_unlock','fast_scene_skip'].includes(product.feature_key??'')&&<button type="button" className="account-secondary" disabled={busy} onClick={()=>void submitFree()}>{t('Использовать доступный бонус','Use an available benefit')}</button>}{product.providers.length > 0 && <label className="account-provider">{t('Способ оплаты', 'Payment method')}<select value={provider} disabled={!!attempt || busy} onChange={event => setProvider(event.target.value)}>{product.providers.map(value => <option key={value} value={value}>{value === 'nowpayments' ? 'NOWPayments' : value}</option>)}</select></label>}
-      {!product.providers.length && <p className="account-hint">{t('Для этого предложения пока нет доступного способа оплаты.', 'There is no available payment method for this offer yet.')}</p>}
-
+      {freeOffer&&<button type="button" className="account-primary" disabled={busy} onClick={()=>void submit(true)}>{t('Использовать доступный бонус','Use an available benefit')}</button>}
+      {!freeOffer&&product.providers.length===1&&<div className="purchase-method"><span>{t('Способ оплаты','Payment method')}</span><strong>{providerLabel(product.providers[0])}</strong></div>}
+      {!freeOffer&&product.providers.length>1&&<label className="account-provider">{t('Способ оплаты','Payment method')}
+        <select value={provider} disabled={!!attempt||busy} onChange={event=>setProvider(event.target.value)}>
+          {product.providers.map(value=><option key={value} value={value}>{providerLabel(value)}</option>)}
+        </select></label>}
+      {!freeOffer&&!attempt&&(!product.providers.length||!shownPrice)&&<p className="account-hint">{t('Для этого предложения пока нет доступного способа оплаты.', 'There is no available payment method for this offer yet.')}</p>}
       {attempt && <p className="account-hint">{t('Незавершённый запрос сохранён. Повторная проверка не создаёт вторую покупку.', 'Your unfinished request is saved. Checking again does not create a second purchase.')}</p>}
-      <button type="button" className="account-primary" disabled={busy || (!attempt?.purchaseId && ((product.kind==='subscription'&&(!provider||!product.price))))} onClick={() => void submit()}>{busy ? t('Подождём…', 'One moment…') : attempt ? t('Повторить проверку', 'Check again') : t('Подтвердить покупку', 'Confirm purchase')}</button>
+      {!freeOffer&&(attempt||(provider&&shownPrice))&&<button type="button" className="account-primary" disabled={busy} onClick={() => void submit()}>{busy ? t('Подождём…', 'One moment…') : attempt ? t('Повторить проверку', 'Check again') : t('Подтвердить покупку', 'Confirm purchase')}</button>}
     </>}
   </>;
   return <Sheet title={product?.title ?? t('Покупка', 'Purchase')} onClose={onClose}><div className="account-purchase">{body}{error && <p className="account-error" role="alert">{error}</p>}</div></Sheet>;

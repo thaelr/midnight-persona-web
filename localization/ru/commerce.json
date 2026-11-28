@@ -78,5 +78,8 @@
   "Your benefits have been updated.": "Возможности обновлены.",
   "Your unfinished request is saved. Checking again does not create a second purchase.": "Незавершённый запрос сохранён. Повторная проверка не создаёт вторую покупку.",
   "Discount": "Скидка",
-  "Original price": "Исходная цена"
+  "Original price": "Исходная цена",
+  "Duration in days": "Срок в днях",
+  "Free": "Бесплатно",
+  "Price unavailable": "Цена недоступна"
 }

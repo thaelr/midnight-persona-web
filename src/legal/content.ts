@@ -5,4 +5,5 @@ import privacyEn from './documents/privacy.en.txt?raw';
 
 /** The owner inserts the four approved editions here. Empty means unpublished. Plain text; no HTML. */
 export const legalContent={terms:{ru:termsRu,en:termsEn},privacy:{ru:privacyRu,en:privacyEn}};
-export const legalDocumentsReady=(language:string)=>Boolean(legalContent.terms[language==='ru'?'ru':'en'].trim()&&legalContent.privacy[language==='ru'?'ru':'en'].trim());
+export const legalEdition=(language:string)=>language==='ru'?'ru':'en';
+export const legalDocumentsReady=(language:string)=>Boolean(legalContent.terms[legalEdition(language)].trim()&&legalContent.privacy[legalEdition(language)].trim());
