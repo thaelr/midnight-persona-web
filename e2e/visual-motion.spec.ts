@@ -1,5 +1,5 @@
 import {test,expect,type BrowserContext,type Page} from '@playwright/test';
-import {mockApp,profile} from './fixtures';
+import {chat,mockApp,profile} from './fixtures';
 
 const origin='http://127.0.0.1:5177';
 const neutral='<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800"><rect width="600" height="800" fill="#352348"/><circle cx="300" cy="300" r="110" fill="#765994"/><path d="M0 800L300 440L600 800" fill="#4d3466"/></svg>';
@@ -19,6 +19,16 @@ async function swipe(page:Page,selector:string,dx:number,dy=0){
 test('motion: continuous carousel, loop, interruption and axis isolation',async({context,page})=>{
  await visualFixture(context);await page.setViewportSize({width:390,height:844});await page.goto('/');
  const root=page.locator('.catalog-motion-root');await expect(root).toHaveAttribute('data-catalog-active','1');
+ const card=page.locator('[data-catalog-source="1"]');
+ const arrow=card.locator('.card-open');
+ await expect(arrow).toHaveCSS('width','32px');
+ await expect(arrow).toHaveCSS('height','32px');
+ await expect(arrow.locator('svg')).toHaveCSS('width','18px');
+ await card.hover({position:{x:24,y:24}});
+ await expect(arrow).toHaveCSS('background-color','rgb(238, 234, 240)');
+ await expect(arrow).toHaveCSS('color','rgb(9, 7, 13)');
+ await page.mouse.move(0,0);
+ await expect(arrow).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
  await page.getByRole('button',{name:'Previous character',exact:true}).click();await settled(page);await expect(root).toHaveAttribute('data-catalog-active','vote');
  await page.getByRole('button',{name:'Next character',exact:true}).click();await settled(page);await expect(root).toHaveAttribute('data-catalog-active','1');
  await swipe(page,'.catalog-stage',-180);await settled(page);await expect(root).toHaveAttribute('data-catalog-active','2');
@@ -39,12 +49,172 @@ test('motion: selected image survives Grid/Swipe, detail and return',async({cont
  const card=page.locator(`[data-catalog-source="${id}"]`);await card.evaluate(el=>el.setAttribute('data-identity-probe','retained'));
  await page.getByRole('button',{name:'Open catalog'}).click();await expect(card).toHaveAttribute('data-identity-probe','retained');
  await card.click();await expect(page.locator('.catalog-detail[data-catalog-present=true]')).toBeVisible();
- await expect(page.locator('.catalog-detail .character-gallery .portrait')).toBeVisible();
- await page.getByRole('button',{name:'Back to characters'}).click();await expect(page.locator('.catalog-motion-root')).toHaveAttribute('data-catalog-mode','grid');
+ await expect(page.locator('.catalog-detail .character-gallery .portrait').first()).toBeVisible();
+ const back=page.getByRole('button',{name:'Back to characters'});
+ await expect(back).toHaveCSS('width','48px');
+ await expect(back.locator('.detail-return-cutout > [data-icon]')).toHaveAttribute('width','26');
+ const mobileBack=await back.boundingBox(),mobilePhoto=await page.locator('.character-gallery').boundingBox();
+ expect(mobileBack!.y+mobileBack!.height).toBeLessThan(mobilePhoto!.y);
+ await back.click();await expect(page.locator('.catalog-motion-root')).toHaveAttribute('data-catalog-mode','grid');
  await expect(card).toBeFocused();await page.getByRole('button',{name:'Open carousel'}).click();await settled(page);
  await expect(page.locator('.catalog-motion-root')).toHaveAttribute('data-catalog-active',id!);
  await page.getByRole('button',{name:'Profile',exact:true}).click();await page.getByRole('button',{name:'Characters',exact:true}).click();
  await expect(page.locator('.catalog-motion-root')).toHaveAttribute('data-catalog-active',id!);
+ await card.click();
+ const continueRow=page.getByRole('button',{name:'Continue conversation'});
+ await expect(continueRow.locator('img')).toHaveAttribute('src','/assets/mode-roleplay.svg');
+ await expect(continueRow.locator('.catalog-open-arrow')).toBeVisible();
+ await continueRow.click();
+ await expect(page).toHaveURL(new RegExp(`#chats/chat${id}$`));
+});
+
+test('character detail leaves the ambient visible and keeps the scene anchored while swiping',async({context,page})=>{
+ await visualFixture(context);
+ const scene='An unexpected meeting.\nThe city is still awake.';
+ const hint='Take your time and let the story unfold.';
+ await context.route('**/web/localizations/en/telegram',route=>route.fulfill({json:{
+  locale:'en',namespace:'telegram',copy:{
+   scene_mode:{fast_button:'🔥 Fast',roleplay_button:'🌙 Roleplay'},
+   character_gallery:{characters:{character_1:{mode_intro:scene,roleplay_description_html:'<b>Roleplay</b><br>'+hint}}}
+  }
+ }}));
+ let mode:string|undefined;
+ await context.route('**/web/characters',route=>route.fulfill({json:{characters:[
+  {character_i:1,name:'Character 1',description:'Character 1, 26. The whole biography stays here.'+'\nAnother line of the biography.'.repeat(12),image_url:origin+'/neutral.svg',modes:['fast','roleplay'],chat_code:null}
+ ]}}));
+ await context.route('**/web/chats',route=>{
+  if(route.request().method()!=='POST')return route.fallback();
+  mode=route.request().postDataJSON().scene_mode;
+  return route.fulfill({json:{chat:{...chat(1),scene_mode:mode},operation:null}});
+ });
+ await page.setViewportSize({width:1440,height:900});
+ await page.goto('/');
+ await page.getByRole('button',{name:'Open catalog'}).click();
+ const portrait=page.locator('[data-catalog-source="1"]');
+ await expect(portrait).toBeVisible();
+ await page.locator('.ambient img').evaluate(img=>(img as HTMLImageElement).decode());
+ const clip={x:32,y:200,width:80,height:100};
+ const world=await page.screenshot({clip});
+ await portrait.click();
+ const detail=page.locator('.catalog-detail');
+ const situation=detail.getByText('An unexpected meeting. The city is still awake.');
+ const gallery=detail.getByRole('button',{name:'Next photo'});
+ await expect(situation).toBeVisible();
+ await expect(situation).toHaveText(scene,{useInnerText:true});
+ await expect(situation).toHaveCSS('color','rgb(238, 234, 240)');
+ await expect(detail).toBeFocused();
+ expect(await page.screenshot({clip})).toEqual(world);
+
+ const header=page.locator('.app-header');
+ const headerBox=await header.boundingBox(),photoAtRest=await gallery.boundingBox();
+ expect(photoAtRest!.y).toBeCloseTo(headerBox!.height+12,0);
+ const photoCenter=photoAtRest!.x+photoAtRest!.width/2;
+ await page.mouse.move(photoCenter,photoAtRest!.y+40);
+ await page.mouse.wheel(0,80);
+ await expect.poll(async()=>(await gallery.boundingBox())!.y).toBeLessThan(40);
+ await page.mouse.move(photoCenter,40);
+ await page.mouse.wheel(0,80);
+ await expect.poll(async()=>(await gallery.boundingBox())!.y).toBeLessThan(0);
+ expect(await header.boundingBox()).toEqual(headerBox);
+ expect(await page.evaluate(()=>document.scrollingElement!.scrollTop)).toBe(0);
+ await detail.evaluate(node=>{node.scrollTop=0;});
+
+ const back=detail.getByRole('button',{name:'Back to characters'});
+ const backArrow=back.locator('.detail-return-arrow');
+ const backContrast=page.locator('#ambient-backdrop > .detail-return-contrast');
+ await expect(back).toHaveCSS('width','48px');
+ await expect(backContrast.locator(':scope > [data-icon]')).toHaveCSS('width','26px');
+ await expect(backContrast).toBeVisible();
+ await expect(backContrast).toHaveCSS('mix-blend-mode','difference');
+ await expect(backContrast).toHaveCSS('opacity','1');
+ await expect(backArrow).toHaveCSS('opacity','0');
+ await expect(backContrast).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
+ await expect(backContrast.locator('.detail-return-outline rect')).toHaveCSS('stroke','rgb(255, 255, 255)');
+ await expect(backContrast.locator('.detail-return-outline rect')).toHaveCSS('stroke-width','1.5px');
+ const desktopBack=await back.boundingBox(),desktopPhoto=await gallery.boundingBox();
+ expect(desktopPhoto!.x-desktopBack!.x-desktopBack!.width).toBeCloseTo(96,0);
+ expect(desktopBack!.y+desktopBack!.height/2).toBeCloseTo(desktopPhoto!.y+desktopPhoto!.height*2/3,0);
+ await back.hover();
+ await expect(backArrow.locator('.detail-return-cutout')).toHaveCSS('translate','-6px');
+ await expect(backArrow).toHaveCSS('translate','none');
+ await expect(backArrow).toHaveCSS('opacity','1');
+ await expect(backArrow.locator('.detail-return-outline rect')).toHaveCSS('stroke','rgb(238, 234, 240)');
+ await expect(backArrow.locator('.detail-return-fill > rect')).toHaveCSS('fill','rgb(238, 234, 240)');
+ await expect(backContrast).toHaveCSS('opacity','0');
+ expect(await back.boundingBox()).toEqual(desktopBack);
+ await page.mouse.down();
+ await expect(back).toHaveCSS('scale','none');
+ expect(await back.boundingBox()).toEqual(desktopBack);
+ await page.mouse.move(0,0);
+ await page.mouse.up();
+ await expect(backContrast).toHaveCSS('opacity','1');
+ await expect(backArrow).toHaveCSS('opacity','0');
+
+ const description=detail.getByText(hint);
+ for(const [name,asset] of [['Fast','mode-fast.svg'],['Roleplay','mode-roleplay.svg']]){
+  const label=detail.getByText(name,{exact:true});
+  await expect(label).toBeVisible();
+  const row=detail.getByRole('button',{name:new RegExp('^'+name)});
+  const icon=row.locator('img');
+  await expect(icon).toHaveAttribute('src','/assets/'+asset);
+  await expect.poll(()=>icon.evaluate(img=>(img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  const arrow=row.locator('.catalog-open-arrow');
+  await expect(arrow.locator('.detail-mode-outline rect')).toHaveCSS('stroke-width','1.5px');
+  await expect(arrow.locator('.detail-mode-outline rect')).toHaveCSS('stroke',/\/ 0\.3\)$/);
+  await expect(arrow).toHaveCSS('width','32px');
+  await expect(arrow).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
+  await expect(arrow.locator(':scope > [data-icon]')).toHaveCSS('color','rgb(238, 234, 240)');
+  await expect(arrow.locator(':scope > [data-icon]')).toHaveCSS('width','18px');
+ }
+ const roleplayRow=detail.getByRole('button',{name:/^Roleplay/});
+ const roleplayIcon=roleplayRow.locator('img');
+ const roleplayArrow=roleplayRow.locator('.catalog-open-arrow');
+ const restingIcon=await roleplayIcon.boundingBox();
+ await expect(detail.getByText('Straight to the moment')).toHaveCSS('opacity','0.7');
+ await expect(description).toHaveCSS('opacity','0.7');
+ await description.locator('..').hover();
+ await expect(roleplayArrow).toHaveCSS('border-color','rgb(196, 181, 253)');
+ await expect(roleplayArrow.locator('.detail-mode-outline')).toHaveCSS('opacity','0');
+ await expect(roleplayArrow.locator('.detail-arrow-fill')).toHaveCSS('color','rgb(196, 181, 253)');
+ await expect(roleplayArrow.locator('.detail-arrow-fill')).toHaveCSS('opacity','1');
+ await expect(description).toHaveCSS('opacity','1');
+ expect(await roleplayIcon.boundingBox()).toEqual(restingIcon);
+ await page.mouse.move(0,0);
+ await expect(roleplayArrow).toHaveCSS('color','rgb(238, 234, 240)');
+ await gallery.focus();
+ await page.keyboard.press('Tab');
+ await page.keyboard.press('Tab');
+ await expect(roleplayArrow.locator('.detail-arrow-fill')).toHaveCSS('opacity','1');
+ await expect(description).toHaveCSS('opacity','0.7');
+ expect(await roleplayIcon.boundingBox()).toEqual(restingIcon);
+ await page.setViewportSize({width:390,height:844});
+ await gallery.focus();
+ await expect(description).toHaveCSS('opacity','0.7');
+
+ const caption=await situation.boundingBox();
+ await expect(detail.locator('.character-gallery')).toHaveCSS('--detail-situation-height',`${caption!.height}px`);
+ const gradients=await detail.locator('.gallery-layer .portrait').evaluateAll(portraits=>portraits.map(photo=>{
+  const gradient=getComputedStyle(photo,'::after');
+  return {height:parseFloat(gradient.height),fillsWidth:parseFloat(gradient.width)===photo.clientWidth,paints:gradient.backgroundImage.startsWith('linear-gradient')};
+ }));
+ expect(gradients.length).toBeGreaterThan(1);
+ for(const gradient of gradients){
+  expect(gradient.height).toBeCloseTo(caption!.height+56+16,0);
+  expect(gradient.fillsWidth&&gradient.paints).toBe(true);
+ }
+ await swipe(page,'.character-gallery-photo',-180);
+ const photo=detail.getByRole('img',{name:'Character 1'});
+ await expect(photo).toHaveAttribute('src',/web_character/);
+ await expect(detail.locator('.character-gallery-progress span')).toHaveCSS('transform','none');
+ expect(await situation.boundingBox()).toEqual(caption);
+ await swipe(page,'.character-gallery-photo',180);
+ await expect(photo).toHaveAttribute('src',/web_main/);
+ await detail.getByRole('heading',{name:'Character 1, 26'}).scrollIntoViewIfNeeded();
+ await expect(detail.getByText('The whole biography stays here.')).toBeInViewport();
+ await expect(detail.getByText('The whole biography stays here.')).toHaveCSS('color','rgb(238, 234, 240)');
+ await detail.getByRole('button',{name:/Roleplay/}).click();
+ await expect(page).toHaveURL(/#chats\/chat1$/);
+ expect(mode).toBe('roleplay');
 });
 
 test('motion: Lightbox opens immediately, navigates only allowed photos and returns focus',async({context,page})=>{

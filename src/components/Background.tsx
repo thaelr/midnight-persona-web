@@ -103,7 +103,7 @@ export function Background({covered, onReady}: {covered: boolean; onReady: () =>
   useLayoutEffect(() => {
     if (!covered && (!canPlay || !activeSource)) onReady();
   }, [covered, canPlay, activeSource, onReady]);
-  return <div className="ambient" aria-hidden="true" data-background-phase={canPlay ? phase : 'static'}>
+  return <div id="ambient-backdrop" className="ambient" aria-hidden="true" data-background-phase={canPlay ? phase : 'static'}>
     <picture><source media={mobileWidth} srcSet="/assets/video/poster-mobile.webp"/>
       <img src="/assets/video/poster-desktop.webp" alt="" fetchPriority="high"/></picture>
     {canPlay && ambient && (prepareAmbient || phase === 'ambient') &&

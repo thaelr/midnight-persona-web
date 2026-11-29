@@ -38,4 +38,13 @@ export function LocalizationProvider({gateway,children}:{gateway:Gateway;childre
  return <LocaleContext.Provider value={{language,setLanguage,manual,languages,languagesReady:true,languageError:list.isError,retryLanguages:()=>void list.refetch(),copies}}>{children}</LocaleContext.Provider>;
 }
 export const useLocalization=()=>useContext(LocaleContext);
+/** Reads a nested string from a server copy tree; missing or blank values stay absent. */
+export function copyText(copy:Dictionary,path:readonly string[]):string|undefined{
+ let value:unknown=copy;
+ for(const key of path){
+  if(typeof value!=='object'||value===null)return undefined;
+  value=(value as Record<string,unknown>)[key];
+ }
+ return typeof value==='string'&&value.trim()?value:undefined;
+}
 export function useCopy(namespace='web'){const {language,copies}=useLocalization();return useMemo(()=>(ru:string,en:string)=>translatePair(language,copies[namespace]??{},ru,en,namespace),[language,copies,namespace]);}

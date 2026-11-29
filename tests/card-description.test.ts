@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {cardDescription} from '../src/lib/cardDescription';
+import {cardDescription,characterBiography,descriptionBody} from '../src/lib/cardDescription';
 import type {WebCharacter} from '../src/lib/types';
 
 const character = (description: string): WebCharacter => ({
@@ -109,4 +109,31 @@ test('returns the original text when no age is known', () => {
 test('returns the original text when the lead would leave nothing behind', () => {
   const description = 'Николь, 39.';
   assert.equal(cardDescription(character(description), 39), description);
+});
+
+test('detail biography keeps the localized name/age as the heading and the rest as body', () => {
+  const description = 'Николь, 39. Обеспеченная женщина.\n\nЖивёт одна в пентхаусе.';
+  assert.deepEqual(characterBiography(character(description), 39), {
+    heading: 'Николь, 39',
+    description: 'Обеспеченная женщина.\n\nЖивёт одна в пентхаусе.',
+  });
+});
+
+test('detail biography falls back to the character name when the description has no lead', () => {
+  const description = 'Обеспеченная женщина.';
+  assert.deepEqual(characterBiography(character(description), 39), {heading: 'Николь, 39', description});
+});
+
+test('mode description drops only the embedded heading and converts markup to text', () => {
+  assert.equal(
+    descriptionBody('🌙 <b>Прожить историю</b>\nПознакомьтесь и посмотрите, куда заведёт вечер.'),
+    'Познакомьтесь и посмотрите, куда заведёт вечер.',
+  );
+});
+
+test('mode description keeps later bold text, line breaks and entities', () => {
+  assert.equal(
+    descriptionBody('🌙 <b>Заголовок</b>\nСтрока <strong>важная</strong> &amp; ещё<br>вторая'),
+    'Строка важная & ещё\nвторая',
+  );
 });
