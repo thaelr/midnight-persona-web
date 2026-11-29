@@ -4,3 +4,8 @@
 :root{--text-on-primary:#09070d;--text-on-primary-muted:#09070d99;--line-strong:#eeeaf04a;--line-subtle:#eeeaf026;--line-overlay:#b9a4d066;--primary-soft:#b9a4d029;--surface-message:#eeeaf012;--surface-navigation-mobile:#09070df5;--surface-navigation-translucent:#09070def;--surface-auth:#09070dd9;--surface-opaque:#09070ded;--surface-highlight:#eeeaf00c;--text-overlay:#eeeaf0d9;--radius-control:10px;--radius-card:16px;--radius-pill:999px;--duration-feedback:160ms;--duration-press:90ms;--duration-overlay:260ms;--press-scale:.98;--space-control:12px;--space-section:24px;--type-title:24px;--leading-body:1.6}
 
 :root{--overlay-backdrop:#09070db8;--motion-sheet-duration:320ms}
+
+/* Horizontal gutter of the app shell. The header logo and the chat list share it
+   so their left edges line up on desktop. */
+:root{--shell-gutter:max(32px,4.2vw)}
+@media(min-width:1600px){:root{--shell-gutter:max(64px,calc((100vw - 1400px)/2))}}

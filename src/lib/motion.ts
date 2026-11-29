@@ -6,3 +6,37 @@ export const sharedTransition:Transition={type:'spring',stiffness:280,damping:31
 export const carouselTransition:Transition={type:'spring',stiffness:300,damping:32,mass:.8};
 export const shortTransition:Transition={duration:.16,ease:[.2,.7,.2,1]};
 export const reducedTransition:Transition={duration:0};
+
+// Into the Dark: entering a conversation, the world loses focus before it
+// disappears, then the chat resolves out of the dark. The exit mirrors these
+// intervals in time, so only the forward choreography is maintained here.
+export const chatTransition={
+ duration:850,
+ uiFade:300,
+ worldFadeStart:180,
+ worldFadeEnd:550,
+ blur:24,
+ blurEase:[.25,.5,.45,1],
+ opacityEase:[.42,0,.58,1],
+} as const;
+const cubic=(points:readonly number[])=>`cubic-bezier(${points.join(',')})`;
+export const chatTransitionEasing={blur:cubic(chatTransition.blurEase),opacity:cubic(chatTransition.opacityEase)} as const;
+const swapIn=chatTransition.worldFadeEnd;
+const swapOut=chatTransition.duration-chatTransition.worldFadeEnd;
+export const chatTransitionTiming={
+ enter:{
+  ui:[0,chatTransition.uiFade],
+  blur:[0,chatTransition.worldFadeEnd],
+  world:[chatTransition.worldFadeStart,chatTransition.worldFadeEnd],
+  swap:swapIn,
+ },
+ // Exit intervals after the swap are relative to the moment the world may
+ // reveal, so a slow first frame can delay the reveal without drifting.
+ exit:{
+  ui:[0,chatTransition.uiFade],
+  swap:swapOut,
+  blur:[0,chatTransition.worldFadeEnd],
+  world:[0,chatTransition.worldFadeEnd-chatTransition.worldFadeStart],
+  reveal:[chatTransition.worldFadeEnd-chatTransition.uiFade,chatTransition.worldFadeEnd],
+ },
+} as const;

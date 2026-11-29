@@ -5,6 +5,7 @@ import {motion,AnimatePresence,LayoutGroup,animate,useMotionValue,useMotionValue
 import {useQuery} from '@tanstack/react-query';
 import type {WebCharacter} from './lib/types';
 import {config,safeUrl} from './lib/config';
+import {catalogPhoto,profileGallery} from './lib/characterPhotos';
 import {cardDescription,characterBiography,descriptionBody} from './lib/cardDescription';
 import type {Gateway} from './lib/gateway';
 import {Icon} from './components/Icons';
@@ -25,11 +26,7 @@ const galleryDistance=(index:number,position:number,count:number)=>{
  return value;
 };
 const read=(key:string)=>{try{return localStorage.getItem(key);}catch{return null;}};
-const webGallery='https://wkwxefckzwdlfrariqqn.supabase.co/storage/v1/object/public/menu_gallery/';
-const webMain:Record<number,string>={1:'Vivian_web_main.webp',2:'Yuffie_web_main.webp',3:'Eva_web_main.webp',4:'Nicole_web_main.webp'};
-const webCharacter:Record<number,string>={1:'Vivian_web_character.webp',2:'Yuffie_web_character.webp',3:'Eva_web_character.webp',4:'Nicole_web_character.webp'};
 const keyOf=(c:WebCharacter)=>String(c.character_i);
-const catalogPhoto=(c:WebCharacter)=>webMain[c.character_i]?webGallery+webMain[c.character_i]:c.image_url;
 const ages:Record<number,number>={1:26,2:23,3:25,4:39};
 function visible(node:HTMLElement|null,container?:HTMLElement|null){if(!node?.isConnected)return false;const r=node.getBoundingClientRect(),c=container?.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>Math.max(0,c?.top??0)&&r.top<Math.min(innerHeight,c?.bottom??innerHeight)&&r.right>0&&r.left<innerWidth;}
 function OpenArrow({className,direction='upRight',ref}:{className:string;direction?:'upRight'|'back';ref?:Ref<HTMLSpanElement>}){
@@ -169,7 +166,7 @@ export function Characters(p:Props){
  const current=p.characters.find(c=>c.character_i===p.selected);
  const telegram=useQuery({queryKey:['public',config.apiBaseUrl,'copy',p.language,'telegram'],queryFn:({signal})=>p.gateway.localization(p.language,'telegram',signal),enabled:Boolean(current)&&Boolean(config.apiBaseUrl),staleTime:60_000,gcTime:300_000});
  const telegramCopy=telegram.data?.locale===p.language&&telegram.data.namespace==='telegram'?telegram.data.copy:{};
- const photos=current?(webMain[current.character_i]&&webCharacter[current.character_i]?[webGallery+webMain[current.character_i],webGallery+webCharacter[current.character_i]]:[...new Set([current.image_url,...(current.gallery_photos??[]),current.gallery_photo_url,current.menu_photo_url].filter((url):url is string=>Boolean(url&&safeUrl(url))))]):[];
+ const photos=current?profileGallery(current):[];
  const photoCount=photos.length||1;
  // With two photos, the exiting and upcoming rear cards show the same image.
  // Keeping both slots lets each move independently across the wrap.

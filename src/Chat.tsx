@@ -13,6 +13,7 @@ import {OfferButton,subscriptionOffers} from './components/OfferButton';
 import {PhotoLightbox, type PhotoLightboxSource} from './PhotoLightbox';
 import {ChatVideo} from './ChatVideo';
 import {SystemFeed} from './Community';
+import {profileGallery} from './lib/characterPhotos';
 import {Sheet} from './components/Sheet';
 import type {Publication} from './lib/gateway';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -402,8 +403,10 @@ export function ChatView(props: ChatViewProps) {
           const person = characters.find(p => p.character_i === item.character_i);
           const state = threads[item.chat_code];
           const last = item.last_message??state?.messages.at(-1);
+          const gallery = person ? profileGallery(person) : [];
+          const portrait = safeImage(gallery[1] ?? gallery[0]);
           return <button key={item.chat_code} className={`chat-list-item ${item.chat_code === chatCode ? 'chat-list-active' : ''}`} onClick={event => {lastOpened.current=event.currentTarget;onOpenChat(item.chat_code);}} aria-current={item.chat_code === chatCode ? 'page' : undefined}>
-            <span className="chat-avatar">{safeImage(person?.image_url) ? <img src={safeImage(person?.image_url)} alt="" loading="lazy" /> : <span>{person?.name.slice(0, 1) || 'M'}</span>}</span>
+            <span className="chat-avatar">{portrait ? <img src={portrait} alt="" loading="lazy" /> : <span>{person?.name.slice(0, 1) || 'M'}</span>}</span>
             <span className="chat-list-text"><strong>{person?.name || tr('Персонаж', 'Character')}</strong><span>{last?.media_kind==='video'?tr('Видео','Video'):last?.media_kind==='photo'?tr('Фотография','Photo'):last?.text || tr('Открыть переписку', 'Open conversation')}</span></span>
             <span className="chat-list-meta"><time>{clock(last?.created_at || item.updated_at)}</time>{!!item.unread_count && <span className="chat-unread" aria-label={tr('Непрочитанные сообщения', 'Unread messages')}>{item.unread_count}</span>}</span>
           </button>;

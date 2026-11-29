@@ -25,10 +25,11 @@
  --open-arrow-hover-fill:var(--paper);
  --open-arrow-size:32px;
  --open-arrow-radius:6px;
+ --open-arrow-border:1.5px;
  --open-arrow-speed:180ms;
  --open-arrow-ease:var(--ease);
  display:grid;place-items:center;width:var(--open-arrow-size);height:var(--open-arrow-size);border-radius:var(--open-arrow-radius);
- border:1px solid color-mix(in srgb,var(--paper) 30%,transparent);background:transparent;color:var(--paper);
+ border:var(--open-arrow-border) solid color-mix(in srgb,var(--paper) 30%,transparent);background:transparent;color:var(--paper);
  transition:background var(--open-arrow-speed) var(--open-arrow-ease),border-color var(--open-arrow-speed) var(--open-arrow-ease),color var(--open-arrow-speed) var(--open-arrow-ease)
 }
 .card-open{position:absolute;right:16px;bottom:89px;z-index:3}
@@ -97,7 +98,7 @@
 #root:has(.detail-return[data-adaptive-contrast]:is(:hover,:focus-visible)) .detail-return-contrast>[data-icon]{translate:-6px 0}
 .detail-mode-open{position:relative;border-color:transparent}
 .detail-mode-outline{
- position:absolute;inset:-1px;width:calc(100% + 2px);height:calc(100% + 2px);
+ position:absolute;inset:calc(-1 * var(--open-arrow-border));width:calc(100% + 2 * var(--open-arrow-border));height:calc(100% + 2 * var(--open-arrow-border));
  color:color-mix(in srgb,var(--paper) 30%,transparent);pointer-events:none;
  transition:opacity var(--open-arrow-speed) var(--open-arrow-ease)
 }
@@ -110,12 +111,12 @@
 .detail-arrow-fill{
  --detail-arrow-gap:3px;
  position:absolute;inset:var(--detail-arrow-gap);width:calc(100% - 2 * var(--detail-arrow-gap));height:calc(100% - 2 * var(--detail-arrow-gap));
- border-radius:calc(var(--open-arrow-radius) - 1px - var(--detail-arrow-gap));
+ border-radius:calc(var(--open-arrow-radius) - var(--open-arrow-border) - var(--detail-arrow-gap));
  overflow:hidden;pointer-events:none;opacity:0;color:var(--open-arrow-hover-fill)
 }
 .detail-arrow-cutout{
  /* Center the glyph in the mask independently of its hover translation. */
- --cutout-inset:calc((var(--open-arrow-size) - 2 * (1px + var(--detail-arrow-gap)) - var(--detail-arrow-glyph-size,18px)) / 2);
+ --cutout-inset:calc((var(--open-arrow-size) - 2 * (var(--open-arrow-border) + var(--detail-arrow-gap)) - var(--detail-arrow-glyph-size,18px)) / 2);
  transform:translate(var(--cutout-inset),var(--cutout-inset))
 }
 .detail-arrow-cutout [data-icon]{color:black;transform-box:fill-box;transform-origin:center}
