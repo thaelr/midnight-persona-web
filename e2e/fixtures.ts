@@ -2,7 +2,7 @@ import type {BrowserContext} from '@playwright/test';
 export const userId='00000000-0000-4000-8000-000000000001';
 export const profile={user_id:userId,display_name:'Test reader',language:'en',language_confirmed_at:'2026-01-01T00:00:00Z',profile_text:null,age_confirmed_at:'2026-01-01T00:00:00Z',terms_accepted_at:'2026-01-01T00:00:00Z',subscription_sku:null,subscription_until:null,entitlements:{},needs_language_selection:false};
 export const chat=(i:number)=>({chat_code:'chat'+i,character_i:i,scene_mode:'fast',scene_session_id:'scene'+i,turn_no:1,scene_turn_no:1,updated_at:'2026-01-01T00:00:00Z',origin:i===1?'telegram':'web',last_message:null,unread_count:0,last_read_message_id:null});
-export const product={sku:'fixture-base',kind:'subscription',title:'Base',description:'Fixture plan',price:{amount:'10',currency:'USD'},original_price:null,promo_key:null,providers:['test'],requires_chat:false,subscription_tier:'base'};
+export const product={sku:'fixture-base',show_in_panel:true,subscription_action:'new',kind:'subscription',title:'Base',description:'Fixture plan',price:{amount:'10',currency:'USD'},original_price:null,promo_key:null,providers:['test'],requires_chat:false,subscription_tier:'base'};
 export async function mockApp(context:BrowserContext,options:{session?:boolean;chats?:number;localizationStatus?:number;bootstrapStatus?:number;optionalFailure?:boolean;locks?:boolean;crash?:boolean}={}){
  const counts:Record<string,number>={},writes:Array<{path:string;body:any}>=[];let cursor=1;let events:any[]=[];const messages:any[]=[];let purchases=0;
  const list=Array.from({length:options.chats??10},(_,i)=>chat(i+1));

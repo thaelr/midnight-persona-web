@@ -116,6 +116,7 @@ export function createGateway(getToken: () => Promise<string | null>, options: G
         if (!response.ok) throw new ApiError(response.status, 'http_error');
         throw new ApiError(response.status, 'invalid_response');
       }
+      if(controller.signal.aborted)throw new ApiError(0,'request_aborted');
       if (!response.ok) {
         if(response.status===401&&!publicRequest&&typeof window!=='undefined')window.dispatchEvent(new Event('mp-session-expired'));
         const code = isRecord(data) && typeof data.error === 'string' ? data.error : 'http_error';
@@ -159,16 +160,16 @@ export function createGateway(getToken: () => Promise<string | null>, options: G
     catalog: (chatCode?: string,signal?:AbortSignal) => request<Catalog>('GET', '/web/commerce/catalog', undefined, { chat_code: chatCode },false,signal),
     entitlements: (signal?:AbortSignal) => request<Entitlements>('GET', '/web/commerce/entitlements',undefined,undefined,false,signal),
     createPurchase: (input: PurchaseInput) => request<PurchaseResult>('POST', '/web/commerce/purchases', input),
-    purchaseByClient: (id:string)=>request<Purchase>('GET','/web/commerce/purchases',undefined,{client_message_id:id}),
-    purchase: (id: string) => request<Purchase>('GET', `/web/commerce/purchases/${encodeURIComponent(id)}`),
+    purchaseByClient: (id:string,signal?:AbortSignal)=>request<Purchase>('GET','/web/commerce/purchases',undefined,{client_message_id:id},false,signal),
+    purchase: (id: string,signal?:AbortSignal) => request<Purchase>('GET', `/web/commerce/purchases/${encodeURIComponent(id)}`,undefined,undefined,false,signal),
     gallery: (code: string,signal?:AbortSignal) => request<Gallery>('GET', `${chatPath(code)}/media`,undefined,undefined,false,signal),
     unlockMedia: (code: string, id: string, input: UnlockInput) => request<UnlockResult>('POST', `${chatPath(code)}/media/${encodeURIComponent(id)}/unlock`, input),
     photoPanel:(code:string,anchor:string,currentMediaId?:string)=>request<PhotoPanel>('GET',`${chatPath(code)}/media/${encodeURIComponent(anchor)}/panel`,undefined,{current_media_id:currentMediaId}),
     photoPanelAction:(code:string,anchor:string,input:{client_message_id:string;action:'photo_prev'|'photo_next'|'photo_regen';current_media_id?:string})=>request<PhotoPanel>('POST',`${chatPath(code)}/media/${encodeURIComponent(anchor)}/panel`,input),
     continuation: (code: string) => request<Continuation>('GET', `${chatPath(code)}/continuation`),
     videoAvailability: (code:string,mediaId:string)=>request<VideoAvailability>('GET',`${chatPath(code)}/media/${encodeURIComponent(mediaId)}/video`),
-    requestVideo: (code:string,mediaId:string,clientId:string,videoId?:string)=>request<VideoDelivery>('POST',`${chatPath(code)}/media/${encodeURIComponent(mediaId)}/video`,{client_message_id:clientId,...(videoId?{video_id:videoId}:{})}),
-    videoDelivery: (id:string)=>request<VideoDelivery>('GET',`/web/commerce/video-deliveries/${encodeURIComponent(id)}`),
+    requestVideo: (code:string,mediaId:string,clientId:string,videoId?:string,signal?:AbortSignal)=>request<VideoDelivery>('POST',`${chatPath(code)}/media/${encodeURIComponent(mediaId)}/video`,{client_message_id:clientId,...(videoId?{video_id:videoId}:{})},undefined,false,signal),
+    videoDelivery: (id:string,signal?:AbortSignal)=>request<VideoDelivery>('GET',`/web/commerce/video-deliveries/${encodeURIComponent(id)}`,undefined,undefined,false,signal),
     summaries:()=>request<{chats:ChatSummary[]}>('GET','/web/chat-summaries'),
     markRead:(code:string,messageId:string)=>request<{read:boolean}>('POST',`${chatPath(code)}/read`,{message_id:messageId}),
     publications:(before?:string,signal?:AbortSignal)=>request<{posts:Publication[];next_before:string|null}>('GET','/web/publications',undefined,{before,limit:50},false,signal),

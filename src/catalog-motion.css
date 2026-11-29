@@ -23,9 +23,6 @@
 .characters-view .catalog-stage .catalog-selected{z-index:4}
 .card-open{position:absolute;right:16px;bottom:89px;z-index:3}
 .card-open svg{transition:transform 180ms var(--ease)}
-.swipe-card:hover .card-open{
- background:var(--open-arrow-hover-fill);border-color:var(--open-arrow-hover-fill);color:var(--bg)
-}
 .swipe-card:hover .card-open svg{transform:translate(3px,-3px)}
 /* Character detail: one centred column; photo stack, mode rows, biography. */
 .character-detail.catalog-detail{

@@ -1,14 +1,9 @@
-import type {Entitlements,Product} from '../lib/types';
+import type {Product} from '../lib/types';
 import {useCopy} from '../lib/localization';
 import {OfferPrice} from './OfferPrice';
 
-export function subscriptionOffers(products:Product[],rights:Entitlements|undefined,allowRenewal=false){
- return products.filter(p=>{
-  if(p.kind!=='subscription')return false;
-  if(!rights?.subscription_active)return true;
-  if(allowRenewal&&p.sku===rights.subscription_sku)return true;
-  return !rights.full_active&&rights.subscription_tier!=='full'&&p.subscription_tier==='full';
- });
+export function subscriptionOffers(products:Product[],surface:'chat'|'profile'='chat'){
+ return products.filter(p=>p.kind==='subscription' && (p.subscription_action==='new' || p.subscription_action==='upgrade' || (surface==='profile' && p.subscription_action==='renew')));
 }
 
 export function OfferButton({product,onSelect,disabled=false,actionLabel}:{product:Product;onSelect:()=>void;disabled?:boolean;actionLabel?:string}){

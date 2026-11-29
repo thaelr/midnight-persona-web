@@ -66,3 +66,50 @@ test('checkout acknowledgement recovery only looks up a submitted ID and never p
  await recoverPurchases(gateway,storage,'own:',()=>assert.fail('not settled'));
  assert.equal(reads,1);assert.equal(JSON.parse(storage.getItem('own:confirmed')!).purchaseId,undefined);
 });
+for (const stage of ['lookup','receipt','requestVideo','videoDelivery'] as const) {
+ for (const change of ['logout','account switch','replacement'] as const) {
+  test(`recovery stops after ${stage} on ${change} and leaves the receipt available`,async()=>{
+   const storage=new MemoryStorage(),key='owner:plan';
+   const clientMessageId='12000000-0000-4000-8000-000000000001';
+   const initial={clientMessageId,provider:purchase.provider,submittedSku:purchase.sku,chatCode:'c',animateMediaId:'photo',
+     ...(stage==='lookup'?{}:{purchaseId:purchase.purchase_id}),...(stage==='videoDelivery'?{animationDeliveryId:'delivery'}:{})};
+   storage.setItem(key,JSON.stringify(initial));
+   let release!:()=>void,started!:()=>void;
+   const wait=new Promise<void>(r=>{release=r;}),pending=new Promise<void>(r=>{started=r;});
+   const calls:string[]=[];
+   const controller=new AbortController();
+   async function read<T>(name:string,value:T,signal?:AbortSignal){
+    assert.equal(signal,controller.signal);calls.push(name);
+    if(name===stage){started();await wait;}return value;
+   }
+   const gateway={purchaseByClient:(_:string,signal?:AbortSignal)=>read('lookup',purchase,signal),
+    purchase:(_:string,signal?:AbortSignal)=>read('receipt',purchase,signal),
+    requestVideo:(_c:string,_m:string,_k:string,_v?:string,signal?:AbortSignal)=>read('requestVideo',{delivery_id:'delivery'},signal),
+    videoDelivery:(_:string,signal?:AbortSignal)=>read('videoDelivery',{status:'delivered'},signal),
+    createPurchase:()=>assert.fail('recovery cannot start checkout')} as unknown as Gateway;
+   let current=true;
+   const run=recoverPurchases(gateway,storage,'owner:',()=>assert.fail('stale notice'),()=>current,controller.signal);
+   await pending;
+   if(change==='logout')controller.abort();
+   if(change==='account switch')current=false;
+   if(change==='replacement')storage.setItem(key,JSON.stringify({...initial,clientMessageId:'replacement'}));
+   const before=storage.getItem(key),count=calls.length;
+   release();await run;
+   assert.equal(storage.getItem(key),before);assert.equal(calls.length,count);
+  });
+ }
+}
+
+test('parallel recovery decisions use the latest notification flag and preserve completed signed delivery',async()=>{
+ const storage=new MemoryStorage(),key='owner:receipt';
+ storage.setItem(key,JSON.stringify({purchaseId:purchase.purchase_id,animationDeliveryId:'shared'}));
+ let finishSlow!:()=>void,started!:()=>void;
+ const wait=new Promise<void>(r=>{finishSlow=r;}),pending=new Promise<void>(r=>{started=r;});
+ let reads=0,notices=0;
+ const gateway={purchase:async()=>purchase,videoDelivery:async()=>{if(++reads===1){started();await wait;return {status:'queued'};}return {status:'delivered'};}} as unknown as Gateway;
+ const slow=recoverPurchases(gateway,storage,'owner:',()=>notices++);
+ await pending;
+ await recoverPurchases(gateway,storage,'owner:',()=>notices++);
+ finishSlow();await slow;await recoverPurchases(gateway,storage,'owner:',()=>notices++);
+ assert.equal(notices,1);assert.equal(reads,2);assert.equal(JSON.parse(storage.getItem(key)!).deliveryCompleted,true);
+});

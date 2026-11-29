@@ -58,10 +58,24 @@ test('media and Commerce reject malformed eligibility and premature or private m
  assert.equal(validCriticalResponse('/web/commerce/video-deliveries/d',receipt),true);
  assert.equal(validCriticalResponse('/web/commerce/video-deliveries/d',{...receipt,video_url:'https://storage.example/early'}),false);
  assert.equal(validCriticalResponse('/web/chats/c/media',{media:[{media_id:'p',unlocked:false,photo_url:'https://storage.example/closed'}]}),false);
- assert.equal(validCriticalResponse('/web/commerce/catalog',{products:[{sku:'pass',providers:[],free_available:'true'}]}),false);
+ assert.equal(validCriticalResponse('/web/commerce/catalog',{products:[{sku:'pass',providers:[],show_in_panel:false,free_available:'true'}]}),false);
  assert.equal(validCriticalResponse('/web/commerce/purchases',{available:true,fulfilled:true,feature_key:'video_pass',video_delivery_id:10},'POST'),false);
- const offer={media_id:'p',video_id:'v',animation_available:true,full_active:false,video_pass_active:false,gift_available:true,panel_delivered:true,scene_session_id:'s'};
+ const offer={media_id:'p',video_id:'v',animation_available:true,direct_available:false,full_active:false,video_pass_active:false,gift_available:true,panel_delivered:true,scene_session_id:'s'};
  assert.equal(validCriticalResponse('/web/chats/c/media/p/video',offer),true);
+ assert.equal(validCriticalResponse('/web/chats/c/media/p/video',{...offer,direct_available:undefined}),false);
+ const product={sku:'plan',providers:[],show_in_panel:true,subscription_action:'renew'};
+ assert.equal(validCriticalResponse('/web/commerce/catalog',{products:[product]}),true);
+ assert.equal(validCriticalResponse('/web/commerce/catalog',{products:[{...product,subscription_action:'unexpected'}]}),false);
+ assert.equal(validCriticalResponse('/web/commerce/catalog',{products:[{...product,show_in_panel:undefined}]}),false);
  assert.equal(validCriticalResponse('/web/chats/c/media/p/video',offer,'POST'),false);
  assert.equal(validCriticalResponse('/web/chats/c/media/p/video',{...offer,gift_available:1}),false);
+});
+test('a previous account cannot dispatch a 401 while its response body is being decoded',async()=>{
+ let finish!:(value:object)=>void,reading!:()=>void;
+ const started=new Promise<void>(r=>{reading=r;});
+ const response={ok:false,status:401,json:()=>{reading();return new Promise<object>(r=>{finish=r;});}} as Response;
+ const gateway=createGateway(async()=>'fixture',{baseUrl:'https://gateway.test',fetchImpl:async()=>response});
+ const pending=gateway.purchase('previous');
+ await started;gateway.abortPending();finish({error:'unauthorized'});
+ await assert.rejects(pending,(e:unknown)=>e instanceof ApiError&&e.code==='request_aborted');
 });

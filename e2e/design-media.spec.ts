@@ -12,8 +12,9 @@ async function media(context:BrowserContext){
  await context.route('**/web/commerce/catalog*',r=>r.fulfill({json:{products:[
   ...features.filter(([,feature])=>feature!=='scene_unlock'||state==='none'||state==='gift'||state==='exhausted')
     .filter(([,feature])=>feature!=='video_pass'||['none','gift','chatpass','midnight'].includes(state))
-    .map(([sku,feature_key,title])=>({...product,sku,kind:'feature',title,feature_key,scene_session_id:'scene1',requires_chat:true})),
-  {...product,title:'Base plan'},{...product,sku:'full',title:'Full plan',subscription_tier:'full'}],providers:['test'],pricing_requires_chat:false}}));
+    .map(([sku,feature_key,title])=>({...product,sku,kind:'feature',title,feature_key,subscription_action:undefined,show_in_panel:true,scene_session_id:'scene1',requires_chat:true})),
+  {...product,title:'Base plan',show_in_panel:!['midnight','full','videopass','midnight-pass'].includes(state)},
+  {...product,sku:'full',title:'Full plan',subscription_tier:'full',subscription_action:state==='midnight'?'upgrade':'new',show_in_panel:!['full','videopass','midnight-pass'].includes(state)}],providers:['test'],pricing_requires_chat:false}}));
  await context.route('**/web/commerce/entitlements',r=>r.fulfill({json:{subscription_sku:null,subscription_until:null,
   subscription_active:['full','midnight','midnight-pass'].includes(state),full_active:state==='full',balances:{}}}));
  await context.route('**/web/chats/chat1/media',r=>r.fulfill({json:{media:photos.map((media_id,i)=>({
@@ -24,8 +25,8 @@ async function media(context:BrowserContext){
  await context.route('**/web/chats/chat1/media/*/video',r=>{
   if(r.request().method()==='POST'){grants++;return r.fulfill({status:409,json:{error:'stale_video_offer'}});}
   return r.fulfill({json:{media_id:new URL(r.request().url()).pathname.split('/').at(-2),video_id:state==='exhausted'?null:clip,
-   animation_available:state!=='exhausted',full_active:state==='full',video_pass_active:['videopass','midnight-pass'].includes(state),
-   panel_delivered:false,gift_available:state==='gift',scene_session_id:'scene1'}});});
+   animation_available:state!=='exhausted',direct_available:['full','videopass','midnight-pass','gift'].includes(state),full_active:false,video_pass_active:false,
+   panel_delivered:false,gift_available:false,scene_session_id:'scene1'}});});
  return {set:(s:Rights)=>{state=s;},grants:()=>grants};
 }
 for(const [label,width,height] of [['desktop',1180,800],['mobile',390,720],['short',665,440]] as const){

@@ -11,3 +11,6 @@ export function useServerQuery<T>(name:string,read:(signal:AbortSignal)=>Promise
  return useQuery({queryKey:serverKey(scope.owner,scope.locale,name,options.context),queryFn:({signal})=>read(signal),enabled:scope.enabled&&options.enabled!==false,staleTime:options.staleTime??30_000,refetchInterval:options.interval??false,refetchIntervalInBackground:false});
 }
 export async function clearPrivateQueries(gateway:Gateway){gateway.abortPending();await queryClient.cancelQueries({queryKey:['private']});queryClient.removeQueries({queryKey:['private']});}
+export function readPurchaseReceipt(gateway:Gateway,owner:string,id:string){
+ return queryClient.fetchQuery({queryKey:serverKey(owner,'','receipt',id),queryFn:({signal})=>gateway.purchase(id,signal),staleTime:3000});
+}

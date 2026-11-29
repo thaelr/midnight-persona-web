@@ -19,23 +19,20 @@ function Disclosure({id,open,children}:{id?:string;open:boolean;children:ReactNo
 export function PanelAccess({gateway,chatCode,sceneId,availability,busy,onAnimate,onPurchase}:Props){
  const t=useCopy();
  const catalog=useServerQuery('catalog',signal=>gateway.catalog(chatCode,signal),{context:chatCode,staleTime:15_000});
- const rights=useServerQuery('entitlements',signal=>gateway.entitlements(signal),{staleTime:15_000});
  const products=catalog.data?.products??[];
- const sceneProducts=products.filter(p=>!p.scene_session_id||p.scene_session_id===sceneId);
+ const sceneProducts=products.filter(p=>p.show_in_panel && (!p.scene_session_id||p.scene_session_id===sceneId));
  const scene=sceneProducts.find(p=>p.feature_key==='scene_unlock');
  const pass=sceneProducts.find(p=>p.feature_key==='video_pass');
  const one=sceneProducts.find(p=>p.feature_key==='video_unlock');
- const subscriptions=subscriptionOffers(sceneProducts,rights.data);
- const full=availability?.full_active||rights.data?.full_active;
- const hasScenePass=availability?.video_pass_active;
+ const subscriptions=subscriptionOffers(sceneProducts);
  const video=availability?.animation_available&&availability.video_id?availability:null;
- const direct=video&&(video.full_active||video.video_pass_active||video.gift_available);
- const canChat=Boolean(scene&&!full&&!hasScenePass&&!rights.data?.subscription_active);
+ const direct=video?.direct_available;
+ const canChat=Boolean(scene);
  const videoProducts=video&&!direct?[one,pass].filter((p):p is Product=>!!p):[];
  const [branch,setBranch]=useState<Branch|null>(null),[subscriptionsOpen,setSubscriptionsOpen]=useState(false);
  const root=useRef<HTMLDivElement>(null);
  const activeBranch=branch==='chat'&&canChat?'chat':branch==='video'&&video&&!direct?'video':null;
- const canSubscribe=!full&&!hasScenePass&&subscriptions.length>0;
+ const canSubscribe=subscriptions.length>0;
  const id=useId();
  const open=(next:Branch)=>{setBranch(branch===next?null:next);setSubscriptionsOpen(false);};
  const focus=(part:string)=>requestAnimationFrame(()=>document.getElementById(id+'-'+part)?.focus({preventScroll:true}));
@@ -44,7 +41,7 @@ export function PanelAccess({gateway,chatCode,sceneId,availability,busy,onAnimat
   const useClip=activeBranch==='video'&&video;
   const targeted=useClip&&(p.feature_key==='video_unlock'||p.feature_key==='video_pass');
   const animateAfter=useClip&&p.kind==='subscription'&&p.subscription_tier==='full';
-  onPurchase({sku:p.sku,chatCode,subscriptionChange:p.upgrade?'upgrade':undefined,
+  onPurchase({sku:p.sku,chatCode,subscriptionChange:p.subscription_action==='upgrade'?'upgrade':undefined,
    ...(targeted?{mediaId:video.media_id,videoId:video.video_id!}:{}),
    ...(animateAfter?{animateMediaId:video.media_id,videoId:video.video_id!}:{})});
  };

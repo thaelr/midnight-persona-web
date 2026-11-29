@@ -327,12 +327,12 @@ export function ChatView(props: ChatViewProps) {
     try {
       const [catalog,rights]=await Promise.all([
         queryClient.fetchQuery({queryKey:serverKey(scope.owner,language,'catalog',code),queryFn:({signal})=>gateway.catalog(code,signal),staleTime:0}),
-        queryClient.fetchQuery({queryKey:serverKey(scope.owner,language,'entitlements'),queryFn:({signal})=>gateway.entitlements(signal),staleTime:0}),
+        queryClient.fetchQuery({queryKey:serverKey(scope.owner,language,'entitlements'),queryFn:({signal})=>gateway.entitlements(signal),staleTime:0}).catch(()=>undefined),
       ]);
       if(activeRef.current!==code)return;
       const features=catalog.products.filter(p=>p.kind==='feature'&&p.feature_key!=='video_unlock');
-      setProducts([...features,...subscriptionOffers(catalog.products,rights)]);
-      if(rights.subscription_active){
+      setProducts([...features,...subscriptionOffers(catalog.products)]);
+      if(rights?.subscription_active){
         const plan=catalog.products.find(p=>p.sku===rights.subscription_sku);
         setSubscriptionStatus((plan?.title??tr('Подписка','Subscription'))+' · '+tr('Активна','Active'));
       }
@@ -385,7 +385,7 @@ export function ChatView(props: ChatViewProps) {
   async function animatePhoto(state:VideoAvailability){
     if(!chatCode||videoBusy||!state.animation_available||!state.video_id)return;
     const mediaId=state.media_id,videoId=state.video_id;setVideoBusy(mediaId);try{
-      if(state.full_active||state.video_pass_active||state.gift_available){
+      if(state.direct_available){
         await gateway.requestVideo(chatCode,mediaId,'video:'+videoId,videoId);
         await refreshGallery(chatCode);await loadHistory(chatCode);
       }
@@ -480,8 +480,8 @@ export function ChatView(props: ChatViewProps) {
     {commandSheet==='offers'&&<Sheet title={tr('Подписка и оплата','Subscription and payment')} onClose={closeCommandSheet}>
       {subscriptionStatus&&<p className="account-hint">{subscriptionStatus}</p>}
       {catalogLoading?<p role="status">{tr('Загружаем…','Loading…')}</p>:products.length?products.map(p=>
-        <OfferButton key={p.sku} product={p} actionLabel={p.upgrade?tr('Улучшить подписку','Upgrade subscription'):undefined}
-          onSelect={()=>{setCommandSheet(null);openPurchase(p.sku,undefined,p.upgrade?'upgrade':undefined);}}/>
+        <OfferButton key={p.sku} product={p} actionLabel={p.subscription_action==='upgrade'?tr('Улучшить подписку','Upgrade subscription'):undefined}
+          onSelect={()=>{setCommandSheet(null);openPurchase(p.sku,undefined,p.subscription_action==='upgrade'?'upgrade':undefined);}}/>
       ):!subscriptionStatus&&<p>{tr('Сейчас нет доступных предложений.','There are no available offers right now.')}</p>}
     </Sheet>}
     {commandSheet==='language'&&<Sheet title={tr('Язык','Language')} onClose={closeCommandSheet}><div className="account-language">{languages.map(item=><button type="button" key={item.locale} disabled={languageBusy} className={item.locale===language?'selected':''} aria-pressed={item.locale===language} onClick={()=>void changeLanguage(item.locale)}>{item.display_name}{item.locale===language&&<Icon name="check" size={16}/>}</button>)}</div></Sheet>}

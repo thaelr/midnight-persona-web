@@ -5,7 +5,7 @@ import {resolve} from 'node:path';
 test.skip(!process.env.MP_LOCAL_N8N,'Requires the isolated native n8n/Gateway/Postgres stack');
 test('local-integrated native n8n: recovered operation completes once; new browser message reaches Writer and survives reload',async({context,page,request})=>{
  test.setTimeout(60_000);
- const evidenceRoot=resolve(existsSync('../DELIVERY_MANIFEST.json')?'../verification':'../../verification');
+ const evidenceRoot=resolve(process.env.MP_TEST_EVIDENCE_DIR??(existsSync('../DELIVERY_MANIFEST.json')?'../verification':'../../verification'));
  const fixture=JSON.parse(readFileSync(resolve(evidenceRoot,'browser-fixture.json'),'utf8'));
  const previous=JSON.parse(readFileSync(resolve(evidenceRoot,'browser-local-http.json'),'utf8'));
  expect(fixture.worker).toBe(true);

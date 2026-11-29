@@ -232,15 +232,74 @@ test('motion: Lightbox opens immediately, navigates only allowed photos and retu
  expect(await page.locator('img').evaluateAll(images=>images.some(i=>i.src.includes('locked')))).toBe(false);
 });
 
+test('profile popups keep the desktop layout and close after successful edits',async({context,page})=>{
+ await visualFixture(context);
+ let saved={...profile},firstAttempt=true;
+ await context.route('**/web/me',route=>{
+  if(route.request().method()!=='PATCH')return route.fallback();
+  if(firstAttempt){firstAttempt=false;return route.fulfill({status:503,json:{error:'unavailable'}});}
+  saved={...saved,...route.request().postDataJSON()};
+  return route.fulfill({json:saved});
+ });
+ await page.setViewportSize({width:1440,height:900});
+ await page.goto('/#profile');
+ const logo=page.getByRole('button',{name:'Midnight Persona'});
+ const heading=page.getByRole('heading',{name:'Profile'});
+ const trigger=page.getByRole('button',{name:/Test reader/});
+ await expect(trigger).toBeVisible();
+ const original=await trigger.boundingBox();
+ expect(original!.x).toBeCloseTo((await logo.boundingBox())!.x,0);
+ expect(original!.x).toBeCloseTo((await heading.boundingBox())!.x,0);
+ const arrow=trigger.locator('.profile-open-arrow');
+ await expect(arrow).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
+ await trigger.hover();
+ await expect(arrow).toHaveCSS('background-color','rgb(238, 234, 240)');
+ await expect(arrow.locator('[data-icon]')).toHaveCSS('color','rgb(9, 7, 13)');
+ await expect(arrow.locator('mask')).toHaveCount(0);
+ await page.mouse.move(0,0);
+ await page.keyboard.press('Tab');
+ await trigger.focus();
+ await expect(arrow).toHaveCSS('background-color','rgb(238, 234, 240)');
+ await trigger.click();
+ const dialog=page.getByRole('dialog',{name:'About you'});
+ await expect(dialog).toBeVisible();
+ await expect(dialog.locator('.sheet-grip')).toBeHidden();
+ const popup=await dialog.boundingBox();
+ expect(popup!.x+popup!.width/2).toBeCloseTo(720,0);
+ expect(popup!.y+popup!.height/2).toBeCloseTo(450,0);
+ expect(await page.locator('.account-row').first().boundingBox()).toEqual(original);
+ await dialog.getByRole('textbox',{name:'Your name'}).fill('Updated reader');
+ await dialog.getByRole('textbox',{name:'What are you looking for?'}).fill('An intact profile note.');
+ await dialog.getByRole('button',{name:'Save'}).click();
+ await expect(page.getByText('Could not save',{exact:true})).toBeVisible();
+ await expect(dialog).toBeVisible();
+ await dialog.getByRole('button',{name:'Save'}).click();
+ await expect(dialog).toHaveCount(0);
+ await expect(page.getByRole('button',{name:/Updated reader/})).toBeFocused();
+ expect(saved.profile_text).toBe('An intact profile note.');
+ await page.getByRole('button',{name:/^Language/}).click();
+ const language=page.getByRole('dialog',{name:'Language'});
+ await expect(language.getByRole('button',{name:'English'})).toHaveAttribute('aria-pressed','true');
+ await language.getByRole('button',{name:'Русский'}).click();
+ await expect(language).toHaveCount(0);
+ await expect(page.getByRole('heading',{name:'Профиль'})).toBeVisible();
+});
+
 test('motion: Drawer swipe, Back, focus and sequential purchase keep one history owner',async({context,page})=>{
  const fixture=await visualFixture(context);await page.setViewportSize({width:390,height:844});await page.goto('/#profile');
  const trigger=page.getByRole('button',{name:'Support',exact:true});await trigger.click();
- const dialog=page.getByRole('dialog');await expect(dialog).toBeVisible();await page.keyboard.press('Tab');
+ const dialog=page.getByRole('dialog');await expect(dialog).toBeVisible();
+ await expect(dialog).toHaveCSS('width','390px');
+ await expect(dialog.locator('.sheet-grip')).toBeVisible();
+ await expect(page.locator('.profile-sheet-backdrop')).toHaveCSS('backdrop-filter','blur(7px)');
+ await page.keyboard.press('Tab');
  expect(await dialog.evaluate(node=>node.contains(document.activeElement))).toBe(true);
  await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);await expect(trigger).toBeFocused();
  await trigger.click();await page.goBack();await expect(dialog).toHaveCount(0);await expect(page).toHaveURL(/#profile$/);
  await trigger.click();await swipe(page,'.sheet-grip',0,300);await expect(dialog).toHaveCount(0);
  await page.getByRole('button',{name:/Subscription/}).click();await page.getByRole('button',{name:/Base/}).click();await expect(page.getByRole('button',{name:'Confirm purchase'})).toBeVisible();
+ await expect(dialog).toHaveCount(1);
+ expect(await page.evaluate(()=>history.state.mpOverlayPath.length)).toBe(1);
  await page.getByRole('button',{name:'Confirm purchase'}).click();await expect(page.getByText('You’re all set')).toBeVisible();expect(fixture.purchases).toBe(1);
  await page.getByRole('button',{name:'Close',exact:true}).click();await expect(dialog).toHaveCount(0);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);

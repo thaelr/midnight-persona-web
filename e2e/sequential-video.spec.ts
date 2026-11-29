@@ -26,7 +26,7 @@ test('gift then VideoPass on the same panel: replay across tabs, both clips play
  await context.route('**/web/chats/chat1/media/*/video',async r=>{
   const i=ledger.length,available=i<clips.length&&ledger.every(row=>row.delivered);
   if(r.request().method()==='GET')return r.fulfill({json:{media_id:photo,animation_available:available,video_id:available?clips[i]:null,
-    gift_available:gift>0,full_active:false,video_pass_active:pass,panel_delivered:i>0,scene_session_id:'scene1'}});
+    direct_available:available&&(gift>0||pass),gift_available:gift>0,full_active:false,video_pass_active:pass,panel_delivered:i>0,scene_session_id:'scene1'}});
   const body=r.request().postDataJSON();posts.push(body);const saved=ledger.find(row=>row.key===body.client_message_id);
   if(saved)return r.fulfill({status:202,json:dto(saved)});
   if(!available||body.video_id!==clips[i])return r.fulfill({status:409,json:{error:'stale_video_offer'}});

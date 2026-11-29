@@ -9,8 +9,8 @@ const delivery=(v:unknown)=>record(v)&&string(v.delivery_id)&&string(v.video_id)
  optional(v.same_photo,x=>x===null||boolean(x))&&optional(v.video_url,x=>v.status==='delivered'&&string(x))&&optional(v.expires_at,string);
 export function validCriticalResponse(path:string,value:unknown,method='GET'):boolean{
  if(!record(value))return false;
- if(path==='/web/commerce/catalog')return Array.isArray(value.products)&&value.products.every(p=>record(p)&&string(p.sku)&&Array.isArray(p.providers)&&optional(p.free_available,boolean));
- if(path.endsWith('/video'))return method==='POST'?delivery(value):string(value.media_id)&&nullable(value.video_id)&&boolean(value.animation_available)&&boolean(value.full_active)&&boolean(value.video_pass_active)&&boolean(value.panel_delivered)&&nullable(value.scene_session_id)&&optional(value.gift_available,boolean)&&optional(value.delivery,delivery);
+ if(path==='/web/commerce/catalog')return Array.isArray(value.products)&&value.products.every(p=>record(p)&&string(p.sku)&&Array.isArray(p.providers)&&boolean(p.show_in_panel)&&optional(p.subscription_action,a=>a==='new'||a==='upgrade'||a==='renew')&&optional(p.free_available,boolean));
+ if(path.endsWith('/video'))return method==='POST'?delivery(value):string(value.media_id)&&nullable(value.video_id)&&boolean(value.animation_available)&&boolean(value.direct_available)&&boolean(value.full_active)&&boolean(value.video_pass_active)&&boolean(value.panel_delivered)&&nullable(value.scene_session_id)&&optional(value.gift_available,boolean)&&optional(value.delivery,delivery);
  if(path.startsWith('/web/commerce/video-deliveries/'))return delivery(value);
  if(path.endsWith('/panel'))return string(value.media_id)&&nullable(value.photo_url)&&boolean(value.unlocked)&&(value.unlocked||value.photo_url===null)&&
   string(value.scene_session_id)&&Number.isInteger(value.count)&&Number(value.count)>=0&&

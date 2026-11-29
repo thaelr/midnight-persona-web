@@ -10,6 +10,10 @@
  border:var(--open-arrow-border) solid color-mix(in srgb,var(--paper) 30%,transparent);background:transparent;color:var(--paper);
  transition:background var(--open-arrow-speed) var(--open-arrow-ease),border-color var(--open-arrow-speed) var(--open-arrow-ease),color var(--open-arrow-speed) var(--open-arrow-ease)
 }
+.swipe-card:hover .card-open,
+:is(.account-row,.profile-support a):is(:hover,:focus-visible) .profile-open-arrow{
+ background:var(--open-arrow-hover-fill);border-color:var(--open-arrow-hover-fill);color:var(--bg)
+}
 /* Inset fill whose arrow-shaped cut-out reveals the surface behind it. */
 .detail-return-fill,.detail-return-outline{position:absolute;inset:0;width:100%;height:100%;color:var(--detail-return-outline-color)}
 .detail-return-cutout{color:black}

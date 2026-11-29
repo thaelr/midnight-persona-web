@@ -873,6 +873,13 @@ export interface components {
             purchase_variant?: "standard" | "scene_unlock_upgrade";
             discount_percent?: number;
             scene_session_id?: string | null;
+            /**
+             * @description Action offered for this subscription. Renewal is shown in the profile.
+             * @enum {string}
+             */
+            subscription_action?: "new" | "upgrade" | "renew";
+            /** @description This product may be shown in the current scene's photo panel. */
+            show_in_panel: boolean;
             /** @description Access currently offers a free redemption for this feature. */
             free_available?: boolean;
         };
@@ -999,6 +1006,8 @@ export interface components {
             /** Format: uuid */
             media_id: string;
             animation_available: boolean;
+            /** @description The current video can be requested using an existing right or gift. */
+            direct_available: boolean;
             /** Format: uuid */
             video_id: string | null;
             full_active: boolean;

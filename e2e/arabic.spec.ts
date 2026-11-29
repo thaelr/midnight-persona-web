@@ -23,6 +23,8 @@ test('Arabic selection survives a dictionary outage, legal navigation and login 
  await page.reload();await expect(page.locator('html')).toHaveAttribute('lang','ar');await expect(page.getByRole('heading',{name:'مع من تودّ أن تلتقي الليلة؟'})).toBeVisible();
  await page.getByRole('button',{name:'الملف الشخصي',exact:true}).click();await page.getByRole('button',{name:/مزاياي/}).click();
  await expect(page.getByText('فيديوهات مجانية',{exact:true})).toBeVisible();await expect(page.getByText('بطاقات VideoPass هدية',{exact:true})).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(page.getByRole('dialog')).toHaveCount(0);
  await page.getByRole('button',{name:'الشخصيات',exact:true}).click();
  await page.getByRole('button',{name:'تغيير اللغة'}).click();
  await expect(page.locator('html')).toHaveAttribute('dir','ltr');

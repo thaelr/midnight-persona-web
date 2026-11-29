@@ -1,9 +1,9 @@
 import {test,expect} from '@playwright/test';
-import {mockApp} from './fixtures';
+import {mockApp,userId} from './fixtures';
 
 test('two open scene offers redeem a server-reported VideoPass gift once without checkout',async({context,page})=>{
  await mockApp(context,{chats:1});
- const item={sku:'scene-pass',feature_key:'video_pass',kind:'feature',title:'Scene video access',description:'Fixture',price:{amount:'20',currency:'RUB'},providers:['test'],requires_chat:true,scene_session_id:'scene1'};
+ const item={sku:'scene-pass',feature_key:'video_pass',kind:'feature',show_in_panel:true,title:'Scene video access',description:'Fixture',price:{amount:'20',currency:'RUB'},providers:['test'],requires_chat:true,scene_session_id:'scene1'};
  let balance=1;const posts:any[]=[];
  await context.route('**/web/commerce/catalog*',r=>r.fulfill({json:{products:[{...item,free_available:balance>0}],providers:['test'],pricing_requires_chat:false}}));
  await context.route('**/web/commerce/purchases',r=>{
@@ -54,8 +54,8 @@ test('a lost checkout acknowledgement recovers the original receipt after reload
  await mockApp(context,{chats:1});
  const sku='reader-pass',id='30000000-0000-4000-8000-000000000101',price={amount:'7',currency:'RUB'};
  let clientId='',posts=0,lookups=0;
- await context.route('**/web/commerce/catalog*',r=>r.fulfill({json:{products:clientId?[]:[{sku,kind:'feature',feature_key:'scene_unlock',title:'Reader pass',description:'Fixture',price,providers:['test'],requires_chat:true,free_available:false}],providers:['test'],pricing_requires_chat:false}}));
- const receipt={purchase_id:id,status:'fulfilled',sku,kind:'feature',provider:'test',price,checkout_url:null};
+ await context.route('**/web/commerce/catalog*',r=>r.fulfill({json:{products:clientId?[]:[{sku,kind:'feature',show_in_panel:true,feature_key:'scene_unlock',title:'Reader pass',description:'Fixture',price,providers:['test'],requires_chat:true,free_available:false}],providers:['test'],pricing_requires_chat:false}}));
+ const receipt={purchase_id:id,status:'fulfilled',sku,kind:'feature',show_in_panel:true,provider:'test',price,checkout_url:null};
  await context.route('**/web/commerce/purchases**',r=>{
   if(r.request().method()==='POST'){posts++;clientId=r.request().postDataJSON().client_message_id;return r.abort('connectionreset');}
   const url=new URL(r.request().url());
@@ -69,4 +69,25 @@ test('a lost checkout acknowledgement recovers the original receipt after reload
  await expect(page.getByText('Purchase completed',{exact:true})).toBeVisible();expect(posts).toBe(1);expect(lookups).toBe(1);
  const stored=await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('mp:purchase:')).map(k=>JSON.parse(localStorage.getItem(k)!)));
  expect(stored).toHaveLength(1);expect(stored[0]).toMatchObject({purchaseId:id,clientMessageId:clientId,receiptNotified:true});
+});
+
+test('logout during receipt delivery preserves the unprocessed notification for the next sign-in',async({context,page})=>{
+ await mockApp(context,{chats:0});
+ const key=`mp:purchase:${encodeURIComponent('https://gateway.test')}:${userId}:account:test::renew`;
+ const saved={purchaseId:'original',animationDeliveryId:'30000000-0000-4000-8000-000000000109'};
+ await context.addInitScript(({key,saved})=>{if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(saved));},{key,saved});
+ await context.route('**/web/commerce/purchases/original',r=>r.fulfill({json:{purchase_id:'original',status:'fulfilled',sku:'test',provider:'test',kind:'subscription',price:{amount:'10',currency:'USD'},checkout_url:null}}));
+ let release!:()=>void;
+ const wait=new Promise<void>(r=>{release=r;});
+ let deliveryRequested=false;
+ await context.route('**/web/commerce/video-deliveries/30000000-0000-4000-8000-000000000109',async r=>{
+  deliveryRequested=true;await wait;
+  await r.fulfill({json:{delivery_id:'30000000-0000-4000-8000-000000000109',video_id:'20000000-0000-4000-8000-000000000007',status:'delivered',ready_at:null,access_path:'/web/commerce/video-deliveries/30000000-0000-4000-8000-000000000109'}}).catch(()=>{});
+ });
+ await page.goto('/#profile');await expect.poll(()=>deliveryRequested).toBe(true);
+ await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.getByRole('button',{name:'Continue as a guest'})).toBeVisible();
+ release();await expect(page.getByText('Purchase completed',{exact:true})).toHaveCount(0);
+ expect(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)!),key)).toEqual(saved);
+ await page.reload();await expect(page.getByText('Purchase completed',{exact:true})).toBeVisible();
+ expect(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)!),key)).toMatchObject({receiptNotified:true,deliveryCompleted:true});
 });

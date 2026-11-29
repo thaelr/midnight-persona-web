@@ -5,7 +5,7 @@ import {resolve} from 'node:path';
 // Separate opt-in suite. No /web route is mocked: browser -> HTTP Gateway -> Postgres.
 test.skip(!process.env.MP_LOCAL_INTEGRATED,'Requires isolated Gateway/Postgres fixture');
 test.describe.configure({mode:'serial'});
-const evidenceRoot=resolve(existsSync('../DELIVERY_MANIFEST.json')?'../verification':'../../verification');
+const evidenceRoot=resolve(process.env.MP_TEST_EVIDENCE_DIR??(existsSync('../DELIVERY_MANIFEST.json')?'../verification':'../../verification'));
 const fixturePath=resolve(evidenceRoot,'browser-fixture.json');
 function fixture(){return JSON.parse(readFileSync(fixturePath,'utf8')) as {authId:string;userId:string;accessToken:string;expires:number;gateway:string;worker:boolean};}
 async function realApp(context:BrowserContext){
@@ -26,7 +26,7 @@ async function realApp(context:BrowserContext){
 }
 test('local-integrated: zero-chat account catalog, durable two-client checkout, no duplicate provider call',async({context,page,request})=>{
  const {f,headers}=await realApp(context);
- await page.goto('/#profile');await expect(page.getByRole('heading',{name:'Your side'})).toBeVisible();
+ await page.goto('/#profile');await expect(page.getByRole('heading',{name:'Profile',exact:true})).toBeVisible();
  const chats=await request.get(f.gateway+'/web/chats',{headers});expect(chats.ok()).toBe(true);expect((await chats.json()).chats).toHaveLength(0);
  await page.getByRole('button',{name:/Subscription/}).click();await expect(page.getByRole('button',{name:/Base/}).first()).toBeEnabled();
  const catalog=await (await request.get(f.gateway+'/web/commerce/catalog',{headers})).json();

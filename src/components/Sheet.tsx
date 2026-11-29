@@ -13,25 +13,44 @@ function ignoreControlSwipe(event:SyntheticEvent<HTMLDivElement>){
  if(control&&event.currentTarget.contains(control)&&!control.hasAttribute('data-base-ui-swipe-ignore'))control.setAttribute('data-base-ui-swipe-ignore','');
 }
 
-export function Sheet({title,onClose,children}:{title:string;onClose:()=>void;children:ReactNode}){
+type RequestClose = (afterClose?:()=>void)=>void;
+type SheetProps = {
+ title:string;
+ onClose:()=>void;
+ children:ReactNode|((requestClose:RequestClose)=>ReactNode);
+ variant?:'profile';
+ blur?:boolean;
+};
+
+export function Sheet({title,onClose,children,variant,blur=true}:SheetProps){
  const t=useCopy();
  const [open,setOpen]=useState(true);
- const closing=useRef(false),closed=useRef(false),close=useRef(onClose);
+ const closing=useRef(false),closed=useRef(false),close=useRef(onClose),afterClose=useRef<(()=>void)|undefined>(undefined);
  close.current=onClose;
- const requestClose=()=>{if(!closing.current){closing.current=true;setOpen(false);}};
+ const requestClose:RequestClose=callback=>{
+  if(closing.current)return;
+  closing.current=true;
+  afterClose.current=callback;
+  setOpen(false);
+ };
+ const profile=variant==='profile';
+ const guardSwipe=(event:SyntheticEvent<HTMLDivElement>)=>{
+  if(profile)event.currentTarget.toggleAttribute('data-base-ui-swipe-ignore',matchMedia('(min-width:601px)').matches);
+  ignoreControlSwipe(event);
+ };
  // History remains owned by this hook through the exit. Base UI owns focus,
  // scroll locking and gesture arbitration, and never writes our history entry.
  useOverlayBack(true,requestClose);
  return <Drawer.Root open={open} swipeDirection="down" onOpenChange={next=>{if(!next)requestClose();}} onOpenChangeComplete={next=>{
-   if(!next&&!closed.current){closed.current=true;close.current();}
+   if(!next&&!closed.current){closed.current=true;close.current();afterClose.current?.();}
   }}>
   <Drawer.VirtualKeyboardProvider><Drawer.Portal>
-   <Drawer.Backdrop className="drawer-sheet-backdrop"/>
-   <Drawer.Viewport className="drawer-sheet-viewport">
-    <Drawer.Popup className="sheet drawer-sheet" onPointerDownCapture={ignoreControlSwipe} onTouchStartCapture={ignoreControlSwipe}>
+   <Drawer.Backdrop className={`drawer-sheet-backdrop${profile?' profile-sheet-backdrop':''}`} data-no-blur={blur?undefined:''}/>
+   <Drawer.Viewport className={`drawer-sheet-viewport${profile?' profile-sheet-viewport':''}`}>
+    <Drawer.Popup className={`sheet drawer-sheet${profile?' profile-sheet':''}`} onPointerDownCapture={guardSwipe} onTouchStartCapture={guardSwipe}>
      <div className="sheet-grip" aria-hidden="true"/>
-     <header><Drawer.Title render={<h2/>}>{title}</Drawer.Title><Drawer.Close className="icon-button" aria-label={t('Закрыть','Close')} data-base-ui-swipe-ignore><Icon name="close"/></Drawer.Close></header>
-     <Drawer.Content className="sheet-content" data-base-ui-swipe-ignore="x">{children}</Drawer.Content>
+     <header><Drawer.Title render={<h2/>}>{title}</Drawer.Title><Drawer.Close className="icon-button" aria-label={t('Закрыть','Close')} data-base-ui-swipe-ignore><Icon name="close" size={profile?18:22}/></Drawer.Close></header>
+     <Drawer.Content className="sheet-content" data-base-ui-swipe-ignore="x">{typeof children==='function'?children(requestClose):children}</Drawer.Content>
     </Drawer.Popup>
    </Drawer.Viewport>
   </Drawer.Portal></Drawer.VirtualKeyboardProvider>

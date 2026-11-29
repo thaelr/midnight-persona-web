@@ -49,7 +49,7 @@ test('A14 panel uses the owned anchor, server 1/N, and a closed offer without it
  await mockApp(context,{chats:1});const photo='10000000-0000-4000-8000-000000000001',next='10000000-0000-4000-8000-000000000002',locked='10000000-0000-4000-8000-000000000003';let selected=photo;let offer=false;const actions:string[]=[];
  await context.route('**/web/chats/chat1/media',r=>r.fulfill({json:{media:[{unlocked:true,media_id:photo,media_kind:'photo',photo_url:'http://127.0.0.1:5177/neutral.svg',panel_media_id:photo,scene_session_id:'scene1',created_at:'2026-01-01T00:00:00Z'}],video_deliveries:[]}}));
  await context.route('**/web/chats/chat1/media/*/panel*',r=>{if(r.request().method()==='POST'){const input=r.request().postDataJSON();actions.push(input.action);if(input.action==='photo_next')selected=next;if(input.action==='photo_regen')offer=true;}return r.fulfill({json:{media_id:selected,photo_url:'http://127.0.0.1:5177/neutral.svg?selected='+selected,unlocked:true,scene_session_id:'scene1',position:selected===photo?1:2,count:2,actions:{previous:true,next:true,more:true},...(offer?{offer:{media_id:locked,sku:'photo-fixture',conditions:{price:{amount:'5',currency:'USD'},price_required:5}}}:{})}});});
- await context.route('**/web/chats/chat1/media/*/video',r=>r.fulfill({json:{media_id:selected,animation_available:false,video_id:null,full_active:false,video_pass_active:false,panel_delivered:false,scene_session_id:'scene1'}}));
+ await context.route('**/web/chats/chat1/media/*/video',r=>r.fulfill({json:{media_id:selected,animation_available:false,direct_available:false,video_id:null,full_active:false,video_pass_active:false,panel_delivered:false,scene_session_id:'scene1'}}));
  await page.goto('/#chats/chat1');await expect(page.getByLabel('Photo position')).toHaveText('1/2');await page.getByRole('button',{name:'Next item',exact:true}).click();await expect(page.getByLabel('Photo position')).toHaveText('2/2');await page.getByRole('button',{name:'More photos'}).click();await expect(page.getByText('Next photo',{exact:true})).toBeVisible();expect(actions).toEqual(['photo_next','photo_regen']);expect(await page.locator('img').evaluateAll(images=>images.some(img=>img.src.includes('10000000-0000-4000-8000-000000000003')))).toBe(false);
 });
 
@@ -86,7 +86,7 @@ test('VideoPass panel keeps the selected photo, its paired video and one card af
   const selected=new URL(r.request().url()).pathname.split('/').at(-2);
   if(r.request().method()==='POST'){expect(selected).toBe(photos[1]);requests++;started=Date.now();return r.fulfill({json:receipt()});}
   return r.fulfill({json:{media_id:selected,animation_available:selected===photos[1]&&!started,
-   video_id:id,full_active:false,video_pass_active:true,panel_delivered:Boolean(started),scene_session_id:scene}});
+   video_id:id,direct_available:selected===photos[1]&&!started,full_active:false,video_pass_active:true,panel_delivered:Boolean(started),scene_session_id:scene}});
  });
  await context.route('**/web/commerce/video-deliveries/*',r=>r.fulfill({json:{...receipt(),video_url:'https://gateway.test/fixture.mp4'}}));
  await context.route('**/fixture.mp4',r=>r.fulfill({status:204}));
@@ -118,7 +118,7 @@ test('VideoPass panel keeps the selected photo, its paired video and one card af
 for(const feature of ['scene_unlock','video_pass'])test(`an offered ${feature} can renew a saved receipt once; a newly active grant cannot`,async({context,page})=>{
  await mockApp(context);
  const sku='renew-'+feature,old='00000000-0000-4000-8000-000000001201',next='00000000-0000-4000-8000-000000001202';
- const product={sku,kind:'feature',feature_key:feature,title:'Available scene purchase',description:'Fixture',
+ const product={sku,kind:'feature',show_in_panel:true,feature_key:feature,title:'Available scene purchase',description:'Fixture',
    requires_chat:true,providers:['test'],price:{amount:'10',currency:'RUB'},scene_session_id:'scene1',
    ...(feature==='video_pass'?{purchase_variant:'standard'}:{})};
  const key=`mp:purchase:${encodeURIComponent('https://gateway.test')}:${userId}:chat1:${sku}::renew`+

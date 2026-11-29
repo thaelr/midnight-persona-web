@@ -140,7 +140,7 @@ export function PhotoPanelCard(p:Props){
    {position!=null&&count>1&&<div className="chat-media-progress" aria-hidden="true"><span style={{transform:`scaleX(${position/count})`}}/></div>}
    {navigation}
   </div>:media}
-  {position!=null&&<span className="chat-sr-only">{position}/{count}</span>}
+  {position!=null&&<span className="chat-sr-only" aria-label={t('Номер фотографии','Photo position')}>{position}/{count}</span>}
   {hasVisual?null:navigation}
   {p.text?.trim()&&<p className="chat-media-text" dir="auto">{p.text}</p>}
   {!selected&&activePanel&&panel?.actions.more&&<button className="chat-photo-more" disabled={busy||Boolean(panel.offer)} onClick={()=>action('photo_regen')}>{t('Ещё фото','More photos')}</button>}
