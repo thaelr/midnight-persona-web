@@ -33,7 +33,7 @@ type Route={section:'characters'|'chats'|'profile';character:number|null;chat:st
 function readRoute():Route{const [section,id]=location.hash.slice(1).split('/');if(section==='character')return {section:'characters',character:Number(id)||null,chat:null};if(section==='chats')return {section:'chats',character:null,chat:id||null};return {section:section==='profile'?'profile':'characters',character:null,chat:null};}
 const gateway:Gateway=createGateway(getToken);
 function errorText(error:unknown,t:(ru:string,en:string)=>string){if(error instanceof ApiError){if(error.status===401)return t("Сессия истекла. Войди ещё раз.","Your session expired. Please sign in again.");if(error.status===403)return t("Для продолжения нужно подтвердить возраст и условия.","Please confirm your age and accept the terms.");if(error.code==='network_error'||error.code==='request_timeout')return t("Не удалось связаться с сервисом. Проверь соединение и попробуй ещё раз.","Could not reach the service. Check your connection and try again.");}return t("Не удалось выполнить действие. Попробуй ещё раз.","That did not work. Please try again.");}
-type ChatSequence={ui:Animation[];timers:number[];cancels:(()=>void)[];holds:HTMLElement[];raf:number};
+type ChatSequence={ui:Animation[];timers:number[];cancels:(()=>void)[];holds:HTMLElement[];raf:number;reveal?:{ready:boolean;begin?:()=>void}};
 const worldLayer=()=>document.getElementById('ambient-backdrop');
 const worldState=()=>{
  const el=worldLayer();
@@ -65,16 +65,14 @@ function AppContent(){
  // World animations outlive a sequence: an entered chat keeps the world hidden.
  const worldAnims=useRef<Animation[]>([]);
  const displayedRoute=useRef(route);
- const pendingReveal=useRef<(()=>void)|null>(null);
  const [transitioning,setTransitioning]=useState(false);
  // The world stays hidden until the resumed video has decoded a frame.
- const revealWorld=useCallback(()=>{const reveal=pendingReveal.current;if(!reveal)return;pendingReveal.current=null;reveal();},[]);
+ const revealWorld=useCallback(()=>{const reveal=sequence.current?.reveal;if(!reveal)return;reveal.ready=true;reveal.begin?.();},[]);
  const clearWorld=()=>{worldAnims.current.forEach(animation=>animation.cancel());worldAnims.current=[];};
  const stopTransition=(restore=true)=>{
   const current=sequence.current;
   if(current){
    sequence.current=null;
-   pendingReveal.current=null;
    current.timers.forEach(clearTimeout);
    if(current.raf)cancelAnimationFrame(current.raf);
    current.cancels.forEach(cancel=>cancel());
@@ -233,7 +231,10 @@ function AppContent(){
   } else {
    seq.timers.push(window.setTimeout(()=>{
     if(sequence.current!==seq)return;
+    const readiness:NonNullable<ChatSequence['reveal']>={ready:false};
+    seq.reveal=readiness;
     flushSync(showDestination);
+    if(sequence.current!==seq)return;
     const targets=transitionLayers();
     const holds=targets.map(el=>{
      const animation=el.animate([{opacity:0},{opacity:0}],{duration:1,fill:'both'});
@@ -242,10 +243,15 @@ function AppContent(){
     });
     let reveal:Animation|undefined;
     followLocalBlur(seq,()=>reveal?progressOf(reveal):0);
-    const begin=()=>{reveal=beginReveal(seq,targets,holds,frozen);};
-    pendingReveal.current=begin;
+    const begin=()=>{
+     if(sequence.current!==seq||seq.reveal!==readiness)return;
+     seq.reveal=undefined;
+     reveal=beginReveal(seq,targets,holds,frozen);
+    };
+    readiness.begin=begin;
+    if(readiness.ready)begin();
     // A stalled first frame must not hold the world closed forever.
-    seq.timers.push(window.setTimeout(()=>{if(pendingReveal.current===begin){pendingReveal.current=null;begin();}},2000));
+    else seq.timers.push(window.setTimeout(begin,2000));
    },chatTransitionTiming.exit.swap));
   }
  },[destination,ready,reduceMotion]);

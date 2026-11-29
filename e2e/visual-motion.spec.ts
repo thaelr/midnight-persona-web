@@ -1,5 +1,6 @@
 import {test,expect,type BrowserContext,type Page} from '@playwright/test';
 import {chat,mockApp,profile} from './fixtures';
+import publicConfig from '../public/config.json' with {type:'json'};
 
 const origin='http://127.0.0.1:5177';
 const neutral='<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800"><rect width="600" height="800" fill="#352348"/><circle cx="300" cy="300" r="110" fill="#765994"/><path d="M0 800L300 440L600 800" fill="#4d3466"/></svg>';
@@ -309,6 +310,18 @@ const videoConfig={apiBaseUrl:'https://gateway.test',supabaseUrl:'https://mp-tes
  introVideo:'/assets/video/intro-desktop.mp4',introVideoMobile:'/assets/video/intro-mobile.mp4',
  ambientVideo:'/assets/video/ambient-desktop.mp4',ambientVideoMobile:'/assets/video/ambient-mobile.mp4'};
 
+// A browser can limit native preload to only part of the intro. Drive the
+// buffering condition deterministically while keeping native decode/playback.
+async function bufferIntroToEnd(intro:ReturnType<Page['locator']>){
+ await intro.evaluate(node=>{
+  const video=node as HTMLVideoElement;
+  Object.defineProperty(video,'buffered',{configurable:true,get:()=>({
+   length:1,start:()=>0,end:()=>video.duration,
+  })});
+  video.dispatchEvent(new Event('progress'));
+ });
+}
+
 test('motion: Intro finishes once, Ambient stays mounted and missing media reveals the poster',async({context,page})=>{
  await visualFixture(context);
  await context.route('**/config.json',route=>route.fulfill({json:videoConfig}));
@@ -317,6 +330,7 @@ test('motion: Intro finishes once, Ambient stays mounted and missing media revea
  await context.route('**/web/auth/bootstrap',async route=>{await bootstrap;await route.fulfill({json:profile});});
  const files:string[]=[];
  page.on('request',request=>{if(request.url().endsWith('.mp4'))files.push(new URL(request.url()).pathname);});
+ await page.setViewportSize({width:1440,height:900});
  await page.goto('/',{waitUntil:'domcontentloaded'});
  const intro=page.locator('[data-background=intro]'),ambient=page.locator('[data-background=ambient]');
  await expect(page.locator('.ambient img')).toBeVisible();
@@ -328,13 +342,18 @@ test('motion: Intro finishes once, Ambient stays mounted and missing media revea
  release();
  await expect(page.getByRole('heading',{name:'Who tonight?'})).toBeVisible();
  await expect(intro).toHaveAttribute('data-continuity','first');
- await intro.evaluate(node=>{const clip=node as HTMLVideoElement;clip.currentTime=clip.duration-2.3;});
- await expect(ambient).toHaveAttribute('preload','metadata');
+ await bufferIntroToEnd(intro);
+ await expect(ambient).toHaveAttribute('preload','auto');
  await expect(ambient).toHaveJSProperty('paused',true);
  await expect(ambient).toHaveJSProperty('loop',true);
- await expect(ambient).toHaveJSProperty('paused',false);
- await expect(intro).toHaveCount(0);
+ expect(await intro.evaluate(node=>(node as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(2);
  await ambient.evaluate(node=>node.setAttribute('data-continuity','same'));
+ await page.setViewportSize({width:820,height:1180});
+ await expect(intro).toHaveAttribute('src',videoConfig.introVideo);
+ await intro.evaluate(node=>{const clip=node as HTMLVideoElement;clip.currentTime=clip.duration-.35;});
+ await expect(ambient).toHaveJSProperty('paused',false);
+ await expect(ambient).toHaveClass('visible');
+ await expect(intro).toHaveCount(0);
  await page.getByRole('button',{name:'Profile',exact:true}).click();
  await expect(ambient).toHaveAttribute('data-continuity','same');
  await ambient.dispatchEvent('error');
@@ -342,6 +361,114 @@ test('motion: Intro finishes once, Ambient stays mounted and missing media revea
  await expect(page.locator('.ambient img')).toBeVisible();
  await expect(page.getByText('Test reader')).toBeVisible();
  expect([...new Set(files)]).toEqual([videoConfig.introVideo,videoConfig.ambientVideo]);
+});
+
+for(const viewport of [{width:390,height:844},{width:820,height:1180}]) {
+ test('background selects portrait by geometry and changes source only on resume at '+viewport.width,async({context,page})=>{
+  await visualFixture(context);
+  const config={...publicConfig,
+   apiBaseUrl:videoConfig.apiBaseUrl,supabaseUrl:videoConfig.supabaseUrl,supabasePublishableKey:videoConfig.supabasePublishableKey,
+  };
+  await context.route('**/config.json',route=>route.fulfill({json:config}));
+  await page.setViewportSize(viewport);
+  const clips=new Set<string>();
+  page.on('request',request=>{if(request.url().endsWith('.mp4'))clips.add(new URL(request.url()).pathname);});
+  await page.goto('/');
+  const intro=page.locator('[data-background=intro]'),ambient=page.locator('[data-background=ambient]');
+  await expect(intro).toHaveClass('visible');
+  await expect(page.locator('.ambient img')).toHaveAttribute('src',config.backgroundPosterMobile);
+  expect([...clips]).toEqual([config.introVideoMobile]);
+  await intro.dispatchEvent('error');
+  await expect(ambient).toHaveClass('visible');
+  await expect(ambient).toHaveAttribute('src',config.ambientVideoMobile);
+  await page.setViewportSize({width:1440,height:900});
+  await expect(ambient).toHaveAttribute('src',config.ambientVideoMobile);
+  expect([...clips]).toEqual([config.introVideoMobile,config.ambientVideoMobile]);
+
+  await page.evaluate(()=>{
+   Object.defineProperty(document,'hidden',{configurable:true,value:true});
+   document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(ambient).toHaveJSProperty('paused',true);
+  await expect(ambient).toHaveAttribute('preload','none');
+  expect(clips.has(config.ambientVideo)).toBe(false);
+  await page.evaluate(()=>{
+   Reflect.deleteProperty(document,'hidden');
+   document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(ambient).toHaveAttribute('src',config.ambientVideo);
+  await expect(ambient).toHaveClass('visible');
+  await expect(intro).toHaveCount(0);
+  expect([...clips]).toEqual([config.introVideoMobile,config.ambientVideoMobile,config.ambientVideo]);
+ });
+}
+
+test('background retries a failed silent preload once at handoff and resumes the same source after chat',async({context,page})=>{
+ await visualFixture(context);
+ await context.route('**/config.json',route=>route.fulfill({json:videoConfig}));
+ await page.setViewportSize({width:1440,height:900});
+ let failedPreload=false;
+ await context.route('**/assets/video/ambient-desktop.mp4',route=>{
+  if(failedPreload)return route.fallback();
+  failedPreload=true;
+  return route.abort();
+ });
+ await page.goto('/');
+ const intro=page.locator('[data-background=intro]'),ambient=page.locator('[data-background=ambient]');
+ await bufferIntroToEnd(intro);
+ await expect.poll(()=>failedPreload).toBe(true);
+ await expect(ambient).toHaveCount(0);
+ await expect(intro).toHaveClass('visible');
+ await intro.evaluate(node=>{const clip=node as HTMLVideoElement;clip.currentTime=clip.duration-.35;});
+ await expect(ambient).toHaveClass('visible');
+ await expect(intro).toHaveCount(0);
+ await ambient.evaluate(node=>{const video=node as HTMLVideoElement;video.currentTime=6;video.dataset.continuity='same';});
+ await expect.poll(()=>ambient.evaluate(node=>(node as HTMLVideoElement).seeking)).toBe(false);
+ await page.getByRole('button',{name:'Chats',exact:true}).click();
+ await page.locator('.chat-list-item').filter({hasText:'Character 1'}).first().click();
+ await expect(ambient).toHaveJSProperty('paused',true);
+ await expect(ambient).toHaveAttribute('preload','none');
+ const pausedAt=await ambient.evaluate(node=>(node as HTMLVideoElement).currentTime);
+ await page.getByRole('button',{name:'Close conversation'}).filter({visible:true}).first().click();
+ await expect(ambient).toHaveJSProperty('paused',false);
+ await expect(ambient).toHaveAttribute('data-continuity','same');
+ await expect.poll(()=>ambient.evaluate(node=>(node as HTMLVideoElement).currentTime)).toBeGreaterThan(Math.max(6,pausedAt-.15));
+ await expect(page.locator('.app')).not.toHaveAttribute('data-chat-transition','true',{timeout:1600});
+ await expect(intro).toHaveCount(0);
+});
+
+test('background with Save-Data releases the chat exit on synchronous static readiness',async({context,page})=>{
+ await visualFixture(context);
+ await context.route('**/config.json',route=>route.fulfill({json:videoConfig}));
+ await page.addInitScript(()=>{
+  Object.defineProperty(navigator,'connection',{value:Object.assign(new EventTarget(),{saveData:true})});
+ });
+ await page.goto('/#chats/chat1');
+ await expect(page.locator('#ambient-backdrop')).toHaveAttribute('data-background-phase','static');
+ await page.getByRole('button',{name:'Close conversation'}).filter({visible:true}).first().click();
+ await expect(page).toHaveURL(/#chats$/);
+ await expect(page.locator('.app')).not.toHaveAttribute('data-chat-transition','true',{timeout:1600});
+ await expect(page.locator('#ambient-backdrop')).toHaveCSS('opacity','1');
+ await expect(page.locator('.ambient video')).toHaveCount(0);
+});
+
+test('background with reduced motion updates the poster on resize without requesting video',async({context,page})=>{
+ await visualFixture(context);
+ await context.route('**/config.json',route=>route.fulfill({json:{...videoConfig,
+  backgroundPoster:'/assets/video/poster-desktop.webp?version=fixture',
+  backgroundPosterMobile:'/assets/video/poster-mobile.webp?version=fixture',
+ }}));
+ const clips:string[]=[];
+ page.on('request',request=>{if(request.url().endsWith('.mp4'))clips.push(request.url());});
+ await page.emulateMedia({reducedMotion:'reduce'});
+ await page.setViewportSize({width:820,height:1180});
+ await page.goto('/');
+ const poster=page.locator('.ambient img');
+ await expect(poster).toHaveAttribute('src','/assets/video/poster-mobile.webp?version=fixture');
+ await page.setViewportSize({width:1440,height:900});
+ await expect(poster).toHaveAttribute('src','/assets/video/poster-desktop.webp?version=fixture');
+ await expect(page.locator('.ambient video')).toHaveCount(0);
+ expect(clips).toEqual([]);
 });
 
 test('motion: reduced motion and three stable visual states',async({context,page})=>{
