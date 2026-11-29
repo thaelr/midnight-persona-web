@@ -6,6 +6,7 @@ import {queryClient,serverKey,ServerContext} from './lib/queries';
 import {useContext} from 'react';
 import {useCopy,useLocalization} from './lib/localization';
 import {Icon} from './components/Icons';
+import {OpenArrow} from './components/ArrowButton';
 import {useOverlayBack} from './lib/overlayBack';
 import {authorizedPhotos} from './lib/photoViewer';
 import {PhotoPanelCard} from './PhotoPanelCard';
@@ -251,6 +252,9 @@ export function ChatView(props: ChatViewProps) {
   const current = chatCode ? threads[chatCode] || fresh() : fresh();
   const chat = chats.find(c => c.chat_code === chatCode);
   const character = characters.find(c => c.character_i === chat?.character_i);
+  // The open conversation reuses the clean shot of the list row, not the API portrait.
+  const portraitGallery = character ? profileGallery(character) : [];
+  const portrait = safeImage(portraitGallery[1] ?? portraitGallery[0]);
   const draft = chatCode ? drafts[chatCode] || '' : '';
   const writer = Object.values(current.operations).some(op => ['message', 'scene_start', 'reset'].includes(op.action) && !terminal.has(op.status));
   const visibleOutgoing = current.outgoing.filter(o => !o.matchedMessageId);
@@ -395,6 +399,7 @@ export function ChatView(props: ChatViewProps) {
   const clock = (date: string) => { try { return new Intl.DateTimeFormat(language, { hour: '2-digit', minute: '2-digit' }).format(new Date(date)); } catch { return ''; } };
 
   const backButton=<button type="button" className="chat-icon chat-back" aria-label={tr('Закрыть диалог','Close conversation')} onClick={onClose}><Icon name="back"/></button>;
+  const chatBackButton=<button type="button" className="chat-back-button" aria-label={tr('Закрыть диалог','Close conversation')} onClick={onClose}><OpenArrow className="chat-arrow" direction="back"/></button>;
   return <section className={`chat-shell ${chatCode ? 'chat-has-active' : ''}`} aria-label={tr('Чаты', 'Chats')}>
     <div className="chat-sidebar" hidden={Boolean(chatCode)}>
       <header className="section-heading"><h1>{tr('Твои чаты','Your chats')}</h1></header>
@@ -415,10 +420,18 @@ export function ChatView(props: ChatViewProps) {
     </div>
     {chatCode&&<div className="chat-main">
       {isSystem?<><header className="chat-header">{backButton}<div className="chat-title"><strong>Midnight Persona</strong><span>{tr('Новости и публикации','News and publications')}</span></div></header><SystemFeed gateway={gateway} initialPosts={props.publications??[]}/></>:<>
-        <header className="chat-header">
-          {backButton}
-          <span className="chat-avatar chat-avatar-small">{safeImage(character?.image_url) ? <img src={safeImage(character?.image_url)} alt="" /> : character?.name.slice(0, 1)}</span>
-          <div className="chat-title"><strong>{character?.name || tr('Переписка', 'Conversation')}</strong><span>{writer ? tr('Печатает…', 'Typing…') : chat?.scene_mode === 'fast' ? tr('Fast','Fast') : chat?.scene_mode === 'roleplay' ? tr('Roleplay','Roleplay') : tr('Ваша история', 'Your story')}</span></div>
+        <header className="chat-header chat-header-dialogue">
+          {chatBackButton}
+          <span className="chat-avatar chat-avatar-small">{portrait ? <img src={portrait} alt="" /> : character?.name.slice(0, 1)}</span>
+          <div className="chat-title"><strong>{character?.name || tr('Переписка', 'Conversation')}</strong>{(writer || chat?.scene_mode === 'fast' || chat?.scene_mode === 'roleplay') && <span>{writer ? tr('Печатает…', 'Typing…') : chat?.scene_mode === 'fast' ? tr('Fast','Fast') : tr('Roleplay','Roleplay')}</span>}</div>
+          <div className="chat-command-anchor" ref={menuRef}>
+            {commands && <div id="chat-actions" className="chat-command-menu" role="group" aria-label={tr('Действия', 'Actions')}>
+              <button type="button" onClick={()=>{setCommands(false);setResetOpen(true);}}>{tr('Новая сцена','New scene')}</button>
+              <button type="button" onClick={()=>void openOffers()}>{tr('Подписка и оплата','Subscription and payment')}</button>
+              <button type="button" onClick={()=>{setCommands(false);setCommandSheet('language');}}>{tr('Язык','Language')}</button>
+            </div>}
+            <button type="button" ref={commandsButton} className="chat-command-button" aria-controls={commands?'chat-actions':undefined} aria-expanded={commands} aria-label={tr('Открыть меню команд', 'Open actions menu')} onClick={()=>setCommands(open=>!open)}><Icon name="more"/></button>
+          </div>
         </header>
         {modeNotice&&<div className="chat-connection" role="status">{modeNotice==='fast'?tr('Выбран режим «Погорячее»','The “Hotter” mode is selected'):tr('Выбран режим «История»','The “Story” mode is selected')}<button onClick={()=>setModeNotice(null)}>{tr('Закрыть','Close')}</button></div>}{current.error && <div className="chat-connection" role="status">{current.error}<button onClick={() => setReconnect(n=>n+1)}>{tr('Повторить', 'Retry')}</button></div>}
         {continuing&&<div className="chat-connection" role="status">{tr('Продолжаем вашу историю из Telegram.','Continuing your story from Telegram.')}<button onClick={()=>setContinuing(false)}>{tr('Закрыть','Close')}</button></div>}
@@ -427,20 +440,20 @@ export function ChatView(props: ChatViewProps) {
           nearBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
           if (nearBottom.current) {setNewMessages(false);markVisibleRead();}
         }}>
-          <div className="chat-history-inner">
+          <div className="chat-history-inner chat-thread">
             {current.windowed&&<button className="chat-history-more" onClick={()=>void loadHistory(chatCode,undefined,true)}>{tr("К последним сообщениям","Back to latest messages")}</button>}{current.nextBefore && <button className="chat-history-more" disabled={current.loading} onClick={() => void loadHistory(chatCode, current.nextBefore || undefined)}>{current.loading ? tr('Загружаем…', 'Loading…') : tr('Ранние сообщения ↑', 'Earlier messages ↑')}</button>}
             {!current.loaded && current.loading && <div className="chat-loading" role="status">{tr('Возвращаем вашу историю…', 'Loading your story…')}</div>}
             {current.loaded && !totalItems && <div className="chat-conversation-start"><span>✳</span><p>{tr('Ваша история начинается здесь.', 'Your story begins here.')}</p></div>}
             {[...timelineMessages.map(message => ({ kind: 'message' as const, at: message.created_at, message })), ...visibleMedia.map(media => ({ kind: 'media' as const, at: media.at, media })),...ungroupedVideos.map(d=>({kind:'video' as const,at:d.created_at!,delivery:d}))].sort((a, b) => a.at.localeCompare(b.at)).map(item => {
               if(item.kind==='video')return <article key={item.delivery.delivery_id} className="chat-media"><ChatVideo gateway={gateway} deliveryId={item.delivery.delivery_id}/><time>{clock(item.at)}</time></article>;
-              if(item.kind==='message'&&item.message.media_kind==='video'&&item.message.video_delivery_id)return <article key={item.message.id} className="chat-media"><ChatVideo gateway={gateway} deliveryId={item.message.video_delivery_id}/><time>{clock(item.at)}</time></article>;
+              if(item.kind==='message'&&item.message.media_kind==='video'&&item.message.video_delivery_id)return <article key={item.message.id} className="chat-media"><ChatVideo gateway={gateway} deliveryId={item.message.video_delivery_id}/>{item.message.text?.trim()&&<p className="chat-media-text" dir="auto">{item.message.text}</p>}<time>{clock(item.at)}</time></article>;
               if (item.kind === 'message'&&!item.message.media_kind) return <article key={`m-${item.message.id}`} className={`chat-message chat-message-${item.message.role}`}><p dir="auto">{item.message.text}</p><time dateTime={item.at}>{clock(item.at)}</time></article>;
               const mediaId=item.kind==='message'?item.message.media_id!:item.media.id;
               const access = galleryEntry(mediaId,item.kind==='message'?item.message.scene_session_id:item.media.sceneId);
               const deliveries=access?.panel_id?current.videoDeliveries.filter(d=>d.panel_id===access.panel_id&&d.scene_session_id===access.scene_session_id):[];
               const photo = access?.unlocked ? safeImage(access.photo_url) : item.kind==='message'?safeImage(item.message.photo_url):undefined;
               return <article key={access?.panel_id?`panel-${chatCode}-${access.scene_session_id}-${access.panel_id}`:`media-${mediaId}`} className="chat-media">
-                <PhotoPanelCard gateway={gateway} chatCode={chatCode} sceneSessionId={chat?.scene_session_id??null} mediaId={mediaId} anchor={access?.panel_media_id} photoUrl={photo} access={access} gallery={current.gallery} deliveries={deliveries} storageScope={storagePrefix} videoBusy={videoBusy!==null} onVideoStatus={onVideoStatus} onOpen={(id,url,source)=>{setViewerExtras(old=>({...old,[id]:{id,url,createdAt:item.at}}));setLightbox({id,chatCode,source});}} onUnlock={unlock} onAnimate={state=>void animatePhoto(state)} onPurchase={r=>openPurchase(r.sku,r.mediaId,r.subscriptionChange,r.animateMediaId,r.videoId)} onChanged={()=>void refreshGallery(chatCode)}/>
+                <PhotoPanelCard gateway={gateway} chatCode={chatCode} sceneSessionId={chat?.scene_session_id??null} mediaId={mediaId} anchor={access?.panel_media_id} photoUrl={photo} text={item.kind==='message'?item.message.text:undefined} access={access} gallery={current.gallery} deliveries={deliveries} storageScope={storagePrefix} videoBusy={videoBusy!==null} onVideoStatus={onVideoStatus} onOpen={(id,url,source)=>{setViewerExtras(old=>({...old,[id]:{id,url,createdAt:item.at}}));setLightbox({id,chatCode,source});}} onUnlock={unlock} onAnimate={state=>void animatePhoto(state)} onPurchase={r=>openPurchase(r.sku,r.mediaId,r.subscriptionChange,r.animateMediaId,r.videoId)} onChanged={()=>void refreshGallery(chatCode)}/>
                 <time>{clock(item.at)}</time>
               </article>;
             })}
@@ -457,17 +470,8 @@ export function ChatView(props: ChatViewProps) {
             return <button key={`${current.quick!.turn_no}-${index}`} onClick={() => send(text)}>{text}</button>;
           })}</div>}
           <form className="chat-composer" onSubmit={submit}>
-            <div className="chat-command-anchor" ref={menuRef}>
-              {commands && <div id="chat-actions" className="chat-command-menu" role="group" aria-label={tr('Действия', 'Actions')}>
-                <button type="button" onClick={()=>{setCommands(false);setResetOpen(true);}}>{tr('Новая сцена','New scene')}</button>
-                <button type="button" onClick={()=>void openOffers()}>{tr('Подписка и оплата','Subscription and payment')}</button>
-                <button type="button" onClick={()=>{setCommands(false);setCommandSheet('language');}}>{tr('Язык','Language')}</button>
-                <button type="button" onClick={onClose}>{tr('Выйти из чата','Leave chat')}</button>
-              </div>}
-              <button type="button" ref={commandsButton} className="chat-command-button" aria-controls={commands?'chat-actions':undefined} aria-expanded={commands} aria-label={tr('Открыть меню команд', 'Open actions menu')} onClick={()=>setCommands(open=>!open)}><Icon name="more"/></button>
-            </div>
             <label className="chat-composer-label"><span className="chat-sr-only">{tr('Твоё сообщение', 'Your message')}</span><textarea dir="auto" ref={composerRef} value={draft} rows={1} maxLength={4000} placeholder={tr('Напиши что-нибудь…', 'Say something…')} onChange={e => { setDrafts(s => ({ ...s, [chatCode]: e.target.value })); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(e.target.scrollHeight, 132)}px`; }} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia('(pointer: fine)').matches) { e.preventDefault(); send(draft); } }} /></label>
-            <button className="chat-send" type="submit" disabled={!draft.trim()} aria-label={tr('Отправить сообщение', 'Send message')}>↑</button>
+            <button className="chat-send" type="submit" disabled={!draft.trim()} aria-label={tr('Отправить сообщение', 'Send message')}><OpenArrow className="chat-arrow" direction="up"/></button>
           </form>
           <span className="chat-composer-foot">{tr('Персонажи созданы с помощью ИИ.', 'Characters are created with AI.')}</span>
         </div>

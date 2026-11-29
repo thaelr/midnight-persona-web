@@ -1,5 +1,5 @@
 import {isArabic,useCopy,copyText} from './lib/localization';
-import {useEffect,useLayoutEffect,useState,useRef,useCallback,useId,type ReactNode,type Ref} from 'react';
+import {useEffect,useLayoutEffect,useState,useRef,useCallback,type ReactNode,type Ref} from 'react';
 import {createPortal} from 'react-dom';
 import {motion,AnimatePresence,LayoutGroup,animate,useMotionValue,useMotionValueEvent,useTransform,useReducedMotion,useIsPresent,type MotionProps,type MotionValue,type PanInfo,type Transition} from 'motion/react';
 import {useQuery} from '@tanstack/react-query';
@@ -9,6 +9,7 @@ import {catalogPhoto,profileGallery} from './lib/characterPhotos';
 import {cardDescription,characterBiography,descriptionBody} from './lib/cardDescription';
 import type {Gateway} from './lib/gateway';
 import {Icon} from './components/Icons';
+import {OpenArrow} from './components/ArrowButton';
 import {carouselTransition,sharedTransition,shortTransition,reducedTransition} from './lib/motion';
 import './catalog-motion.css';
 
@@ -29,29 +30,6 @@ const read=(key:string)=>{try{return localStorage.getItem(key);}catch{return nul
 const keyOf=(c:WebCharacter)=>String(c.character_i);
 const ages:Record<number,number>={1:26,2:23,3:25,4:39};
 function visible(node:HTMLElement|null,container?:HTMLElement|null){if(!node?.isConnected)return false;const r=node.getBoundingClientRect(),c=container?.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>Math.max(0,c?.top??0)&&r.top<Math.min(innerHeight,c?.bottom??innerHeight)&&r.right>0&&r.left<innerWidth;}
-function OpenArrow({className,direction='upRight',ref}:{className:string;direction?:'upRight'|'back';ref?:Ref<HTMLSpanElement>}){
- const maskId=useId();
- const backHover=className==='detail-return-arrow';
- const icon=<Icon name={direction} size={backHover?26:18} style={{strokeWidth:2.8}}/>;
- return <span ref={ref} className={`catalog-open-arrow ${className}`} aria-hidden="true">
-  {!backHover&&icon}
-  {(backHover||className==='detail-mode-open')&&<svg className={backHover?'detail-return-fill':'detail-arrow-fill'} viewBox={backHover?'0 0 48 48':undefined} aria-hidden="true">
-   <defs>
-    <mask id={maskId} x="0" y="0" width="100%" height="100%" maskContentUnits="userSpaceOnUse">
-     <rect width="100%" height="100%" fill="white"/>
-     <g className={backHover?'detail-return-cutout':'detail-arrow-cutout'} transform={backHover?'translate(11 11)':undefined}>{icon}</g>
-    </mask>
-   </defs>
-   <rect width="100%" height="100%" rx={backHover?6:undefined} fill="currentColor" mask={`url(#${maskId})`}/>
-  </svg>}
-  {direction==='back'&&<svg className="detail-return-outline" viewBox="0 0 48 48" aria-hidden="true">
-   <rect x=".75" y=".75" width="46.5" height="46.5" rx="5.25" fill="none" stroke="currentColor" strokeWidth="1.5"/>
-  </svg>}
-  {className==='detail-mode-open'&&<svg className="detail-mode-outline" viewBox="0 0 32 32" aria-hidden="true">
-   <rect x=".75" y=".75" width="30.5" height="30.5" rx="5.25" fill="none" stroke="currentColor" strokeWidth="1.5"/>
-  </svg>}
- </span>;
-}
 function DetailBackButton({label,onClick,animation}:{label:string;onClick:()=>void;animation:Pick<MotionProps,'initial'|'animate'|'transition'>}){
  const present=useIsPresent(),button=useRef<HTMLButtonElement>(null),contrast=useRef<HTMLSpanElement>(null);
  const [backdrop,setBackdrop]=useState<HTMLElement|null>(null);

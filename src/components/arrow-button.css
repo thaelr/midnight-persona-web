@@ -1,0 +1,31 @@
+/* Arrow control base. Placements override sizing and colour through their own class. */
+.catalog-open-arrow{
+ --open-arrow-hover-fill:var(--paper);
+ --open-arrow-size:32px;
+ --open-arrow-radius:6px;
+ --open-arrow-border:1.5px;
+ --open-arrow-speed:180ms;
+ --open-arrow-ease:var(--ease);
+ display:grid;place-items:center;position:relative;width:var(--open-arrow-size);height:var(--open-arrow-size);border-radius:var(--open-arrow-radius);
+ border:var(--open-arrow-border) solid color-mix(in srgb,var(--paper) 30%,transparent);background:transparent;color:var(--paper);
+ transition:background var(--open-arrow-speed) var(--open-arrow-ease),border-color var(--open-arrow-speed) var(--open-arrow-ease),color var(--open-arrow-speed) var(--open-arrow-ease)
+}
+/* Inset fill whose arrow-shaped cut-out reveals the surface behind it. */
+.detail-return-fill,.detail-return-outline{position:absolute;inset:0;width:100%;height:100%;color:var(--detail-return-outline-color)}
+.detail-return-cutout{color:black}
+.detail-return-cutout>[data-icon]{transform-origin:center;transform-box:view-box}
+.detail-return-cutout,.detail-return-default>[data-icon],.detail-return-contrast>[data-icon]{transition:translate 200ms ease-out}
+.detail-mode-open>[data-icon],.detail-arrow-fill{transition:opacity var(--open-arrow-speed) var(--open-arrow-ease)}
+.detail-arrow-fill{
+ --detail-arrow-gap:3px;
+ position:absolute;inset:var(--detail-arrow-gap);width:calc(100% - 2 * var(--detail-arrow-gap));height:calc(100% - 2 * var(--detail-arrow-gap));
+ border-radius:calc(var(--open-arrow-radius) - var(--open-arrow-border) - var(--detail-arrow-gap));
+ overflow:hidden;pointer-events:none;opacity:0;color:var(--open-arrow-hover-fill)
+}
+.detail-arrow-cutout{
+ /* Center the glyph in the mask independently of its hover translation. */
+ --cutout-inset:calc((var(--open-arrow-size) - 2 * (var(--open-arrow-border) + var(--detail-arrow-gap)) - var(--detail-arrow-glyph-size,18px)) / 2);
+ transform:translate(var(--cutout-inset),var(--cutout-inset));
+ transition:translate var(--open-arrow-speed) var(--open-arrow-ease)
+}
+.detail-arrow-cutout [data-icon]{color:black;transform-box:fill-box;transform-origin:center}

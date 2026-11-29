@@ -10,9 +10,10 @@ import {safeUrl} from './lib/config';
 import {useCopy} from './lib/localization';
 import type {PhotoLightboxSource} from './PhotoLightbox';
 import {ChatVideo} from './ChatVideo';
+import {OpenArrow} from './components/ArrowButton';
 
 type Slide={kind:'source-photo'|'video';delivery:VideoDelivery};
-type Props={gateway:Gateway;chatCode:string;sceneSessionId:string|null;mediaId:string;anchor?:string;photoUrl?:string;access?:Gallery['media'][number];gallery:Gallery['media'];deliveries:VideoDelivery[];storageScope:string|null;videoBusy:boolean;onVideoStatus:(message:string|null)=>void;onOpen:(id:string,url:string,source:PhotoLightboxSource)=>void;onUnlock:(id:string,sku:string)=>Promise<void>;onAnimate:(state:VideoAvailability)=>void;onPurchase:(request:PurchaseRequest)=>void;onChanged:()=>void};
+type Props={gateway:Gateway;chatCode:string;sceneSessionId:string|null;mediaId:string;anchor?:string;photoUrl?:string;text?:string;access?:Gallery['media'][number];gallery:Gallery['media'];deliveries:VideoDelivery[];storageScope:string|null;videoBusy:boolean;onVideoStatus:(message:string|null)=>void;onOpen:(id:string,url:string,source:PhotoLightboxSource)=>void;onUnlock:(id:string,sku:string)=>Promise<void>;onAnimate:(state:VideoAvailability)=>void;onPurchase:(request:PurchaseRequest)=>void;onChanged:()=>void};
 const pending=(d:VideoDelivery)=>d.status==='queued'||d.status==='sending';
 const alternate=(d:VideoDelivery)=>d.same_photo===false||Boolean(d.source_photo_uuid&&d.source_photo_uuid!==d.requested_photo_uuid);
 const at=(date:string|null|undefined)=>date?Date.parse(date):0;
@@ -127,12 +128,22 @@ export function PhotoPanelCard(p:Props){
  const photo=source?safeUrl(source.source_photo_url):unlocked?safeUrl(panel?.photo_url??p.photoUrl):undefined;
  const photoId=source?.source_photo_uuid??selectedId;
  const canPrevious=Boolean(panel?.actions.previous||local.length),canNext=Boolean(panel?.actions.next||local.length);
+ const hasVisual=selected?.kind==='video'||Boolean(photo);
+ const navigation=(canPrevious||canNext)?<nav className={hasVisual?'chat-media-nav':'chat-media-nav-row'} aria-label={t('Действия фотопанели','Photo panel actions')}>
+  {canPrevious&&<button type="button" className="chat-media-nav-button chat-media-nav-prev" disabled={busy} onClick={()=>action('photo_prev')} aria-label={t('Предыдущий элемент','Previous item')}><OpenArrow className="chat-arrow" direction="back"/></button>}
+  {canNext&&<button type="button" className="chat-media-nav-button chat-media-nav-next" disabled={busy} onClick={()=>action('photo_next')} aria-label={t('Следующий элемент','Next item')}><OpenArrow className="chat-arrow" direction="forward"/></button>}
+ </nav>:null;
+ const media=selected?.kind==='video'?<ChatVideo key={selected.delivery.delivery_id} gateway={p.gateway} deliveryId={selected.delivery.delivery_id}/>:photo?<button className="chat-photo-button" data-photo-id={photoId} onClick={event=>p.onOpen(photoId,photo,{id:photoId,url:photo,element:event.currentTarget,image:event.currentTarget.querySelector('img')})} aria-label={t('Открыть фотографию','Open photo')}><img key={source?.delivery_id??photoId} src={photo} alt={t('Фотография из диалога','Conversation photo')} loading="lazy" onLoad={()=>{if(source?.delivery_id&&source.delivery_id===watching.current)sourceLoadedAt.current=Date.now();}} onError={()=>{if(source?.delivery_id===watching.current)sourceLoadedAt.current=Date.now();}}/></button>:<div className="chat-locked"><span aria-hidden="true">⌑</span><strong>{unlocked?t('Фотография загружается','Loading photo'):t('Фотография для тебя','A photo for you')}</strong>{lockedOffer&&activePanel&&<button disabled={busy} onClick={()=>void p.onUnlock(lockedOffer.media_id,lockedOffer.sku)}>{photoAction(lockedOffer.conditions.price_required===0)} ↗</button>}</div>;
  return <div ref={ref} className="chat-photo-panel">
-  {selected?.kind==='video'?<ChatVideo key={selected.delivery.delivery_id} gateway={p.gateway} deliveryId={selected.delivery.delivery_id}/>:photo?<button className="chat-photo-button" data-photo-id={photoId} onClick={event=>p.onOpen(photoId,photo,{id:photoId,url:photo,element:event.currentTarget,image:event.currentTarget.querySelector('img')})} aria-label={t('Открыть фотографию','Open photo')}><img key={source?.delivery_id??photoId} src={photo} alt={t('Фотография из диалога','Conversation photo')} loading="lazy" onLoad={()=>{if(source?.delivery_id&&source.delivery_id===watching.current)sourceLoadedAt.current=Date.now();}} onError={()=>{if(source?.delivery_id===watching.current)sourceLoadedAt.current=Date.now();}}/></button>:<div className="chat-locked"><span aria-hidden="true">⌑</span><strong>{unlocked?t('Фотография загружается','Loading photo'):t('Фотография для тебя','A photo for you')}</strong>{lockedOffer&&activePanel&&<button disabled={busy} onClick={()=>void p.onUnlock(lockedOffer.media_id,lockedOffer.sku)}>{photoAction(lockedOffer.conditions.price_required===0)} ↗</button>}</div>}
-  {(panel||selected)&&<nav className="chat-photo-panel-actions" aria-label={t('Действия фотопанели','Photo panel actions')}>
-   {position!=null&&<span aria-label={t('Номер фотографии','Photo position')}>{position}/{count}</span>}{canPrevious&&<button disabled={busy} onClick={()=>action('photo_prev')} aria-label={t('Предыдущий элемент','Previous item')}>‹</button>}{canNext&&<button disabled={busy} onClick={()=>action('photo_next')} aria-label={t('Следующий элемент','Next item')}>›</button>}
-   {!selected&&activePanel&&panel?.actions.more&&<button disabled={busy||Boolean(panel.offer)} onClick={()=>action('photo_regen')}>{t('Ещё фото','More photos')}</button>}
-  </nav>}
+  {hasVisual?<div className="chat-media-frame">
+   {media}
+   {position!=null&&count>1&&<div className="chat-media-progress" aria-hidden="true"><span style={{transform:`scaleX(${position/count})`}}/></div>}
+   {navigation}
+  </div>:media}
+  {position!=null&&<span className="chat-sr-only">{position}/{count}</span>}
+  {hasVisual?null:navigation}
+  {p.text?.trim()&&<p className="chat-media-text" dir="auto">{p.text}</p>}
+  {!selected&&activePanel&&panel?.actions.more&&<button className="chat-photo-more" disabled={busy||Boolean(panel.offer)} onClick={()=>action('photo_regen')}>{t('Ещё фото','More photos')}</button>}
   {!selected&&activePanel&&panel?.offer&&panel.offer.media_id!==selectedId&&<div className="chat-locked chat-next-photo-offer"><strong>{t('Следующая фотография','Next photo')}</strong><button disabled={busy} onClick={()=>void p.onUnlock(panel.offer!.media_id,panel.offer!.sku)}>{photoAction(panel.offer.conditions.price_required===0)} ↗</button></div>}
   {near&&!selected&&activePanel&&p.sceneSessionId&&<PanelAccess key={`${p.sceneSessionId}:${selectedId}`} gateway={p.gateway} chatCode={p.chatCode} sceneId={p.sceneSessionId}
     availability={unlocked&&availability?.media_id===selectedId?availability:null} busy={p.videoBusy||busy} onAnimate={p.onAnimate} onPurchase={p.onPurchase}/>}
