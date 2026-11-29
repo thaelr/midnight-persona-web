@@ -42,6 +42,7 @@ const read=(key:string)=>{try{return localStorage.getItem(key);}catch{return nul
 const keyOf=(c:WebCharacter)=>String(c.character_i);
 const ages:Record<number,number>={1:26,2:23,3:25,4:39};
 function visible(node:HTMLElement|null,container?:HTMLElement|null){if(!node?.isConnected)return false;const r=node.getBoundingClientRect(),c=container?.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>Math.max(0,c?.top??0)&&r.top<Math.min(innerHeight,c?.bottom??innerHeight)&&r.right>0&&r.left<innerWidth;}
+const canInteract=(node:HTMLElement|null)=>Boolean(node?.closest('[data-catalog-present="true"][data-catalog-switching="false"]'));
 function DetailBackButton({label,onClick,animation}:{label:string;onClick:()=>void;animation:MotionProps}){
  const present=useIsPresent(),button=useRef<HTMLButtonElement>(null),contrast=useRef<HTMLSpanElement>(null);
  const [backdrop,setBackdrop]=useState<HTMLElement|null>(null);
@@ -148,6 +149,27 @@ function CatalogScreen({children,className,entering,onEscape,screenRef}:{childre
   return()=>observer.disconnect();
  },[nodeRef,present]);
  const switching=present&&entering&&!settled&&!reduce;
+ useLayoutEffect(()=>{
+  const node=nodeRef.current;
+  if(!switching||!node)return;
+  const scrollport=node.querySelector<HTMLElement>('.characters-scroll')??node;
+  const {overflowY,scrollbarGutter,touchAction}=scrollport.style;
+  // Keep the original gutter on classic scrollbars while blocking user scroll.
+  // Unlike overflow: clip, hidden still permits restoring scrollTop in code.
+  if(scrollport.scrollHeight>scrollport.clientHeight&&getComputedStyle(scrollport).scrollbarGutter==='auto'){
+   scrollport.style.scrollbarGutter='stable';
+  }
+  scrollport.style.overflowY='hidden';
+  scrollport.style.touchAction='none';
+  const blockWheel=(event:WheelEvent)=>{if(!event.ctrlKey){event.preventDefault();event.stopPropagation();}};
+  node.addEventListener('wheel',blockWheel,{capture:true,passive:false});
+  return()=>{
+   scrollport.style.overflowY=overflowY;
+   scrollport.style.scrollbarGutter=scrollbarGutter;
+   scrollport.style.touchAction=touchAction;
+   node.removeEventListener('wheel',blockWheel,true);
+  };
+ },[nodeRef,switching]);
  const duration=reduce?0:catalogDetailDuration;
  return <motion.section ref={nodeRef} tabIndex={screenRef?-1:undefined} layoutScroll className={className} inert={!present} aria-hidden={!present?true:undefined}
   data-catalog-present={present} data-catalog-switching={switching} style={{pointerEvents:present?'auto':'none'}}
@@ -155,7 +177,8 @@ function CatalogScreen({children,className,entering,onEscape,screenRef}:{childre
   onKeyDownCapture={event=>{
    if(!present)return;
    if(event.key==='Escape'&&onEscape){event.preventDefault();event.stopPropagation();onEscape();}
-   else if(switching&&['ArrowLeft','ArrowRight'].includes(event.key)){event.preventDefault();event.stopPropagation();}
+   else if(switching&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','PageUp','PageDown','Home','End','Tab'].includes(event.key)||
+    event.key===' '&&!(event.target as Element).closest('.detail-return'))){event.preventDefault();event.stopPropagation();}
   }}
   variants={{start:{'--catalog-progress':0},settled:{'--catalog-progress':1},leaving:{'--catalog-progress':0}}}
   initial={entering?'start':false} animate="settled" exit="leaving" transition={{duration}}
@@ -229,6 +252,8 @@ export function Characters(p:Props){
  }));
  const photoId=(id:number)=>visit.cover?.id===id?visit.cover.layoutId:catalogPhotoId(id,visit.catalogGroup);
  const galleryPosition=visit.position;
+ const activeGalleryPosition=useRef(galleryPosition);
+ const wheel=useRef({timer:0});
  if(visit.id!==detailId){
   const source=origin.current;
   const character=current??p.characters.find(c=>c.character_i===visit.id);
@@ -312,15 +337,21 @@ export function Characters(p:Props){
   }
   if(detailId!==previousDetail.current){
    stopGallery();
-   galleryGesture.current.cancelled=true;
+   activeGalleryPosition.current=galleryPosition;
    if(current){
+    window.clearTimeout(wheel.current.timer);
+    gesture.current.cancelled=true;
+    gesture.current.engaged=false;
+    stop();
+    setMoving(false);
     galleryTarget.current=0;
+    galleryGesture.current={start:0,horizontal:false,vertical:false,engaged:false,cancelled:false};
     suppressClick.current=false;
     detailScreen.current?.focus({preventScroll:true});
-   }
+   }else galleryGesture.current.cancelled=true;
   }
   previousDetail.current=detailId;
- },[detailId,mode,stopGallery]);
+ },[detailId,mode,galleryPosition,stop,stopGallery]);
  useLayoutEffect(()=>{
   if(!revealInGrid.current||mode!=='grid'||!scroll.current)return;
   revealInGrid.current=false;
@@ -332,25 +363,25 @@ export function Characters(p:Props){
  },[mode,activeKey]);
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;stop();stopGallery();};},[stop,stopGallery]);
  useEffect(()=>{if(!current||!photos.length)return;for(const url of photos){const image=new Image();image.src=url;}},[current?.character_i]);
- const wheel=useRef({timer:0});
  const snap=useCallback((next:number,velocity=position.getVelocity())=>{window.clearTimeout(wheel.current.timer);stop();target.current=next;if(reduce){position.set(next);setMoving(false);return;}setMoving(true);animation.current=animate(position,next,{...carouselTransition,velocity,onComplete:()=>{animation.current=null;if(mounted.current)setMoving(false);}});},[position,reduce,stop]);
  const step=(delta:number)=>snap(target.current+delta);
- const panStart=()=>{gesture.current={start:position.get(),horizontal:false,vertical:false,engaged:false,cancelled:false};suppressClick.current=false;};
+ const panStart=()=>{if(!canInteract(stage.current))return;gesture.current={start:position.get(),horizontal:false,vertical:false,engaged:false,cancelled:false};suppressClick.current=false;};
  const pan=(_:PointerEvent,info:PanInfo)=>{
+  if(!canInteract(stage.current))return;
   if(Math.hypot(info.offset.x,info.offset.y)>8)suppressClick.current=true;
   const g=gesture.current;if(g.vertical||g.cancelled)return;
   if(!g.horizontal){if(Math.abs(info.offset.y)>Math.abs(info.offset.x)*1.2&&Math.abs(info.offset.y)>8){g.vertical=true;return;}if(Math.abs(info.offset.x)<8||Math.abs(info.offset.x)<=Math.abs(info.offset.y)*1.2)return;g.horizontal=true;g.engaged=true;stop();g.start=position.get();target.current=Math.round(g.start);setMoving(true);}
   position.set(g.start-axis*info.offset.x/Math.max(1,width*(mobile?.82:.33)));
  };
- const panEnd=(_:PointerEvent,info:PanInfo)=>{const g=gesture.current;if(!g.horizontal||g.cancelled)return;suppressClick.current=true;g.horizontal=false;const stride=Math.max(1,width*(mobile?.82:.33)),velocity=-axis*info.velocity.x/stride;
+ const panEnd=(_:PointerEvent,info:PanInfo)=>{const g=gesture.current;if(!canInteract(stage.current)||!g.horizontal||g.cancelled)return;suppressClick.current=true;g.horizontal=false;const stride=Math.max(1,width*(mobile?.82:.33)),velocity=-axis*info.velocity.x/stride;
   const projected=position.get()+clamp(velocity*.16,-.75,.75);snap(Math.round(projected),velocity);
  };
- const panCancel=()=>{const g=gesture.current;g.cancelled=true;if(g.engaged){g.horizontal=false;g.engaged=false;suppressClick.current=true;snap(Math.round(g.start),0);}};
+ const panCancel=()=>{if(!canInteract(stage.current))return;const g=gesture.current;g.cancelled=true;if(g.engaged){g.horizontal=false;g.engaged=false;suppressClick.current=true;snap(Math.round(g.start),0);}};
  useEffect(()=>{
-  const node=stage.current;if(!node||mode!=='swipe')return;
+  const node=stage.current;if(detailId!==null||!node||mode!=='swipe')return;
   const stride=Math.max(1,width*(mobile?.82:.33));
   const onWheel=(event:WheelEvent)=>{
-   if(event.ctrlKey)return;
+   if(event.ctrlKey||!canInteract(node))return;
    if(Math.abs(event.deltaX)<=Math.abs(event.deltaY)*1.2||Math.abs(event.deltaX)<=1)return;
    event.preventDefault();
    const unit=event.deltaMode===1?16:event.deltaMode===2?stride:1;
@@ -362,7 +393,7 @@ export function Characters(p:Props){
   };
   node.addEventListener('wheel',onWheel,{passive:false});
   return()=>{node.removeEventListener('wheel',onWheel);window.clearTimeout(wheel.current.timer);};
- },[axis,mode,mobile,width,snap,stop,position,p.characters.length]);
+ },[axis,mode,mobile,width,snap,stop,position,p.characters.length,detailId]);
  const selectGrid=(index:number)=>{selection.current=keys[index];target.current=index;position.set(index);setCenter(index);};
  const sourceNode=()=>root.current?.querySelector<HTMLElement>(`[data-catalog-source="${activeKey}"]`)??null;
  const toggle=()=>{suppressClick.current=false;stop();const next=Math.round(position.get());target.current=next;selection.current=keys[wrap(next,count)];setCenter(next);setMoving(false);setShared(visible(sourceNode(),scroll.current));if(scroll.current)scrollPositions.current[mode]=scroll.current.scrollTop;position.set(next);revealInGrid.current=mode==='swipe';setMode(value=>value==='swipe'?'grid':'swipe');};
@@ -386,22 +417,23 @@ export function Characters(p:Props){
   galleryAnimation.current=animate(galleryPosition,next,{...carouselTransition,velocity,onComplete:()=>{galleryAnimation.current=null;if(mounted.current)setGalleryMoving(false);}});
  },[galleryPosition,reduce,stopGallery]);
  const galleryStep=(delta:number)=>{if(photos.length<2)return;gallerySnap(galleryTarget.current+delta);};
- const galleryPointerDown=()=>{galleryGesture.current={start:galleryPosition.get(),horizontal:false,vertical:false,engaged:false,cancelled:false};suppressClick.current=false;};
+ const canUseGallery=()=>galleryPosition===activeGalleryPosition.current&&canInteract(gallery.current);
+ const galleryPointerDown=()=>{if(!canUseGallery())return;galleryGesture.current={start:galleryPosition.get(),horizontal:false,vertical:false,engaged:false,cancelled:false};suppressClick.current=false;};
  const galleryPan=(_:PointerEvent,info:PanInfo)=>{
-  if(photos.length<2)return;
+  if(!canUseGallery()||photos.length<2)return;
   if(Math.hypot(info.offset.x,info.offset.y)>8)suppressClick.current=true;
   const g=galleryGesture.current;if(g.vertical||g.cancelled||galleryWidth<1)return;
   if(!g.horizontal){if(Math.abs(info.offset.y)>Math.abs(info.offset.x)*1.2&&Math.abs(info.offset.y)>8){g.vertical=true;return;}if(Math.abs(info.offset.x)<8||Math.abs(info.offset.x)<=Math.abs(info.offset.y)*1.2)return;g.horizontal=true;g.engaged=true;stopGallery();g.start=galleryPosition.get();galleryTarget.current=Math.round(g.start);setGalleryMoving(true);}
   const stride=Math.max(1,galleryWidth*.85);
   if(!reduce)galleryPosition.set(clamp(g.start-axis*info.offset.x/stride,g.start-1,g.start+1));
  };
- const galleryPanEnd=(_:PointerEvent,info:PanInfo)=>{const g=galleryGesture.current;if(!g.horizontal||g.cancelled)return;suppressClick.current=true;g.horizontal=false;g.engaged=false;
+ const galleryPanEnd=(_:PointerEvent,info:PanInfo)=>{const g=galleryGesture.current;if(!canUseGallery()||!g.horizontal||g.cancelled)return;suppressClick.current=true;g.horizontal=false;g.engaged=false;
   const stride=Math.max(1,galleryWidth*.85),velocity=-axis*info.velocity.x/stride;
   const finalPosition=reduce?g.start-axis*info.offset.x/stride:galleryPosition.get();
   const originStep=Math.round(g.start),projected=finalPosition+clamp(velocity*.16,-.75,.75);
   gallerySnap(clamp(Math.round(projected),originStep-1,originStep+1),velocity);
  };
- const galleryCancel=()=>{const g=galleryGesture.current;g.cancelled=true;if(g.engaged){g.horizontal=false;g.engaged=false;suppressClick.current=true;gallerySnap(Math.round(g.start),0);}};
+ const galleryCancel=()=>{if(!canUseGallery())return;const g=galleryGesture.current;g.cancelled=true;if(g.engaged){g.horizontal=false;g.engaged=false;suppressClick.current=true;gallerySnap(Math.round(g.start),0);}};
  const modeRow=(value:'fast'|'roleplay')=>{
   const name=copyText(telegramCopy,['scene_mode',`${value}_button`])??(value==='fast'?t('Fast','Fast'):t('Roleplay','Roleplay'));
   const html=copyText(telegramCopy,['character_gallery','characters',`character_${current?.character_i}`,`${value}_description_html`]);
@@ -414,7 +446,7 @@ export function Characters(p:Props){
  if(!visit.returning)catalogFade.initial=false;
  return <LayoutGroup id="catalog"><section ref={root} className="catalog-motion-root" data-catalog-mode={mode} data-catalog-active={activeKey} data-catalog-moving={moving?'true':'false'} data-catalog-detail={current?.character_i??''}>
  <AnimatePresence initial={false} mode="sync" custom={visit.handoff}
-  onExitComplete={()=>setVisit(value=>value.returning&&value.handoff?{...value,handoff:null}:value)}>
+  onExitComplete={()=>setVisit(value=>value.number===visit.number&&value.returning?{...value,handoff:null,returning:false}:value)}>
  {current?<CatalogScreen key={`detail-${current.character_i}`} className="character-detail catalog-detail" screenRef={detailScreen} entering={Boolean(visit.handoff?.opening)} onEscape={back}>
   <div className="detail-column">
    <div className="detail-gallery-block">
