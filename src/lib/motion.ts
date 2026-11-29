@@ -20,7 +20,8 @@ export const chatTransition={
  opacityEase:[.42,0,.58,1],
 } as const;
 const cubic=(points:readonly number[])=>`cubic-bezier(${points.join(',')})`;
-export const chatTransitionEasing={blur:cubic(chatTransition.blurEase),opacity:cubic(chatTransition.opacityEase)} as const;
+const reverseEase=([x1,y1,x2,y2]:readonly number[])=>[1-x2,1-y2,1-x1,1-y1];
+export const chatTransitionEasing={blur:cubic(chatTransition.blurEase),opacity:cubic(chatTransition.opacityEase),blurReverse:cubic(reverseEase(chatTransition.blurEase))} as const;
 const swapIn=chatTransition.worldFadeEnd;
 const swapOut=chatTransition.duration-chatTransition.worldFadeEnd;
 export const chatTransitionTiming={

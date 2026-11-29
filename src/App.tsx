@@ -82,7 +82,12 @@ function AppContent(){
    current.holds.forEach(el=>{el.style.opacity='';});
   }
   clearWorld();
-  if(restore)restoreLocalBlur();
+  if(restore){
+   const world=worldLayer();
+   world?.style.removeProperty('filter');
+   world?.style.removeProperty('opacity');
+   restoreLocalBlur();
+  }
  };
  const finishTransition=(seq:ChatSequence,keepWorld:boolean)=>{
   if(sequence.current!==seq)return;
@@ -121,7 +126,7 @@ function AppContent(){
   seq.cancels.push(()=>cancelAnimationFrame(frame));
   const step=()=>{
    if(sequence.current!==seq)return;
-   const layer=document.querySelector<HTMLElement>('.app-content.chats .view-container');
+   const layer=document.querySelector<HTMLElement>('.app-content.chats > .view-container:not([hidden])');
    if(layer&&!held){held=layer;layer.style.opacity='0';seq.holds.push(layer);}
    // The chat mounts on its own timer; its composition may still be suspended.
    if(held&&(document.querySelector('.chat-shell')||performance.now()>deadline)){
@@ -141,7 +146,7 @@ function AppContent(){
   holds.forEach(animation=>animation.cancel());
   const world=worldLayer();
   if(world){
-   worldAnims.current.push(world.animate([{filter:`blur(${frozen.blur}px)`},{filter:'blur(0px)'}],{duration:chatTransitionTiming.exit.blur[1],easing:chatTransitionEasing.blur,fill:'forwards'}));
+   worldAnims.current.push(world.animate([{filter:`blur(${frozen.blur}px)`},{filter:'blur(0px)'}],{duration:chatTransitionTiming.exit.blur[1],easing:chatTransitionEasing.blurReverse,fill:'forwards'}));
    worldAnims.current.push(world.animate([{opacity:frozen.opacity},{opacity:1}],{duration:chatTransitionTiming.exit.world[1],easing:chatTransitionEasing.opacity,fill:'forwards'}));
    world.style.removeProperty('filter');
    world.style.removeProperty('opacity');
@@ -280,7 +285,7 @@ function AppContent(){
  const step:WelcomeStep=!profileReady?'invitation':!profile?.language_confirmed_at?(inviteDone?'language':'invitation'):'consent';
  const status=!profileReady&&!entering?(booting?<div className="entry-loading" role="status"><div className="loading-mark"/>{t("Возвращаемся к твоей истории…","Getting back to your story…")}</div>:session?<div className="welcome-recovery"><h2>{t("Восстанавливаем доступ","Restoring access")}</h2><p>{t("Сессия сохранена. Попробуй снова через некоторое время.","Your session is saved. Try again shortly.")}</p><button className="button secondary" onClick={()=>setBootAttempt(n=>n+1)}>{t("Повторить","Retry")}</button><button className="text-button" onClick={()=>void logout()}>{t("Выйти","Sign out")}</button></div>:null):null;
  const welcomeEnter:Transition=reduceMotion?{duration:0}:{duration:.16,ease:[.22,1,.36,1]};const catalogEnter:Transition=reduceMotion?{duration:0}:{duration:.16,ease:[.22,1,.36,1]};const welcomeExit:Transition=reduceMotion?{duration:0}:{duration:.1,ease:[.22,1,.36,1]};
- return <ServerContext.Provider value={{owner,locale:language,enabled:ready}}><MotionConfig reducedMotion="user"><Background covered={Boolean(ready&&route.chat)} onReady={revealWorld}/><Suspense fallback={<div className="entry-loading" role="status">…</div>}><div className={`app ${entered?'entered':''} ${full?'immersive':''} ${route.chat?'in-chat':''}`} data-chat-transition={transitioning?'true':undefined}>
+ return <ServerContext.Provider value={{owner,locale:language,enabled:ready}}><MotionConfig reducedMotion="user"><Background covered={Boolean(ready&&route.chat)} onReady={revealWorld}/><Suspense fallback={<div className="entry-loading" role="status">…</div>}><div className={`app ${entered?'entered':''} ${full?'immersive':''} ${route.chat?'in-chat':''}`} data-chat-transition={transitioning?'true':undefined} inert={transitioning}>
  <AnimatePresence mode="wait" initial={false}>
  {!entered&&<motion.div key="welcome" initial={{opacity:0}} animate={{opacity:1,transition:welcomeEnter}} exit={{opacity:0,transition:welcomeExit}}>
   <WelcomeScreen step={step} status={status} languages={languages} language={language} busy={authBusy} entering={entering} enterAvailable={isConfigured()&&providers.data?.guest!==false} googleAvailable={!session&&isConfigured()&&providers.data?.google!==false} telegramAvailable={!session&&isConfigured()&&Boolean(config.telegramAuthProvider)} onOAuth={provider=>void signIn(provider)} error={authError} consentChecked={consentChecked} legalReady={legalReady} onEnter={()=>void enter()} onEnterSettled={enterSettled} onLanguage={l=>void chooseLanguage(l)} onConsent={()=>void consent()} onConsentChange={setConsentChecked} onPreview={()=>setPreview(true)}/>
