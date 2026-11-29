@@ -1,7 +1,7 @@
 import {isArabic,useCopy,copyText} from './lib/localization';
-import {useEffect,useLayoutEffect,useState,useRef,useCallback,type ReactNode,type Ref} from 'react';
+import {useEffect,useLayoutEffect,useState,useRef,useCallback,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
-import {motion,AnimatePresence,LayoutGroup,animate,useMotionValue,useMotionValueEvent,useTransform,useReducedMotion,useIsPresent,type MotionProps,type MotionValue,type PanInfo,type Transition} from 'motion/react';
+import {motion,AnimatePresence,LayoutGroup,animate,motionValue,useMotionValue,useMotionValueEvent,useTransform,useReducedMotion,useIsPresent,type MotionProps,type MotionValue,type PanInfo,type Target,type Transition} from 'motion/react';
 import {useQuery} from '@tanstack/react-query';
 import type {WebCharacter} from './lib/types';
 import {config,safeUrl} from './lib/config';
@@ -10,11 +10,23 @@ import {cardDescription,characterBiography,descriptionBody} from './lib/cardDesc
 import type {Gateway} from './lib/gateway';
 import {Icon} from './components/Icons';
 import {OpenArrow} from './components/ArrowButton';
-import {carouselTransition,sharedTransition,shortTransition,reducedTransition} from './lib/motion';
+import {carouselTransition,sharedTransition,reducedTransition,catalogDetailDuration,catalogDetailTiming} from './lib/motion';
 import './catalog-motion.css';
 
 type Props={characters:WebCharacter[];language:string;selected:number|null;onSelect:(id:number)=>void;onBack:()=>void;onStart:(c:WebCharacter,mode:'fast'|'roleplay')=>void;onVote:()=>void;loading:boolean;error:string|null;onRetry:()=>void;offline?:boolean;gateway:Gateway};
 type Mode='swipe'|'grid';
+type Handoff={id:number|null;layoutId:string|undefined;opening:boolean};
+type FadePart=Parameters<typeof catalogDetailTiming>[0];
+const catalogPhotoId=(id:number,group:number)=>`catalog-photo-${id}${group?'-'+group:''}`;
+const galleryPhotoId=(character:number,cover:string,visit:number,slot:number)=>slot===0?cover:`catalog-photo-${character}-gallery-${visit}-${slot}`;
+function sceneFade(part:FadePart,opening:boolean,reduced:boolean|null,property:'opacity'|'--detail-interface-opacity'='opacity'):MotionProps{
+ const value=(opacity:number):Target=>property==='opacity'?{opacity}:{'--detail-interface-opacity':opacity};
+ return {
+  initial:value(reduced?1:0),
+  animate:{...value(1),transition:catalogDetailTiming(part,opening,reduced)},
+  exit:{...value(0),transition:catalogDetailTiming(part,!opening,reduced)},
+ };
+}
 const wrap=(n:number,count:number)=>((n%count)+count)%count;
 const clamp=(value:number,min:number,max:number)=>Math.min(max,Math.max(min,value));
 const distance=(index:number,position:number,count:number)=>wrap(index-position+count/2,count)-count/2;
@@ -30,7 +42,7 @@ const read=(key:string)=>{try{return localStorage.getItem(key);}catch{return nul
 const keyOf=(c:WebCharacter)=>String(c.character_i);
 const ages:Record<number,number>={1:26,2:23,3:25,4:39};
 function visible(node:HTMLElement|null,container?:HTMLElement|null){if(!node?.isConnected)return false;const r=node.getBoundingClientRect(),c=container?.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>Math.max(0,c?.top??0)&&r.top<Math.min(innerHeight,c?.bottom??innerHeight)&&r.right>0&&r.left<innerWidth;}
-function DetailBackButton({label,onClick,animation}:{label:string;onClick:()=>void;animation:Pick<MotionProps,'initial'|'animate'|'transition'>}){
+function DetailBackButton({label,onClick,animation}:{label:string;onClick:()=>void;animation:MotionProps}){
  const present=useIsPresent(),button=useRef<HTMLButtonElement>(null),contrast=useRef<HTMLSpanElement>(null);
  const [backdrop,setBackdrop]=useState<HTMLElement|null>(null);
  useLayoutEffect(()=>{
@@ -46,6 +58,7 @@ function DetailBackButton({label,onClick,animation}:{label:string;onClick:()=>vo
    layer.style.top=`${bounds.top}px`;
    layer.style.width=`${bounds.width}px`;
    layer.style.height=`${bounds.height}px`;
+   layer.style.setProperty('--detail-return-presence',control.style.opacity||'1');
    layer.style.clipPath=`inset(${Math.max(0,clip.top-bounds.top)}px ${Math.max(0,bounds.right-clip.right)}px ${Math.max(0,bounds.bottom-clip.bottom)}px ${Math.max(0,clip.left-bounds.left)}px)`;
   };
   align();
@@ -60,13 +73,13 @@ function DetailBackButton({label,onClick,animation}:{label:string;onClick:()=>vo
    window.removeEventListener('resize',align);
   };
  },[backdrop,present]);
- const adaptive=Boolean(backdrop&&present);
+ const adaptive=Boolean(backdrop);
  return <>
-  <motion.button ref={button} type="button" className="detail-return" {...animation} aria-label={label} onClick={onClick} data-motion-press data-adaptive-contrast={adaptive||undefined}>
+  <motion.button ref={button} type="button" className="detail-return" {...animation} onUpdate={values=>contrast.current?.style.setProperty('--detail-return-presence',String(values.opacity??1))} aria-label={label} onClick={onClick} data-motion-press data-adaptive-contrast={adaptive||undefined}>
    {!adaptive&&<OpenArrow className="detail-return-default" direction="back"/>}
    <OpenArrow className="detail-return-arrow" direction="back"/>
   </motion.button>
-  {backdrop&&present&&createPortal(<OpenArrow ref={contrast} className="detail-return-contrast" direction="back"/>,backdrop)}
+  {backdrop&&createPortal(<OpenArrow ref={contrast} className="detail-return-contrast" direction="back"/>,backdrop)}
  </>;
 }
 function ModeAction({icon,name,hint,busy,onClick}:{icon:'fast'|'roleplay';name:string;hint?:string;busy:boolean;onClick:()=>void}){
@@ -79,12 +92,14 @@ function ModeAction({icon,name,hint,busy,onClick}:{icon:'fast'|'roleplay';name:s
   <OpenArrow className="detail-mode-open"/>
  </button>;
 }
-function Photo({character,layoutId,url=character.image_url,decorative}:{character:WebCharacter;layoutId?:string;url?:string|null;decorative?:boolean}){
+function Photo({character,layoutId,url=character.image_url,decorative,animation,layoutTransition}:{character:WebCharacter;layoutId?:string;url?:string|null;decorative?:boolean;animation?:MotionProps;layoutTransition?:Transition}){
  const reduce=useReducedMotion(),source=safeUrl(url),[failed,setFailed]=useState(false);useEffect(()=>setFailed(false),[source]);
- return <motion.div className="portrait" layoutId={layoutId} transition={reduce?reducedTransition:sharedTransition} data-photo-id={character.character_i} aria-hidden={decorative||undefined}>{source&&!failed?<img src={source} alt={decorative?'':character.name} draggable={false} onError={()=>setFailed(true)}/>:<div className="portrait-empty"><span>{character.name.slice(0,1)}</span><small>Midnight Persona</small></div>}</motion.div>;
+ const transition=reduce?reducedTransition:sharedTransition;
+ return <motion.div className="portrait" layoutId={layoutId} {...animation} transition={layoutTransition?{...transition,layout:layoutTransition}:transition} data-photo-id={character.character_i} aria-hidden={decorative||undefined}>{source&&!failed?<img src={source} alt={decorative?'':character.name} draggable={false} onError={()=>setFailed(true)}/>:<div className="portrait-empty"><span>{character.name.slice(0,1)}</span><small>Midnight Persona</small></div>}</motion.div>;
 }
 /** One photo in the detail stack. The front card exits sideways while the back card settles in. */
 function GalleryLayer({character,url,index,count,position,width,axis,front,layoutId}:{character:WebCharacter;url:string|null;index:number;count:number;position:MotionValue<number>;width:number;axis:number;front:boolean;layoutId?:string}){
+ const reduce=useReducedMotion();
  const d=useTransform(position,p=>galleryDistance(index,p,count));
  const x=useTransform(d,[-1,0,1],[-width*.85*axis,0,Math.min(width*.05808,24.2)*axis]);
  const scale=useTransform(d,[-1,0,1],[.98,1,.96]);
@@ -92,11 +107,64 @@ function GalleryLayer({character,url,index,count,position,width,axis,front,layou
  const y=useTransform(d,[-1,0,1],[0,0,4]);
  const opacity=useTransform(d,[-1,-.5,0,1,1.2],[0,1,1,1,0]);
  const zIndex=useTransform(d,v=>Math.round(v<=0?100+v*10:80-v*10));
- return <motion.div className="gallery-layer" style={{x,y,scale,rotate,opacity,zIndex}}><Photo character={character} url={url} layoutId={layoutId} decorative={!front}/></motion.div>;
+ // Only the initial front slot gets the opening timing. Changes to the front
+ // slot during a swipe must leave its resting opacity and shade untouched.
+ const openingFront=useRef(front).current;
+ const openingPart=openingFront?(layoutId?'photo':'crossfade'):'stack';
+ const enter=catalogDetailTiming(openingPart,true,reduce);
+ const photoAnimation:MotionProps={
+  initial:{opacity:reduce||openingFront&&layoutId?1:0,'--detail-photo-shade':reduce||!openingFront?1:0},
+  animate:{opacity:1,'--detail-photo-shade':1,transition:enter},
+  variants:{leave:(handoff:Handoff)=>{
+   const hero=Boolean(front&&layoutId===handoff?.layoutId&&layoutId&&!handoff?.opening);
+   const timing=catalogDetailTiming(front?(hero?'photo':'crossfade'):'stack',false,reduce);
+   return {opacity:hero?1:0,'--detail-photo-shade':hero?0:1,transition:timing};
+  }},
+  exit:'leave',
+ };
+ return <motion.div className="gallery-layer" style={{x,y,scale,rotate,opacity,zIndex}}><Photo key={layoutId??'still'} character={character} url={url} layoutId={layoutId} decorative={!front} animation={photoAnimation} layoutTransition={catalogDetailTiming('photo',true,reduce)}/></motion.div>;
 }
-function CatalogScreen({children,className,shared=false,onEscape,ref}:{children:ReactNode;className:string;shared?:boolean;onEscape?:()=>void;ref?:Ref<HTMLElement>}){const present=useIsPresent(),reduce=useReducedMotion();return <motion.section ref={ref} tabIndex={ref?-1:undefined} layoutScroll className={className} inert={!present} aria-hidden={!present?true:undefined} data-catalog-present={present?'true':'false'} style={{pointerEvents:present?'auto':'none'}} onKeyDown={event=>{if(present&&event.key==='Escape'&&onEscape){event.preventDefault();event.stopPropagation();onEscape();}}} initial={false} animate={{opacity:1}} exit={{opacity:shared?1:0}} transition={reduce?reducedTransition:shortTransition}>{children}</motion.section>;}
+function CatalogScreen({children,className,entering,onEscape,screenRef}:{children:ReactNode;className:string;entering:boolean;onEscape?:()=>void;screenRef?:{current:HTMLElement|null}}){
+ const present=useIsPresent(),reduce=useReducedMotion(),[settled,setSettled]=useState(!entering);
+ const localRef=useRef<HTMLElement>(null);
+ const nodeRef=screenRef??localRef;
+ useLayoutEffect(()=>{
+  const node=nodeRef.current;
+  if(!present){setSettled(false);return;}
+  if(!node)return;
+  // The app shell changes height when the route changes. Preserve the outgoing
+  // scrollport in viewport coordinates for the whole handoff.
+  const measure=()=>{
+   const bounds=node.getBoundingClientRect();
+   if(!bounds.width||!bounds.height)return;
+   for(const side of ['top','left','width','height'] as const)node.style.setProperty(`--catalog-exit-${side}`,`${bounds[side]}px`);
+   const headerOffset=getComputedStyle(node).getPropertyValue('--detail-header-offset').trim();
+   if(headerOffset)node.style.setProperty('--catalog-exit-header-offset',headerOffset);
+   else node.style.removeProperty('--catalog-exit-header-offset');
+  };
+  measure();
+  const observer=new ResizeObserver(measure);
+  observer.observe(node);
+  return()=>observer.disconnect();
+ },[nodeRef,present]);
+ const switching=present&&entering&&!settled&&!reduce;
+ const duration=reduce?0:catalogDetailDuration;
+ return <motion.section ref={nodeRef} tabIndex={screenRef?-1:undefined} layoutScroll className={className} inert={!present} aria-hidden={!present?true:undefined}
+  data-catalog-present={present} data-catalog-switching={switching} style={{pointerEvents:present?'auto':'none'}}
+  onClickCapture={event=>{if(switching&&!(event.target as Element).closest('.detail-return')){event.preventDefault();event.stopPropagation();}}}
+  onKeyDownCapture={event=>{
+   if(!present)return;
+   if(event.key==='Escape'&&onEscape){event.preventDefault();event.stopPropagation();onEscape();}
+   else if(switching&&['ArrowLeft','ArrowRight'].includes(event.key)){event.preventDefault();event.stopPropagation();}
+  }}
+  variants={{start:{'--catalog-progress':0},settled:{'--catalog-progress':1},leaving:{'--catalog-progress':0}}}
+  initial={entering?'start':false} animate="settled" exit="leaving" transition={{duration}}
+  onAnimationComplete={definition=>{if(present&&definition==='settled')setSettled(true);}}>
+  {children}
+ </motion.section>;
+}
 /** The same entity stays mounted while crossing centre. Only offscreen slots recycle. */
-function Card({character,index,count,position,width,mobile,axis,mode,active,shared,onOpen,onStep,onVote,onFocus}:{character?:WebCharacter;index:number;count:number;position:MotionValue<number>;width:number;mobile:boolean;axis:number;mode:Mode;active:boolean;shared:boolean;onOpen:(c:WebCharacter,source:HTMLButtonElement)=>void;onStep:(direction:number)=>void;onVote:()=>void;onFocus:()=>void}){
+function Card({character,index,count,position,width,mobile,axis,mode,active,shared,photoId,returning,onOpen,onStep,onVote,onFocus}:{character?:WebCharacter;index:number;count:number;position:MotionValue<number>;width:number;mobile:boolean;axis:number;mode:Mode;active:boolean;shared:boolean;photoId?:string;returning:Handoff|null;onOpen:(c:WebCharacter,source:HTMLButtonElement)=>void;onStep:(direction:number)=>void;onVote:()=>void;onFocus:()=>void}){
  const t=useCopy(),reduce=useReducedMotion();const d=useTransform(position,p=>distance(index,p,count));
  const x=useTransform(d,v=>axis*v*(width*(mobile?.82:.33)+(mobile?0:24)));
  const scale=useTransform(d,v=>1-Math.min(Math.abs(v),1.8)*(mobile?.04:.226));
@@ -111,10 +179,22 @@ function Card({character,index,count,position,width,mobile,axis,mode,active,shar
  const blurbTransition:Transition=reduce?reducedTransition:{duration:.22,ease:[.22,1,.36,1],delay:.07};
  const blurbExit:Transition=reduce?reducedTransition:{duration:.16};
  const choose=(e:React.MouseEvent<HTMLButtonElement>)=>{if(mode==='swipe'&&!active){onStep(distance(index,position.get(),count)<0?-1:1);return;}if(character)onOpen(character,e.currentTarget);else onVote();};
- return <motion.div layout={Boolean(shared&&!reduce)} layoutDependency={mode} style={mode==='swipe'?{zIndex}:undefined} transition={reduce?reducedTransition:sharedTransition} className={`catalog-slot ${active?'catalog-selected':''}`} data-catalog-id={character?keyOf(character):'vote'} data-selected={active?'true':'false'}>
+ const chosen=Boolean(character&&character.character_i===returning?.id);
+ const hero=chosen&&Boolean(returning?.layoutId);
+ const transition=catalogDetailTiming(chosen&&!hero?'crossfade':'catalog',false,reduce);
+ const layoutId=shared&&!reduce&&(mode==='grid'||active)?photoId:undefined;
+ return <motion.div layout={Boolean(shared&&!reduce)} layoutDependency={mode} style={mode==='swipe'?{zIndex}:undefined}
+  initial={returning&&!reduce?{opacity:hero?1:0,'--catalog-caption-opacity':hero?0:1}:false}
+  animate={{opacity:1,'--catalog-caption-opacity':1,transition}}
+  variants={{depart:(handoff:Handoff)=>{
+   const chosen=Boolean(character&&character.character_i===handoff?.id&&handoff.opening);
+   const hero=chosen&&Boolean(handoff.layoutId);
+   return {opacity:hero?1:0,'--catalog-caption-opacity':hero?0:1,transition:catalogDetailTiming(chosen&&!hero?'crossfade':'catalog',true,reduce)};
+  }}} exit="depart"
+  transition={reduce?reducedTransition:sharedTransition} className={`catalog-slot ${active?'catalog-selected':''}`} data-catalog-id={character?keyOf(character):'vote'} data-selected={active?'true':'false'}>
   <motion.div className="catalog-card-motion" style={transform}>
    {character?<button className={mode==='grid'?'grid-card':'swipe-card'} data-catalog-source={keyOf(character)} tabIndex={mode==='grid'||active?0:-1} aria-hidden={mode==='swipe'&&!active?true:undefined} onFocus={()=>mode==='grid'&&onFocus()} onClick={choose}>
-    <Photo character={character} url={catalogPhoto(character)} layoutId={shared&&(mode==='grid'||active)?`catalog-photo-${character.character_i}`:undefined}/>
+    <Photo key={layoutId??'still'} character={character} url={catalogPhoto(character)} layoutId={layoutId} layoutTransition={hero?catalogDetailTiming('photo',false,reduce):undefined}/>
     {mode==='grid'?<div className="grid-caption"><h2>{name}</h2></div>:<div className="swipe-caption"><div className="swipe-caption-inner">
      <motion.h2 initial={false} animate={{y:active?0:45,fontSize:active?32:22}} transition={reduce?reducedTransition:sharedTransition}>{name}</motion.h2>
      <AnimatePresence initial={false}>{active&&blurb?<motion.p key="blurb" initial={reduce?false:{opacity:0,y:8}} animate={{opacity:1,y:0,transition:blurbTransition}} exit={{opacity:0,y:-6,transition:blurbExit}}>{blurb}</motion.p>:null}</AnimatePresence>
@@ -137,11 +217,50 @@ export function Characters(p:Props){
  const selection=useRef(read('mp.characterId')??''),keys=p.characters.map(keyOf).concat('vote'),count=keys.length,signature=keys.join(','),at=wrap(center,count),activeKey=keys[at];
  const countRef=useRef(count);countRef.current=count;const keysRef=useRef(keys);keysRef.current=keys;
  const animation=useRef<ReturnType<typeof animate>|null>(null),gesture=useRef({start:initial,horizontal:false,vertical:false,engaged:false,cancelled:false}),suppressClick=useRef(false);
- const origin=useRef<{id:string;url:string|null;mode:Mode;width:number;height:number;scrollTop:number}|null>(null),previousDetail=useRef<number|null>(null),mounted=useRef(true);
+ const origin=useRef<{id:string;url:string|null;mode:Mode;width:number;height:number;scrollTop:number;available:boolean}|null>(null),previousDetail=useRef<number|null>(null),mounted=useRef(true);
  const gallery=useRef<HTMLDivElement>(null),detailScreen=useRef<HTMLElement>(null);
  const gallerySituation=useRef<HTMLParagraphElement>(null);
- const galleryPosition=useMotionValue(0),galleryTarget=useRef(0),galleryAnimation=useRef<ReturnType<typeof animate>|null>(null),galleryGesture=useRef({start:0,horizontal:false,vertical:false,engaged:false,cancelled:false});
+ const galleryTarget=useRef(0),galleryAnimation=useRef<ReturnType<typeof animate>|null>(null),galleryGesture=useRef({start:0,horizontal:false,vertical:false,engaged:false,cancelled:false});
  const current=p.characters.find(c=>c.character_i===p.selected);
+ const detailId=current?.character_i??null;
+ const [visit,setVisit]=useState(()=>({
+  id:detailId,number:0,position:motionValue(0),handoff:null as Handoff|null,returning:false,
+  catalogGroup:0,cover:null as {id:number;layoutId:string}|null,
+ }));
+ const photoId=(id:number)=>visit.cover?.id===id?visit.cover.layoutId:catalogPhotoId(id,visit.catalogGroup);
+ const galleryPosition=visit.position;
+ if(visit.id!==detailId){
+  const source=origin.current;
+  const character=current??p.characters.find(c=>c.character_i===visit.id);
+  const opening=detailId!==null;
+  const fromCatalog=opening&&visit.id===null;
+  const geometryMatches=source?.available&&source.mode===mode&&source.width===innerWidth&&source.height===innerHeight;
+  const shots=character?profileGallery(character):[];
+  const opticalPosition=galleryPosition.get();
+  const settled=Math.abs(opticalPosition-Math.round(opticalPosition))<.001&&!galleryGesture.current.engaged&&galleryIndex===Math.round(opticalPosition);
+  const shot=shots.length?shots[opening?0:wrap(galleryIndex,shots.length)]:null;
+  const sourceCard=fromCatalog&&source?root.current?.querySelector<HTMLElement>(`[data-catalog-source="${source.id}"]`):null;
+  const sourceVisible=visible(sourceCard??null,scroll.current)&&(mode==='grid'||activeKey===source?.id);
+  const coverId=fromCatalog&&character?photoId(character.character_i):visit.handoff?.layoutId;
+  const canShare=Boolean(!reduce&&character&&source?.id===keyOf(character)&&geometryMatches&&shot&&shot===source.url&&shot===catalogPhoto(character)
+   &&(fromCatalog?sourceVisible:!opening&&settled&&visible(gallery.current,detailScreen.current)));
+  // Two-photo galleries render a second pair for the cyclic swipe. Each copy
+  // keeps its projection identity so an exiting slot can never acquire another's.
+  const slotCount=shots.length===2?4:shots.length;
+  const layoutId=canShare&&coverId&&character
+   ?galleryPhotoId(character.character_i,coverId,visit.number,opening?0:wrap(galleryIndex,slotCount))
+   :undefined;
+  const catalogId=character&&(layoutId||mode==='grid'&&source?.id===keyOf(character))?character.character_i:Number(activeKey)||null;
+  setVisit({
+   id:detailId,number:visit.number+1,position:opening?motionValue(0):galleryPosition,returning:!opening,
+   // After a crossfade, Motion can still have a snapshot of the outgoing
+   // gallery. Give the catalogue fresh IDs before its first paint.
+   catalogGroup:!opening&&!layoutId?visit.number+1:visit.catalogGroup,
+   cover:!opening&&layoutId&&character?{id:character.character_i,layoutId}:null,
+   handoff:{id:catalogId,layoutId,opening},
+  });
+  if(opening){setGalleryIndex(0);setGalleryMoving(false);}
+ }
  const telegram=useQuery({queryKey:['public',config.apiBaseUrl,'copy',p.language,'telegram'],queryFn:({signal})=>p.gateway.localization(p.language,'telegram',signal),enabled:Boolean(current)&&Boolean(config.apiBaseUrl),staleTime:60_000,gcTime:300_000});
  const telegramCopy=telegram.data?.locale===p.language&&telegram.data.namespace==='telegram'?telegram.data.copy:{};
  const photos=current?profileGallery(current):[];
@@ -162,7 +281,7 @@ export function Characters(p:Props){
  const situation=current?copyText(telegramCopy,['character_gallery','characters',`character_${current.character_i}`,'mode_intro']):undefined;
  const biography=current?characterBiography(current,ages[current.character_i]):null;
  const frontPhoto=layers[frontLayer]??current?.image_url;
- const sharedPhoto=Boolean(current&&shared&&!reduce&&origin.current?.id===keyOf(current)&&origin.current.url===frontPhoto);
+ const sharedPhoto=Boolean(current&&visit.handoff?.layoutId&&!reduce&&origin.current?.id===keyOf(current)&&origin.current.url===frontPhoto);
  const stop=useCallback(()=>{animation.current?.stop();animation.current=null;},[]);
  const stopGallery=useCallback(()=>{galleryAnimation.current?.stop();galleryAnimation.current=null;},[]);
  useMotionValueEvent(position,'change',value=>{const next=Math.round(value);setCenter(old=>old===next?old:next);selection.current=keysRef.current[wrap(next,countRef.current)]??'';});
@@ -172,7 +291,7 @@ export function Characters(p:Props){
   gesture.current.cancelled=true;gesture.current.horizontal=false;gesture.current.engaged=false;stop();target.current=next;position.set(next);setCenter(next);selection.current=keys[next];setMoving(false);
  },[signature]);
  useEffect(()=>{try{localStorage.setItem('mp.view',mode);if(p.characters.length){localStorage.setItem('mp.characterIndex',String(at));localStorage.setItem('mp.characterId',activeKey);}}catch{}},[mode,at,activeKey,p.characters.length]);
- useEffect(()=>{const query=matchMedia('(max-width:600px)');const resize=()=>{setMobile(query.matches);if(current&&origin.current&&(origin.current.width!==innerWidth||origin.current.height!==innerHeight))setShared(false);if(gesture.current.engaged||animation.current){gesture.current.cancelled=true;gesture.current.engaged=false;stop();const next=Math.round(position.get());target.current=next;position.set(next);setMoving(false);}};query.addEventListener('change',resize);window.addEventListener('resize',resize);return()=>{query.removeEventListener('change',resize);window.removeEventListener('resize',resize);};},[current?.character_i]);
+ useEffect(()=>{const query=matchMedia('(max-width:600px)');const resize=()=>{setMobile(query.matches);if(current&&origin.current&&(origin.current.width!==innerWidth||origin.current.height!==innerHeight))origin.current.available=false;if(gesture.current.engaged||animation.current){gesture.current.cancelled=true;gesture.current.engaged=false;stop();const next=Math.round(position.get());target.current=next;position.set(next);setMoving(false);}};query.addEventListener('change',resize);window.addEventListener('resize',resize);return()=>{query.removeEventListener('change',resize);window.removeEventListener('resize',resize);};},[current?.character_i]);
  useLayoutEffect(()=>{const node=stage.current;if(!node)return;const measure=()=>setWidth(node.clientWidth);measure();const observer=new ResizeObserver(measure);observer.observe(node);return()=>observer.disconnect();},[Boolean(current),p.loading,p.characters.length]);
  useLayoutEffect(()=>{const node=gallery.current;if(!node)return;const measure=()=>setGalleryWidth(node.clientWidth);measure();const observer=new ResizeObserver(measure);observer.observe(node);return()=>observer.disconnect();},[current?.character_i]);
  useLayoutEffect(()=>{
@@ -191,12 +310,17 @@ export function Characters(p:Props){
    scroll.current.scrollTop=returning&&source?.mode===mode?source.scrollTop:scrollPositions.current[mode];
    if(returning&&source)root.current?.querySelector<HTMLButtonElement>(`[data-catalog-source="${source.id}"]`)?.focus({preventScroll:true});
   }
-  if(current?.character_i!==previousDetail.current){
-   stopGallery();galleryTarget.current=0;galleryPosition.set(0);setGalleryIndex(0);setGalleryMoving(false);
-   if(current)detailScreen.current?.focus({preventScroll:true});
+  if(detailId!==previousDetail.current){
+   stopGallery();
+   galleryGesture.current.cancelled=true;
+   if(current){
+    galleryTarget.current=0;
+    suppressClick.current=false;
+    detailScreen.current?.focus({preventScroll:true});
+   }
   }
-  previousDetail.current=current?.character_i??null;
- },[current?.character_i,mode,stopGallery]);
+  previousDetail.current=detailId;
+ },[detailId,mode,stopGallery]);
  useLayoutEffect(()=>{
   if(!revealInGrid.current||mode!=='grid'||!scroll.current)return;
   revealInGrid.current=false;
@@ -243,11 +367,13 @@ export function Characters(p:Props){
  const sourceNode=()=>root.current?.querySelector<HTMLElement>(`[data-catalog-source="${activeKey}"]`)??null;
  const toggle=()=>{suppressClick.current=false;stop();const next=Math.round(position.get());target.current=next;selection.current=keys[wrap(next,count)];setCenter(next);setMoving(false);setShared(visible(sourceNode(),scroll.current));if(scroll.current)scrollPositions.current[mode]=scroll.current.scrollTop;position.set(next);revealInGrid.current=mode==='swipe';setMode(value=>value==='swipe'?'grid':'swipe');};
  const open=(c:WebCharacter,source:HTMLButtonElement)=>{
+  const available=shared&&visible(source,scroll.current)&&!gesture.current.engaged&&Math.abs(position.get()-Math.round(position.get()))<.001
+   &&Boolean(source.querySelector<HTMLImageElement>('.portrait img')?.naturalWidth);
   stop();const index=p.characters.findIndex(item=>item.character_i===c.character_i);target.current=index;position.set(index);setCenter(index);selection.current=keyOf(c);setMoving(false);
-  setShared(visible(source,scroll.current));origin.current={id:keyOf(c),url:catalogPhoto(c),mode,width:innerWidth,height:innerHeight,scrollTop:scroll.current?.scrollTop??0};if(scroll.current)scrollPositions.current[mode]=scroll.current.scrollTop;
+  setShared(true);origin.current={id:keyOf(c),url:catalogPhoto(c),mode,width:innerWidth,height:innerHeight,scrollTop:scroll.current?.scrollTop??0,available};if(scroll.current)scrollPositions.current[mode]=scroll.current.scrollTop;
   p.onSelect(c.character_i);
  };
- const back=()=>{if(!current)return;stopGallery();setShared(Boolean(shared&&origin.current?.id===keyOf(current)&&origin.current.url===frontPhoto&&origin.current.width===innerWidth&&origin.current.height===innerHeight));p.onBack();};
+ const back=()=>{if(current)p.onBack();};
  const startConversation=(mode:'fast'|'roleplay')=>{
   if(busy||!current)return;
   setBusy(true);
@@ -283,16 +409,20 @@ export function Characters(p:Props){
   const hint=body||(value==='fast'?t('Сразу к знакомству','Straight to the moment'):t('Твоя история, твой темп','Your story, your pace'));
   return {name:name.replace(/^\s*[🔥🌙][\uFE0E\uFE0F]?\s*/u,''),hint};
  };
- const fade={initial:{opacity:0},animate:{opacity:1},transition:reduce?reducedTransition:{...shortTransition,delay:.1}};
+ const fade=sceneFade('detail',true,reduce);
+ const catalogFade=sceneFade('catalog',false,reduce);
+ if(!visit.returning)catalogFade.initial=false;
  return <LayoutGroup id="catalog"><section ref={root} className="catalog-motion-root" data-catalog-mode={mode} data-catalog-active={activeKey} data-catalog-moving={moving?'true':'false'} data-catalog-detail={current?.character_i??''}>
- <AnimatePresence initial={false} mode="sync">{current?<CatalogScreen key={`detail-${current.character_i}`} className="character-detail catalog-detail" ref={detailScreen} shared={shared} onEscape={back}>
+ <AnimatePresence initial={false} mode="sync" custom={visit.handoff}
+  onExitComplete={()=>setVisit(value=>value.returning&&value.handoff?{...value,handoff:null}:value)}>
+ {current?<CatalogScreen key={`detail-${current.character_i}`} className="character-detail catalog-detail" screenRef={detailScreen} entering={Boolean(visit.handoff?.opening)} onEscape={back}>
   <div className="detail-column">
    <div className="detail-gallery-block">
     <DetailBackButton label={t('Назад к выбору','Back to characters')} animation={fade} onClick={back}/>
     <motion.div ref={gallery} className="character-gallery" data-shared-transition={sharedPhoto?'true':'false'} data-gallery-index={photoIndex} data-gallery-count={photoCount} data-gallery-moving={galleryMoving?'true':'false'} onPointerDown={galleryPointerDown} onPan={galleryPan} onPanEnd={galleryPanEnd} onPointerCancel={galleryCancel}>
-     <motion.div className="character-gallery-stack" initial={sharedPhoto||reduce?false:{opacity:0}} animate={{opacity:1}} transition={reduce?reducedTransition:shortTransition}>
-      {layers.map((url,index)=><GalleryLayer key={`${current.character_i}-${index}`} character={current} url={url} index={index} count={layers.length} position={galleryPosition} width={galleryWidth} axis={axis} front={index===frontLayer} layoutId={index===frontLayer&&sharedPhoto?`catalog-photo-${current.character_i}`:undefined}/>)}
-     </motion.div>
+     <div className="character-gallery-stack">
+      {layers.map((url,index)=><GalleryLayer key={`${current.character_i}-${index}`} character={current} url={url} index={index} count={layers.length} position={galleryPosition} width={galleryWidth} axis={axis} front={index===frontLayer} layoutId={visit.handoff?.layoutId&&url===origin.current?.url?galleryPhotoId(current.character_i,visit.handoff.layoutId,visit.number,index):undefined}/>)}
+     </div>
      {photos.length>1&&<button className="character-gallery-photo" onClick={event=>{if(event.detail!==0&&suppressClick.current){suppressClick.current=false;return;}galleryStep(1);}} onKeyDown={e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();galleryStep(e.key==='ArrowRight'?axis:-axis);}}} aria-label={t('Следующая фотография','Next photo')}/>}
      <motion.div className="character-gallery-overlay" {...fade}>
       {photos.length>1&&<div className="character-gallery-progress" aria-hidden="true"><motion.span style={{scaleX:progress}}/></div>}
@@ -300,27 +430,27 @@ export function Characters(p:Props){
      </motion.div>
     </motion.div>
    </div>
-   <div className="detail-information">
-    <motion.div className="detail-modes" {...fade}>
+   <motion.div className="detail-information" {...sceneFade('detail',true,reduce,'--detail-interface-opacity')}>
+    <div className="detail-modes">
      {current.chat_code
       ? <ModeAction icon="roleplay" name={t('Продолжить диалог','Continue conversation')} busy={busy} onClick={()=>startConversation(current.modes[0]??'fast')}/>
       : current.modes.map(value=><ModeAction key={value} icon={value} {...modeRow(value)} busy={busy} onClick={()=>startConversation(value)}/>)}
-    </motion.div>
-    {biography&&<motion.div className="detail-bio" {...fade}>
+    </div>
+    {biography&&<div className="detail-bio">
      <h1>{biography.heading}</h1>
      <p>{biography.description}</p>
-    </motion.div>}
-   </div>
-  </div>
- </CatalogScreen>:p.loading?<section key="loading" className="empty-view" aria-busy="true"><div className="loading-mark"/><h2>{t('Кое-кто уже на пути','Someone is on the way')}</h2><p>{t('Загружаем персонажей…','Loading characters…')}</p></section>:!p.characters.length?<section key="empty" className="empty-view"><div className="empty-art"><Icon name="people" size={70}/><span>*</span></div><span className="eyebrow">{t('МЕСТО ДЛЯ НОВЫХ ЗНАКОМСТВ','ROOM FOR NEW CONNECTIONS')}</span><h1>{t('Всё начинается\nс «привет».','It starts\nwith hello.')}</h1><p>{p.error||(p.offline?t('Персонажи появятся здесь после подключения сервиса.','Characters will appear when the service is connected.'):t('Пока здесь никого нет. Загляни чуть позже.','No characters yet. Come back soon.'))}</p>{!p.offline&&<button className="button secondary" onClick={p.onRetry}>{t('Обновить','Refresh')}<Icon name="arrow"/></button>}</section>:<CatalogScreen key="catalog" className={`characters-view ${mode}`} shared={shared}>
-  <header className="section-heading"><h1>{t('Кто сегодня?','Who tonight?')}</h1><button className="view-toggle icon-button" aria-label={mode==='swipe'?t('Открыть каталог','Open catalog'):t('Перейти к свайпу','Open carousel')} aria-pressed={mode==='grid'} onClick={toggle}><Icon name={mode==='swipe'?'grid':'card'} size={20}/></button></header>
-  <div ref={scroll} className="characters-scroll" onScroll={e=>{scrollPositions.current[mode]=e.currentTarget.scrollTop;}}>
-   <motion.div ref={stage} className={`catalog-stage ${mode==='grid'?'character-grid':'carousel'}`} data-shared-transition={shared?'true':'false'} onPointerDown={panStart} onPointerCancel={mode==='swipe'?panCancel:undefined} onPan={mode==='swipe'?pan:undefined} onPanEnd={mode==='swipe'?panEnd:undefined} onClickCapture={e=>{if(suppressClick.current){e.preventDefault();e.stopPropagation();suppressClick.current=false;}}} onKeyDown={e=>{if(mode==='swipe'&&(e.key==='ArrowRight'||e.key==='ArrowLeft')){e.preventDefault();step(e.key==='ArrowRight'?axis:-axis);}}} tabIndex={mode==='swipe'?0:undefined} aria-roledescription={mode==='swipe'?t('carousel','carousel'):undefined} aria-label={t('Выбор персонажа','Choose a character')}>
-    {keys.map((key,index)=>({key,index})).filter(({index})=>mode==='grid'?index<p.characters.length:Math.abs(distance(index,center,count))<=2).map(({key,index})=><Card key={key} character={p.characters[index]} index={index} count={count} position={position} width={width} mobile={mobile} axis={axis} mode={mode} active={index===at} shared={shared} onOpen={open} onStep={step} onVote={p.onVote} onFocus={()=>selectGrid(index)}/>)}
+    </div>}
    </motion.div>
-   {mode==='grid'&&<div className="catalog-vote-row"><button className="catalog-vote-action" data-catalog-source="vote" onFocus={()=>selectGrid(count-1)} onClick={p.onVote}><Icon name="spark" size={18}/><span>{t('Кого пригласим следующим?','Who should join next?')}</span><Icon name="arrow" size={16}/></button></div>}
-   {mode==='swipe'&&<div className="carousel-controls"><button className="icon-button" onClick={()=>step(-1)} aria-label={t('Предыдущий персонаж','Previous character')}><Icon name="back"/></button><span className="mono" aria-live="polite">{String(at+1).padStart(2,'0')} <i>/ {String(count).padStart(2,'0')}</i></span><button className="icon-button" onClick={()=>step(1)} aria-label={t('Следующий персонаж','Next character')}><Icon name="arrow"/></button></div>}
   </div>
+ </CatalogScreen>:p.loading?<section key="loading" className="empty-view" aria-busy="true"><div className="loading-mark"/><h2>{t('Кое-кто уже на пути','Someone is on the way')}</h2><p>{t('Загружаем персонажей…','Loading characters…')}</p></section>:!p.characters.length?<section key="empty" className="empty-view"><div className="empty-art"><Icon name="people" size={70}/><span>*</span></div><span className="eyebrow">{t('МЕСТО ДЛЯ НОВЫХ ЗНАКОМСТВ','ROOM FOR NEW CONNECTIONS')}</span><h1>{t('Всё начинается\nс «привет».','It starts\nwith hello.')}</h1><p>{p.error||(p.offline?t('Персонажи появятся здесь после подключения сервиса.','Characters will appear when the service is connected.'):t('Пока здесь никого нет. Загляни чуть позже.','No characters yet. Come back soon.'))}</p>{!p.offline&&<button className="button secondary" onClick={p.onRetry}>{t('Обновить','Refresh')}<Icon name="arrow"/></button>}</section>:<CatalogScreen key="catalog" className={`characters-view ${mode}`} entering={visit.returning}>
+  <motion.header className="section-heading" {...catalogFade}><h1>{t('Кто сегодня?','Who tonight?')}</h1><button className="view-toggle icon-button" aria-label={mode==='swipe'?t('Открыть каталог','Open catalog'):t('Перейти к свайпу','Open carousel')} aria-pressed={mode==='grid'} onClick={toggle}><Icon name={mode==='swipe'?'grid':'card'} size={20}/></button></motion.header>
+  <motion.div ref={scroll} layoutScroll className="characters-scroll" onScroll={e=>{scrollPositions.current[mode]=e.currentTarget.scrollTop;}}>
+   <motion.div ref={stage} className={`catalog-stage ${mode==='grid'?'character-grid':'carousel'}`} data-shared-transition={shared?'true':'false'} onPointerDown={panStart} onPointerCancel={mode==='swipe'?panCancel:undefined} onPan={mode==='swipe'?pan:undefined} onPanEnd={mode==='swipe'?panEnd:undefined} onClickCapture={e=>{if(suppressClick.current){e.preventDefault();e.stopPropagation();suppressClick.current=false;}}} onKeyDown={e=>{if(mode==='swipe'&&(e.key==='ArrowRight'||e.key==='ArrowLeft')){e.preventDefault();step(e.key==='ArrowRight'?axis:-axis);}}} tabIndex={mode==='swipe'?0:undefined} aria-roledescription={mode==='swipe'?t('carousel','carousel'):undefined} aria-label={t('Выбор персонажа','Choose a character')}>
+    {keys.map((key,index)=>({key,index})).filter(({index})=>mode==='grid'?index<p.characters.length:Math.abs(distance(index,center,count))<=2).map(({key,index})=><Card key={key} character={p.characters[index]} index={index} count={count} position={position} width={width} mobile={mobile} axis={axis} mode={mode} active={index===at} shared={shared} photoId={p.characters[index]?photoId(p.characters[index].character_i):undefined} returning={visit.returning?visit.handoff:null} onOpen={open} onStep={step} onVote={p.onVote} onFocus={()=>selectGrid(index)}/>)}
+   </motion.div>
+   {mode==='grid'&&<motion.div className="catalog-vote-row" {...catalogFade}><button className="catalog-vote-action" data-catalog-source="vote" onFocus={()=>selectGrid(count-1)} onClick={p.onVote}><Icon name="spark" size={18}/><span>{t('Кого пригласим следующим?','Who should join next?')}</span><Icon name="arrow" size={16}/></button></motion.div>}
+   {mode==='swipe'&&<motion.div className="carousel-controls" {...catalogFade}><button className="icon-button" onClick={()=>step(-1)} aria-label={t('Предыдущий персонаж','Previous character')}><Icon name="back"/></button><span className="mono" aria-live="polite">{String(at+1).padStart(2,'0')} <i>/ {String(count).padStart(2,'0')}</i></span><button className="icon-button" onClick={()=>step(1)} aria-label={t('Следующий персонаж','Next character')}><Icon name="arrow"/></button></motion.div>}
+  </motion.div>
  </CatalogScreen>}</AnimatePresence>
  </section></LayoutGroup>;
 }

@@ -1,6 +1,14 @@
 /* Catalogue and character detail share the app's ambient background. */
 .catalog-motion-root{height:100%;min-height:0;position:relative}
 .catalog-motion-root>section{position:absolute;inset:0}
+.catalog-motion-root>section[data-catalog-present=false]{
+ position:fixed;inset:var(--catalog-exit-top,0) auto auto var(--catalog-exit-left,0);
+ width:var(--catalog-exit-width,100%);height:var(--catalog-exit-height,100%)
+}
+.catalog-detail[data-catalog-present=false]{--detail-header-offset:var(--catalog-exit-header-offset,0px)}
+.characters-view[data-catalog-switching=true] :is(button,.catalog-stage),
+.catalog-detail[data-catalog-switching=true] :is(.character-gallery,.character-gallery-photo,.detail-mode){pointer-events:none}
+.characters-view[data-catalog-switching=true] .catalog-card-motion{pointer-events:none!important}
 .catalog-motion-root[data-catalog-detail]:not([data-catalog-detail=""])>section{z-index:1;isolation:isolate}
 .character-detail.catalog-detail{z-index:2}
 .characters-view .catalog-stage.carousel{touch-action:pan-y;overscroll-behavior-x:contain;isolation:isolate}
@@ -24,6 +32,8 @@
 .card-open{position:absolute;right:16px;bottom:89px;z-index:3}
 .card-open svg{transition:transform 180ms var(--ease)}
 .swipe-card:hover .card-open svg{transform:translate(3px,-3px)}
+.catalog-stage :is(.swipe-caption,.grid-caption,.card-open),
+.catalog-stage .swipe-card::after{opacity:var(--catalog-caption-opacity,1)}
 /* Character detail: one centred column; photo stack, mode rows, biography. */
 .character-detail.catalog-detail{
  --detail-photo-width:clamp(320px,46svh,440px);
@@ -67,7 +77,8 @@
  opacity:0
 }
 .detail-return-contrast{
- position:absolute;z-index:1;mix-blend-mode:difference
+ position:absolute;z-index:1;mix-blend-mode:difference;
+ mask-image:linear-gradient(rgb(0 0 0 / var(--detail-return-presence,1)) 0 0)
 }
 .detail-return:is(:hover,:focus-visible) .detail-return-default,
 #root:has(.detail-return[data-adaptive-contrast]:is(:hover,:focus-visible)) .detail-return-contrast{
@@ -102,6 +113,7 @@
 .gallery-layer .portrait{position:absolute;inset:0;border-radius:6px;overflow:hidden}
 .character-gallery:has(.character-gallery-situation) .gallery-layer .portrait::after{
  content:"";position:absolute;inset:auto 0 0;pointer-events:none;
+ opacity:var(--detail-photo-shade,1);
  height:calc(var(--detail-shade-rise) + var(--detail-situation-height,0px) + var(--detail-inset));
  background:linear-gradient(to bottom,transparent,color-mix(in srgb,var(--bg) 68%,transparent) var(--detail-shade-rise),color-mix(in srgb,var(--bg) 88%,transparent))
 }
@@ -122,6 +134,7 @@
 .detail-information::before{
  --detail-blur-side-crop:calc(var(--detail-blur-bleed) - var(--detail-blur-visible-bleed));
  content:"";
+ opacity:var(--detail-interface-opacity,1);
  position:absolute;
  inset-inline:calc(-1 * var(--detail-blur-visible-bleed));
  inset-block-start:calc(-1 * var(--detail-gallery-gap));
@@ -139,7 +152,7 @@
  mask-repeat:no-repeat;
  mask-composite:intersect
 }
-.detail-modes,.detail-bio{position:relative}
+.detail-modes,.detail-bio{position:relative;opacity:var(--detail-interface-opacity,1)}
 .detail-modes{
  --detail-mode-copy-gap:4px;
  --detail-mode-name-line:23.4px;
