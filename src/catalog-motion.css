@@ -46,10 +46,11 @@
  --detail-mode-name-line:var(--type-label-leading);
  --detail-blur:16px;
  --detail-dim:35%;
- --detail-blur-bleed:100px;
- --detail-blur-side-fade:100px;
+ --detail-blur-bleed:70px;
+ --detail-blur-side-fade:70px;
  --detail-blur-visible-bleed:var(--detail-blur-bleed);
- --detail-blur-top-fade:24px;
+ --detail-blur-top-bleed:2px;
+ --detail-blur-top-fade:12px;
  --detail-blur-bottom-bleed:48px;
  --detail-blur-bottom-fade:48px;
  display:block;width:100%;max-width:none;height:100%;margin:0;
@@ -117,10 +118,24 @@
 .gallery-layer{position:absolute;inset:0;border-radius:6px;pointer-events:none;will-change:transform,opacity}
 .gallery-layer .portrait{position:absolute;inset:0;border-radius:6px;overflow:hidden}
 .character-gallery:has(.character-gallery-caption) .gallery-layer .portrait::after{
+ --detail-shade-scale:.9;
+ --detail-shade-height:calc((var(--detail-shade-rise) + var(--detail-caption-height,0px) + var(--detail-inset)) * var(--detail-shade-scale));
  content:"";position:absolute;inset:auto 0 0;pointer-events:none;
  opacity:var(--detail-photo-shade,1);
- height:calc(var(--detail-shade-rise) + var(--detail-caption-height,0px) + var(--detail-inset));
- background:linear-gradient(to bottom,transparent,color-mix(in srgb,var(--bg) 68%,transparent) var(--detail-shade-rise),color-mix(in srgb,var(--bg) 88%,transparent))
+ height:var(--detail-shade-height);
+ background:linear-gradient(
+  to bottom,
+  transparent 0%,
+  color-mix(in srgb,var(--bg) 3%,transparent) 15%,
+  color-mix(in srgb,var(--bg) 16%,transparent) 30%,
+  color-mix(in srgb,var(--bg) 45%,transparent) 45%,
+  color-mix(in srgb,var(--bg) 65%,transparent) 60%,
+  color-mix(in srgb,var(--bg) 80%,transparent) 80%,
+  color-mix(in srgb,var(--bg) 88%,transparent) 100%
+ )
+}
+.character-gallery:has(.character-gallery-title) .gallery-layer .portrait::after{
+ --detail-shade-height:calc(var(--detail-caption-height,0px) + var(--detail-inset) + 65px)
 }
 .character-gallery-photo{
  position:absolute;inset:0;z-index:150;width:100%;height:100%;margin:0;padding:0;
@@ -133,7 +148,7 @@
 [dir=rtl] .character-gallery-progress span{transform-origin:right center}
 .character-gallery-caption{
  position:absolute;inset-inline:var(--detail-inset);inset-block-end:var(--detail-inset);
- display:grid;gap:var(--type-gap-heading);color:var(--type-color-primary);text-align:start
+ display:grid;gap:var(--type-gap-story);color:var(--type-color-primary);text-align:start
 }
 .character-gallery-title{display:flex;align-items:flex-start;gap:8px;margin:0;color:#c4b5fd}
 .character-gallery-title>[data-icon=spark]{flex:none;inline-size:1em;block-size:1em;margin-block-start:calc((var(--detail-mode-name-line) - 1em) / 2)}
@@ -147,7 +162,7 @@
  opacity:var(--detail-interface-opacity,1);
  position:absolute;
  inset-inline:calc(-1 * var(--detail-blur-visible-bleed));
- inset-block-start:calc(-1 * var(--detail-gallery-gap));
+ inset-block-start:calc(-1 * var(--detail-gallery-gap) - var(--detail-blur-top-bleed));
  inset-block-end:calc(-1 * var(--detail-blur-bottom-bleed));
  pointer-events:none;
  -webkit-backdrop-filter:blur(var(--detail-blur));
@@ -197,7 +212,7 @@
  .character-detail.catalog-detail{
   --detail-photo-width:430px;--detail-inset:16px;--detail-shade-rise:56px;
   --detail-side-padding:22px;
-  --detail-blur-bleed:40px;--detail-blur-side-fade:40px;
+  --detail-blur-bleed:40px;--detail-blur-side-fade:40px;--detail-blur-top-bleed:5px;
   --detail-blur-visible-bleed:min(var(--detail-blur-bleed),max(var(--detail-side-padding),(100vw - var(--detail-photo-width)) / 2));
   padding:calc(8px + env(safe-area-inset-top) + var(--detail-header-offset,0px)) var(--detail-side-padding) calc(28px + env(safe-area-inset-bottom));
   scrollbar-gutter:auto
@@ -206,11 +221,20 @@
 }
 @media(max-width:600px){
  .card-open{bottom:66px}
- .characters-view .catalog-stage.carousel .catalog-slot{height:min(calc(100% - 16px),112vw)}
+ .characters-view.swipe .characters-scroll{
+  --carousel-card-top:12px;
+  --carousel-controls-gap:18px;
+  --carousel-controls-height:34px;
+  --carousel-card-height:min(112vw,max(0px,calc(100% - var(--carousel-card-top) - var(--carousel-controls-gap) - var(--carousel-controls-height))));
+ }
+ .characters-view.swipe .catalog-stage.carousel .catalog-slot{
+  top:var(--carousel-card-top);translate:-50% 0;height:var(--carousel-card-height)
+ }
+ .characters-view.swipe .carousel-controls{top:calc(var(--carousel-card-top) + var(--carousel-card-height) + var(--carousel-controls-gap))}
+ .characters-view.swipe .carousel-controls .icon-button{height:var(--carousel-controls-height)}
  .characters-view.grid{--catalog-inset:25px}
  .characters-view .catalog-stage.character-grid{margin-block-start:16px}
 }
-@media(max-height:700px) and (max-width:600px){.characters-view .catalog-stage.carousel .catalog-slot{height:calc(100% - 30px)}}
 @media(prefers-reduced-motion:reduce){.catalog-card-motion{transform-style:flat}}
 @media(max-width:1000px){.characters-view .catalog-stage.character-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:660px){.characters-view .catalog-stage.character-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}}

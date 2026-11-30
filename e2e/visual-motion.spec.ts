@@ -174,31 +174,43 @@ test('character detail leaves the ambient visible and keeps the scene anchored w
  const roleplayIcon=roleplayRow.locator('img');
  const roleplayArrow=roleplayRow.locator('.catalog-open-arrow');
  const restingIcon=await roleplayIcon.boundingBox();
- await expect(detail.getByText('Straight to the moment')).toHaveCSS('opacity','0.7');
- await expect(description).toHaveCSS('opacity','0.7');
+ const [secondaryColor,primaryColor]=await detail.evaluate(node=>{
+  const sample=document.createElement('span');
+  sample.hidden=true;
+  node.append(sample);
+  const colors=['--type-color-secondary','--type-color-primary'].map(token=>{
+   sample.style.color=`var(${token})`;
+   return getComputedStyle(sample).color;
+  });
+  sample.remove();
+  return colors;
+ });
+ await expect(detail.getByText('Straight to the moment')).toHaveCSS('color',secondaryColor);
+ await expect(description).toHaveCSS('color',secondaryColor);
  await description.locator('..').hover();
  await expect(roleplayArrow).toHaveCSS('border-color','rgb(196, 181, 253)');
  await expect(roleplayArrow.locator('.detail-mode-outline')).toHaveCSS('opacity','0');
  await expect(roleplayArrow.locator('.detail-arrow-fill')).toHaveCSS('color','rgb(196, 181, 253)');
  await expect(roleplayArrow.locator('.detail-arrow-fill')).toHaveCSS('opacity','1');
- await expect(description).toHaveCSS('opacity','1');
+ await expect(description).toHaveCSS('color',primaryColor);
  expect(await roleplayIcon.boundingBox()).toEqual(restingIcon);
  await page.mouse.move(0,0);
  await expect(roleplayArrow).toHaveCSS('color','rgb(238, 234, 240)');
+ await expect(description).toHaveCSS('color',secondaryColor);
  await gallery.focus();
  await page.keyboard.press('Tab');
  await page.keyboard.press('Tab');
  await expect(roleplayArrow.locator('.detail-arrow-fill')).toHaveCSS('opacity','1');
- await expect(description).toHaveCSS('opacity','0.7');
+ await expect(description).toHaveCSS('color',secondaryColor);
  expect(await roleplayIcon.boundingBox()).toEqual(restingIcon);
  await page.setViewportSize({width:390,height:844});
  await gallery.focus();
- await expect(description).toHaveCSS('opacity','0.7');
+ await expect(description).toHaveCSS('color',secondaryColor);
 
  const caption=await detail.locator('.character-gallery-caption').boundingBox();
  const titleBox=await title.boundingBox(),situationBox=await situation.boundingBox();
  expect(situationBox!.x).toBe(titleBox!.x);
- expect(situationBox!.y-titleBox!.y-titleBox!.height).toBeCloseTo(12,0);
+ expect(situationBox!.y-titleBox!.y-titleBox!.height).toBeCloseTo(8,0);
  await expect(detail.locator('.character-gallery')).toHaveCSS('--detail-caption-height',`${caption!.height}px`);
  const gradients=await detail.locator('.gallery-layer .portrait').evaluateAll(portraits=>portraits.map(photo=>{
   const gradient=getComputedStyle(photo,'::after');
@@ -206,7 +218,7 @@ test('character detail leaves the ambient visible and keeps the scene anchored w
  }));
  expect(gradients.length).toBeGreaterThan(1);
  for(const gradient of gradients){
-  expect(gradient.height).toBeCloseTo(caption!.height+56+16,0);
+  expect(gradient.height).toBeCloseTo(caption!.height+16+65,0);
   expect(gradient.fillsWidth&&gradient.paints).toBe(true);
  }
  await swipe(page,'.character-gallery-photo',-180);

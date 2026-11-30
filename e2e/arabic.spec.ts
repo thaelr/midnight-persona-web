@@ -27,9 +27,13 @@ test('Arabic selection survives a dictionary outage, legal navigation and login 
  await expect(page.getByRole('dialog')).toHaveCount(0);
  await page.getByRole('button',{name:'الشخصيات',exact:true}).click();
  await page.getByRole('button',{name:'تغيير اللغة'}).click();
+ await page.getByRole('button',{name:'Русский',exact:true}).click();
  await expect(page.locator('html')).toHaveAttribute('dir','ltr');
  await expect(page.getByRole('heading',{name:'Кто сегодня?'})).toBeVisible();
- await page.getByRole('button',{name:'Изменить язык'}).click();await expect(page.getByRole('heading',{name:'Who tonight?'})).toBeVisible();
+ await page.getByRole('button',{name:'Изменить язык'}).click();
+ await page.getByRole('button',{name:'English',exact:true}).click();
+ await expect(page.locator('html')).toHaveAttribute('lang','en');
+ await expect(page.getByRole('heading',{name:'Who tonight?'})).toBeVisible();
 });
 
 test('Arabic legal page labels the English edition and restores RTL on Back',async({context,page})=>{

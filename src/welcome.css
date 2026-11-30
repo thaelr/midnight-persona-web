@@ -95,6 +95,7 @@
 .continue-button:focus-visible span::after{transform-origin:0 50%;transform:scale3d(1,1,1);transition-timing-function:cubic-bezier(.7,0,.2,1)}
 .welcome-note{font-size:var(--type-supporting-size);line-height:var(--type-supporting-leading);color:var(--type-color-metadata)}
 .legal-links{display:flex;flex-wrap:wrap;justify-content:center;gap:8px 18px;font-size:var(--type-metadata-size);line-height:var(--type-metadata-leading);color:var(--type-color-metadata)}
+.welcome-step.invitation .legal-links>.text-button{font-size:var(--type-metadata-size);line-height:var(--type-metadata-leading);font-weight:var(--type-metadata-weight);letter-spacing:var(--type-metadata-tracking);color:var(--type-color-secondary)}
 .legal-links a{text-decoration:none;border-bottom:1px solid transparent;transition:color var(--duration-feedback) var(--ease),border-color var(--duration-feedback) var(--ease)}
 .legal-links a:hover,.legal-links a:focus-visible{color:var(--paper);border-color:currentColor}
 .preview-button{justify-content:center;color:var(--accent);font-size:var(--type-supporting-size);line-height:var(--type-supporting-leading)}

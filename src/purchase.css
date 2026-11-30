@@ -2,6 +2,8 @@
 .purchase-summary{display:grid;gap:8px}
 .purchase-summary .account-purchase-description{margin:0 0 4px;line-height:var(--type-body-leading);color:var(--type-color-secondary);overflow-wrap:anywhere}
 .purchase-summary .account-purchase-price,.purchase-method{display:flex;align-items:baseline;flex-wrap:wrap;justify-content:space-between;gap:6px 14px;padding-block:8px;border-block-end:1px solid var(--line);font-size:var(--type-body-size);line-height:var(--type-body-leading)}
+.purchase-method>strong{font-size:var(--type-body-size);line-height:var(--type-body-leading);font-weight:var(--type-body-weight);letter-spacing:var(--type-body-tracking)}
+.account-purchase-price strong{font-size:var(--type-label-size);line-height:var(--type-label-leading);font-weight:var(--type-label-weight);letter-spacing:var(--type-label-tracking);font-variant-numeric:tabular-nums}
 .purchase-method>span,.purchase-summary .account-purchase-price>span{color:var(--type-color-metadata)}
 .account-purchase .account-primary,.account-purchase .account-secondary,.account-purchase .account-provider select{border-radius:6px;max-inline-size:100%;overflow-wrap:anywhere}
 .account-purchase .account-status{line-height:var(--type-body-leading)}

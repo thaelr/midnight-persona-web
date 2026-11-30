@@ -19,7 +19,9 @@
 .chat-photo-more{margin-block-start:12px;padding:8px 14px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--paper);font-size:var(--type-supporting-size);line-height:var(--type-supporting-leading)}
 .panel-back{min-height:36px;min-width:36px;color:var(--paper);border-radius:6px}
 .panel-access{padding-inline:10px;min-width:0}
-.panel-action,.panel-back{color:var(--paper);background:none;border:0;text-align:start;padding:10px 0;font:inherit;font-size:var(--type-body-size);line-height:var(--type-body-leading);cursor:pointer;overflow-wrap:anywhere}
+.panel-action,.panel-back{color:var(--paper);background:none;border:0;text-align:start;padding:10px 0;font:inherit;cursor:pointer;overflow-wrap:anywhere}
+.panel-access .panel-back{font-size:var(--type-supporting-size);line-height:var(--type-supporting-leading);font-weight:var(--type-supporting-weight);letter-spacing:var(--type-supporting-tracking)}
+.panel-access .panel-action{font-size:var(--type-label-size);line-height:var(--type-label-leading);font-weight:var(--type-label-weight);letter-spacing:var(--type-label-tracking)}
 .panel-action{display:flex;justify-content:space-between;align-items:center;width:100%;gap:9px;min-height:40px;border-block-start:1px solid var(--line)}
 .panel-action>span{color:var(--accent)}
 .panel-disclosure{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows 200ms var(--ease),opacity 180ms var(--ease)}
