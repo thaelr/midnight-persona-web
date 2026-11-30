@@ -1,0 +1,150 @@
+import {test,expect,type Page} from '@playwright/test';
+import {readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {mockApp,userId as authId} from './fixtures';
+import {code,entry,fixture,historical,owner,session,type Method} from './auth-continuity-fixture';
+
+test.use({baseURL:process.env.MP_DESIGN_BASE_URL??'http://127.0.0.1:5177'});
+
+const showChat=async(page:Page)=>{await expect(page).toHaveURL(new RegExp('#chats/'+code+'$'));await expect(page.getByRole('log').getByText(historical.text)).toBeVisible();};
+const requestCode=async(page:Page,address='reader@example.test')=>{await page.getByLabel('Email',{exact:true}).fill(address);await page.getByRole('button',{name:'Send code',exact:true}).click();};
+const confirmCode=async(page:Page,token='123456')=>{await page.getByLabel('One-time code').fill(token);await page.getByRole('button',{name:'Confirm code'}).click();};
+
+for(const method of ['telegram','google','email'] as Method[])test(method+' registration after admission refusal keeps IDs, history, balance, usage and draft through subsequent sign-in',async({context,page})=>{
+ const f=await fixture(context,'guest');await page.goto('/#chats/'+code);await showChat(page);
+ const input=page.getByRole('textbox',{name:'Your message'});await input.fill('Keep this draft');
+ await page.getByRole('button',{name:'Send message'}).click();const panel=page.getByRole('dialog');await expect(panel).toContainText('remaining free messages today: 10');
+ await panel.getByRole('button',{name:method==='google'?'Google':method==='telegram'?'Telegram':'Email',exact:true}).click();
+ if(method==='email'){
+  await requestCode(page);expect(f.quota().limit).toBe(10);await confirmCode(page,'000000');await expect(panel.getByRole('alert')).toContainText('invalid or expired');
+  await confirmCode(page);
+ }
+ await showChat(page);await expect(input).toHaveValue('Keep this draft');await expect(panel).toHaveCount(0);
+ expect(f.calls.sends).toBe(1);expect(f.calls.boot.at(-1)).toEqual({auth:authId,owner,used:10,limit:20,methods:[method],balance:3});
+ await page.getByRole('button',{name:'Send message'}).click();await expect.poll(()=>f.quota().used).toBe(11);
+ await page.goto('/#profile');await page.getByRole('button',{name:'Sign out',exact:true}).click();
+ if(method==='email'){await page.getByRole('button',{name:'Sign in with email'}).click();await requestCode(page);await confirmCode(page);}
+ else await page.getByRole('button',{name:'Continue with '+(method==='google'?'Google':'Telegram')}).click();
+ await expect.poll(()=>f.calls.boot.at(-1)?.used).toBe(11);
+ await expect(page.getByRole('button',{name:'Sign out',exact:true}).or(page.getByRole('button',{name:'Characters',exact:true})).first()).toBeVisible();
+ await page.goto('/#chats/'+code);await showChat(page);
+ expect(f.calls.boot.at(-1)).toEqual({auth:authId,owner,used:11,limit:20,methods:[method],balance:3});
+ expect(f.calls.guest).toBe(0);expect(f.calls.logout).toBe(1);
+ if(method==='email'){expect(f.calls.emailLink).toBe(1);expect(f.calls.emailSignIn).toBe(1);expect(f.calls.verifications).toEqual(['email_change','email_change','email']);}
+ else{expect(f.calls.linked).toBe(1);expect(f.calls.oauth).toBe(1);expect(f.calls.exchange).toBe(2);}
+});
+test('Telegram button starts OAuth automatically, checks ownership and asks only for missing consent',async({context,page})=>{
+ const f=await fixture(context,'none',{consent:false});await page.goto(entry);const check=page.getByRole('checkbox');await expect(check).toBeVisible();
+ expect(f.calls.history).toBe(0);expect(f.calls.owned).toBe(1);await page.reload();await expect(check).toBeVisible();await page.getByText("I\x27m 18 or older and agree to the Terms of Service.").click();await page.getByRole('button',{name:'BEGIN'}).click();await showChat(page);
+ expect(f.calls).toMatchObject({oauth:1,linked:0,exchange:1,guest:0,owned:2});expect(f.quota()).toMatchObject({used:10,limit:20});
+});
+test('owned permanent session opens Telegram chat directly; replayed callback cannot open it',async({context,page})=>{
+ const f=await fixture(context,'member');await page.goto(entry);await showChat(page);expect(f.calls.oauth).toBe(0);
+ await page.goto(entry+'&auth_return=00000000-0000-4000-8000-000000000090&code=already-used');await expect(page.getByRole('button',{name:'Retry'})).toBeVisible();expect(f.calls.owned).toBe(1);
+});
+test('a transient ownership error retries without OAuth; confirmed absence asks before switching',async({context,page})=>{
+ const f=await fixture(context,'member',{ownedStatus:503});
+ await page.goto(entry);await expect(page.getByRole('alert')).toContainText('Could not complete');
+ f.changeOwned(404);await page.getByRole('button',{name:'Retry'}).click();await expect(page.getByRole('dialog').getByRole('button',{name:'Sign in with Telegram',exact:true})).toBeVisible();await page.getByRole('button',{name:'Cancel'}).click();await expect(page).toHaveURL(/#chats$/);
+ expect(f.calls).toMatchObject({oauth:0,linked:0,logout:0,history:0});
+ await page.goto(entry);await expect(page.getByRole('dialog').getByRole('button',{name:'Sign in with Telegram',exact:true})).toBeVisible();await page.getByRole('dialog').getByRole('button',{name:'Sign in with Telegram',exact:true}).click();await expect(page.getByText('This conversation is unavailable. You can return to your chats.')).toBeVisible();
+ expect(f.calls).toMatchObject({oauth:1,exchange:1,linked:0,logout:1,history:0});
+});
+for(const mode of ['cancel','stale'] as const)test('a '+mode+' Telegram callback shows fallback and never loops',async({context,page})=>{
+ const f=await fixture(context,'none',{callback:mode});await page.goto(entry);const retry=page.getByRole('button',{name:'Sign in with Telegram',exact:true});await expect(retry).toBeVisible();await page.reload();await expect(retry).toBeVisible();
+ expect(f.calls).toMatchObject({oauth:1,linked:0,exchange:0,owned:0,history:0,guest:0});
+ await retry.click();await expect.poll(()=>f.calls.oauth).toBe(2);
+ await expect(retry).toBeVisible();expect(f.calls).toMatchObject({exchange:0,owned:0,guest:0});
+});
+test('provider conflict and occupied email keep the guest; an unconfirmed email can be cancelled',async({context,page})=>{
+ const f=await fixture(context,'guest',{providerConflict:true});await page.goto('/#profile');
+ await page.locator('button[data-auth-method=google]').click();
+ let panel=page.getByRole('dialog');await expect(panel.getByRole('alert')).toContainText('current account');await page.keyboard.press('Escape');await expect(panel).toHaveCount(0);await expect.poll(()=>page.evaluate(()=>history.state?.mpOverlay??null)).toBe(null);
+ await page.locator('button[data-auth-method=email]').click();panel=page.getByRole('dialog');await requestCode(page,'occupied@example.test');await expect(panel.getByRole('alert')).toContainText('current account');
+ await requestCode(page);await expect(page.getByRole('button',{name:'Resend code'})).toBeDisabled();await page.keyboard.press('Escape');await expect(panel).toHaveCount(0);
+ expect(f.calls).toMatchObject({linked:1,oauth:0,logout:0,exchange:0,verifications:[]});expect(f.quota()).toMatchObject({limit:10,used:10});
+});
+test('a verified link with no remaining messages opens the existing offer once without a second send',async({context,page})=>{
+ const f=await fixture(context,'guest',{exhausted:true});await page.goto('/#chats/'+code);await page.getByRole('textbox').fill('Saved');await page.getByRole('button',{name:'Send message'}).click();
+ await page.getByRole('dialog').getByRole('button',{name:'Telegram',exact:true}).click();await expect(page.getByRole('dialog').getByText('Subscription and payment')).toBeVisible();
+ await page.keyboard.press('Escape');await expect(page.getByRole('textbox')).toHaveValue('Saved');expect(f.calls.sends).toBe(1);
+});
+const intentKey='mp.auth.intent:https://mp-test.supabase.co:https://gateway.test';
+test('cancel on a stale Telegram callback keeps the newer intent and PKCE verifier without an existing session',async({context,page})=>{
+ const f=await fixture(context,'none');await page.goto('/');await expect(page.getByRole('button',{name:'Sign in with email'})).toBeVisible();
+ const shared=await page.evaluate(({key,chat})=>{
+  const id=crypto.randomUUID(),stored=JSON.stringify({id,operation:'handoff',method:'telegram',target:'chat',chat,owner:null,authId:null,phase:'oauth',expires:Date.now()+300000});
+  const verifier=JSON.stringify('fixture-preserved-verifier');
+  sessionStorage.setItem(key,stored);localStorage.setItem(key+':oauth',id);localStorage.setItem('sb-mp-test-auth-token-code-verifier',verifier);
+  return [stored,id,verifier];
+ },{key:intentKey,chat:code});
+ await page.goto(entry+'&auth_return=00000000-0000-4000-8000-000000000092&code=obsolete');
+ await expect(page.getByRole('button',{name:'Sign in with Telegram',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Cancel',exact:true}).click();await expect(page).toHaveURL(/#chats$/);
+ expect(await page.evaluate(key=>[sessionStorage.getItem(key),localStorage.getItem(key+':oauth'),localStorage.getItem('sb-mp-test-auth-token-code-verifier')],intentKey)).toEqual(shared);
+ expect(f.calls).toMatchObject({oauth:0,exchange:0,owned:0,guest:0});
+});
+for(const scenario of ['missing verifier','older tab','expired'] as const)test(scenario+' cannot apply a callback using an already registered session',async({context,page})=>{
+ const f=await fixture(context,'member');await page.goto('/#profile');await expect(page.getByText('Test reader')).toBeVisible();
+ const {id,winner,verifier}=await page.evaluate(({key,mode,chat})=>{
+  const id=crypto.randomUUID(),winner=mode==='older tab'?crypto.randomUUID():id;
+  const verifier=mode==='missing verifier'?null:JSON.stringify('fixture-new-attempt-verifier');
+  sessionStorage.setItem(key,JSON.stringify({id,operation:'handoff',method:'telegram',target:'chat',chat,owner:null,authId:null,phase:'oauth',expires:Date.now()+(mode==='expired'?-2:300000)}));
+  localStorage.setItem(key+':oauth',winner);
+  if(verifier)localStorage.setItem('sb-mp-test-auth-token-code-verifier',verifier);
+  return {id,winner,verifier};
+ },{key:intentKey,mode:scenario,chat:code});
+ await page.goto(entry+'&auth_return='+id+'&code=stale');await expect(page.getByRole('button',{name:'Retry'})).toBeVisible();
+ expect(f.calls).toMatchObject({exchange:0,owned:0,history:0,logout:0,linked:0,oauth:0});
+ expect(await page.evaluate(key=>[localStorage.getItem(key+':oauth'),localStorage.getItem('sb-mp-test-auth-token-code-verifier'),JSON.parse(localStorage.getItem('sb-mp-test-auth-token')!).user.id],intentKey)).toEqual([winner,verifier,authId]);
+});
+test('cancelling an old link preserves the independently signed-in account',async({context,page})=>{
+ const f=await fixture(context,'guest');await page.goto('/#profile');await page.locator('button[data-auth-method=email]').click();
+ const changed=session(['telegram'],'00000000-0000-4000-8000-000000000099');
+ await page.evaluate(s=>{localStorage.setItem('sb-mp-test-auth-token',JSON.stringify(s));const channel=new BroadcastChannel('sb-mp-test-auth-token');channel.postMessage({event:'SIGNED_IN',session:s});channel.close();},changed);
+ await expect(page.getByRole('dialog').getByRole('alert')).toContainText('current account');await page.keyboard.press('Escape');
+ expect(f.calls.logout).toBe(0);expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('sb-mp-test-auth-token')!).user.id)).toBe(changed.user.id);
+});
+test('email change uses Supabase resend after cooldown and can return to the method chooser',async({context,page})=>{
+ const f=await fixture(context,'guest');await page.clock.install();await page.goto('/#chats/'+code);await page.getByRole('textbox').fill('Saved draft');await page.getByRole('button',{name:'Send message'}).click();
+ await page.getByRole('dialog').getByRole('button',{name:'Email'}).click();await requestCode(page);
+ const resend=page.getByRole('button',{name:'Resend code'});await expect(resend).toBeDisabled();await page.clock.fastForward(61000);await resend.click();
+ await expect.poll(()=>f.calls.emailResend).toBe(1);await page.getByRole('button',{name:'Change email address'}).click();await page.getByRole('button',{name:'Back',exact:true}).click();
+ await expect(page.getByRole('dialog').getByRole('button',{name:'Telegram',exact:true})).toBeVisible();
+ expect(f.calls.emailSignIn).toBe(0);expect(f.quota().limit).toBe(10);
+});
+test('a different Auth UID returned by linking cannot apply a chat or reopen its draft',async({context,page})=>{
+ const f=await fixture(context,'guest',{callback:'foreign'});await page.goto('/#chats/'+code);await page.getByRole('textbox').fill('private original draft');await page.getByRole('button',{name:'Send message'}).click();
+ await page.getByRole('dialog').getByRole('button',{name:'Telegram'}).click();await expect(page.getByRole('alert')).toContainText('current account');await expect(page.getByRole('textbox')).toHaveCount(0);
+ expect(f.calls.owned).toBe(0);expect(f.calls.sends).toBe(1);
+});
+test('OAuth restores the chat history scroll position captured when registration opened',async({context,page})=>{
+ await fixture(context,'guest');
+ const rows=Array.from({length:36},(_,n)=>({...historical,id:'row:'+n,text:'History row '+n+' '.repeat(8)+'through the conversation.',turn_no:n+1,created_at:new Date(Date.UTC(2026,0,1,0,n)).toISOString()}));
+ let pending!:()=>void,received!:()=>void;const hold=new Promise<void>(resolve=>{pending=resolve;}),started=new Promise<void>(resolve=>{received=resolve;});
+ await context.route('**/web/chats/'+code+'/messages*',async r=>{
+  if(r.request().method()==='GET')return r.fulfill({json:{messages:rows,next_before:null,event_cursor:'1',quick_replies:null}});
+  received();await hold;return r.fallback();
+ });
+ await page.goto('/#chats/'+code);
+ const log=page.getByRole('log');await expect(log.getByText(rows.at(-1)!.text,{exact:false})).toBeAttached();
+ await page.getByRole('textbox').fill('draft while reading');await page.getByRole('button',{name:'Send message'}).click();await started;
+ const top=await log.evaluate(el=>{el.scrollTop=150;el.dispatchEvent(new Event('scroll'));return el.scrollTop;});expect(top).toBe(150);
+ pending();await page.getByRole('dialog').getByRole('button',{name:'Google'}).click();
+ await expect(page).toHaveURL(new RegExp('#chats/'+code+'$'));await expect(log.getByText(rows.at(-1)!.text,{exact:false})).toBeAttached();
+ await expect.poll(()=>log.evaluate(el=>el.scrollTop)).toBe(150);
+});
+test.describe('mobile email entry',()=>{
+ test.use({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
+ for(const locale of ['en','ru','ar'] as const)test(locale+' shows accessible labels, direction and Browser Back',async({context,page})=>{
+  const dict=JSON.parse(readFileSync(resolve('localization',locale,'web.json'),'utf8'));
+  const labels=(key:string)=>dict[key]??key;
+  const entryLabel=labels('Sign in with email'),emailLabel=labels('Email'),sendLabel=labels('Send code');
+  await mockApp(context,{session:false,language:locale});
+  await context.route('**/web/localizations/*/web',route=>route.fulfill({json:{locale,namespace:'web',copy:dict}}));
+  await page.goto('/');await page.getByRole('button',{name:entryLabel,exact:true}).click();
+  const form=page.getByRole('dialog');await expect(form.getByLabel(emailLabel,{exact:true})).toBeVisible();await expect(form.getByRole('button',{name:sendLabel})).toBeVisible();
+  expect(await page.locator('html').getAttribute('dir')).toBe(locale==='ar'?'rtl':'ltr');
+  await page.goBack();await expect(form).toHaveCount(0);await expect(page.getByRole('button',{name:entryLabel,exact:true})).toBeVisible();
+ });
+});

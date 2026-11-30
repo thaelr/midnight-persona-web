@@ -14,8 +14,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Resolve or create the account for a verified Supabase Google or anonymous identity
-         * @description Browser obtains and refreshes the session with standard Supabase Auth. No browser-supplied user_id or provider is accepted. No consents are granted by bootstrap.
+         * Resolve the account for the verified Supabase session
+         * @description Verified anonymous, confirmed email, Google and configured Telegram OIDC sessions are supported. A first Telegram login resolves its internal owner before creating an account. Conflicting existing accounts return 409. Bootstrap never accepts a caller-supplied user ID, provider or consent.
          */
         post: operations["bootstrap"];
         delete?: never;
@@ -588,6 +588,7 @@ export interface components {
                 path: (string | number)[];
                 message: string;
             }[];
+            details?: components["schemas"]["MessageQuota"];
         };
         Profile: {
             user_id: string;
@@ -604,6 +605,9 @@ export interface components {
             profile_text: string | null;
             /** Format: date-time */
             language_confirmed_at: string | null;
+            registered?: boolean;
+            auth_methods?: ("email" | "google" | "telegram")[];
+            message_quota?: components["schemas"]["MessageQuota"];
         };
         Character: {
             character_i: number;
@@ -1149,6 +1153,12 @@ export interface components {
             };
             position: number | null;
             count: number;
+        };
+        MessageQuota: {
+            used: number;
+            limit: number;
+            registered_limit: number;
+            registration_available: boolean;
         };
     };
     responses: never;
@@ -2407,7 +2417,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Existing account or dialogue limit exceeded */
+            /** @description Daily message admission refused (turn_limit). Details describe this admission decision. Other rate limits can omit details. */
             429: {
                 headers: {
                     [name: string]: unknown;

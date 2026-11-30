@@ -1,5 +1,5 @@
 import type {components} from './generated-api';
-import {validCriticalResponse} from './runtimeContract';
+import {validCriticalResponse, validTurnLimit} from './runtimeContract';
 import {setActivity} from './activity';
 import { config } from './config';
 import type {
@@ -64,6 +64,10 @@ function publicErrorDetails(body: Record<string, unknown>): ApiErrorDetails {
   const details: ApiErrorDetails = {};
   if (typeof body.request_id === 'string') details.request_id = body.request_id;
   if (Array.isArray(body.issues)) details.issues = body.issues;
+  if (body.error === 'turn_limit' && validTurnLimit(body.details)) {
+    const {used, limit, registered_limit, registration_available} = body.details;
+    Object.assign(details, {used, limit, registered_limit, registration_available});
+  }
   return details;
 }
 

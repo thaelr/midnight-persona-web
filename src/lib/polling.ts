@@ -7,5 +7,6 @@ export function startPolling(task:()=>Promise<boolean>,onError:(e:unknown)=>void
  }
  const wake=()=>{if(!env.hidden()&&!env.offline())void tick();else clearTimeout(timer);};
  document.addEventListener('visibilitychange',wake);window.addEventListener('online',wake);window.addEventListener('focus',wake);void tick();
- return()=>{stopped=true;clearTimeout(timer);document.removeEventListener('visibilitychange',wake);window.removeEventListener('online',wake);window.removeEventListener('focus',wake);};
+ const stop=()=>{stopped=true;clearTimeout(timer);document.removeEventListener('visibilitychange',wake);window.removeEventListener('online',wake);window.removeEventListener('focus',wake);};
+ return Object.assign(stop,{wake});
 }

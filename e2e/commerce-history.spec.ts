@@ -71,6 +71,38 @@ test('a lost checkout acknowledgement recovers the original receipt after reload
  expect(stored).toHaveLength(1);expect(stored[0]).toMatchObject({purchaseId:id,clientMessageId:clientId,receiptNotified:true});
 });
 
+test('an open checkout follows a lost acknowledgement through background settlement',async({context,page})=>{
+ await mockApp(context,{chats:0});
+ const receipt={purchase_id:'known-receipt',status:'pending',sku:'fixture-base',provider:'test',kind:'subscription',
+  price:{amount:'10',currency:'USD'},checkout_url:'https://provider.example.test/original'};
+ let posts=0,clientId='',lookups=0;
+ await context.route('**/web/commerce/purchases**',async route=>{
+  const request=route.request(),url=new URL(request.url());
+  if(request.method()==='POST'){
+   posts++;clientId=request.postDataJSON().client_message_id;
+   return route.abort('connectionreset');
+  }
+  if(url.pathname.endsWith('/purchases')){
+   expect(url.searchParams.get('client_message_id')).toBe(clientId);lookups++;
+  }else expect(url.pathname).toBe('/web/commerce/purchases/'+receipt.purchase_id);
+  return route.fulfill({json:receipt});
+ });
+ await page.goto('/#profile');await page.getByRole('button',{name:/^Subscription/}).click();
+ await page.getByRole('button',{name:/Base/}).click();
+ const sheet=page.getByRole('dialog');await sheet.getByRole('button',{name:'Confirm purchase'}).click();
+ await expect(sheet.getByRole('alert')).toBeVisible();
+ await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+ await expect(sheet.getByText('Awaiting payment')).toBeVisible();
+ await expect(sheet.getByRole('link',{name:/Open checkout/})).toHaveAttribute('href',receipt.checkout_url);
+ receipt.status='fulfilled';
+ await expect(sheet.getByRole('heading',{name:'You’re all set'})).toBeVisible({timeout:10_000});
+ await sheet.getByRole('button',{name:'Continue',exact:true}).click();
+ await expect(page.getByText('Purchase completed',{exact:true})).toBeVisible();
+ const saved=await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('mp:purchase:')).map(k=>JSON.parse(localStorage.getItem(k)!)));
+ expect(saved).toHaveLength(1);expect(saved[0]).toMatchObject({purchaseId:receipt.purchase_id,clientMessageId:clientId,receiptNotified:true});
+ expect(posts).toBe(1);expect(lookups).toBe(1);
+});
+
 test('logout during receipt delivery preserves the unprocessed notification for the next sign-in',async({context,page})=>{
  await mockApp(context,{chats:0});
  const key=`mp:purchase:${encodeURIComponent('https://gateway.test')}:${userId}:account:test::renew`;

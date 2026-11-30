@@ -12,7 +12,7 @@ function canLookUp(attempt: PurchaseAttempt) {
     attempt.clientMessageId && submittedId.test(attempt.clientMessageId) && (attempt.lookupAfter ?? 0) <= Date.now();
 }
 
-async function recoverReceipt(gateway: Gateway, storage: Storage, key: string, saved: PurchaseAttempt, notify: Notice, isCurrent: () => boolean, signal?: AbortSignal) {
+async function recoverReceipt(gateway: Gateway, storage: Storage, key: string, saved: PurchaseAttempt, notify: Notice, isCurrent: () => boolean, signal?: AbortSignal, onDiscovered?: (receipt: Purchase) => void) {
   const latest = () => currentAttempt(storage, key, saved, isCurrent);
   const update = (patch: PurchaseAttempt) => withPurchaseLock(key, () => updateAttempt(storage, key, saved, patch, isCurrent));
   let receipt: Purchase;
@@ -32,8 +32,9 @@ async function recoverReceipt(gateway: Gateway, storage: Storage, key: string, s
   if (!saved.purchaseId) {
     if (current.finished || receipt.sku !== current.submittedSku || receipt.provider !== current.provider) return;
     current = await update({purchaseId: receipt.purchase_id});
-    if (!current) return;
+    if (!current || !isCurrent()) return;
     saved = current;
+    onDiscovered?.(receipt);
   }
   current = latest();
   if (!current || (current.receiptNotified && current.deliveryCompleted !== false)) return;
@@ -71,7 +72,7 @@ async function recoverReceipt(gateway: Gateway, storage: Storage, key: string, s
 }
 
 /** Recover only receipts in this authenticated account's existing browser store. */
-export async function recoverPurchases(gateway: Gateway, storage: Storage, prefix: string, onSettled: Notice, isCurrent = () => true, signal?: AbortSignal) {
+export async function recoverPurchases(gateway: Gateway, storage: Storage, prefix: string, onSettled: Notice, isCurrent = () => true, signal?: AbortSignal, onDiscovered?: (receipt: Purchase) => void) {
   const active = () => !signal?.aborted && isCurrent();
   if (!active()) return false;
   const keys = Array.from({length: storage.length}, (_, i) => storage.key(i)).filter((key): key is string => Boolean(key?.startsWith(prefix)));
@@ -86,7 +87,7 @@ export async function recoverPurchases(gateway: Gateway, storage: Storage, prefi
     if (!saved || (saved.receiptNotified && saved.deliveryCompleted !== false)) continue;
     if (!saved.purchaseId && !canLookUp(saved)) continue;
     processed++;
-    try { await recoverReceipt(gateway, storage, key, saved, onSettled, active, signal); }
+    try { await recoverReceipt(gateway, storage, key, saved, onSettled, active, signal, onDiscovered); }
     catch (error) { if (active()) lastError = error; }
   }
   if (!active()) return false;

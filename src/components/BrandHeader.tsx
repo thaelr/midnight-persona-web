@@ -75,7 +75,7 @@ export function BrandHeader({language,languages,onLanguage,onHome}:BrandHeaderPr
      <span className="language-switch-code" dir="ltr" aria-hidden="true">{language.toUpperCase()}</span>
      <Icon name="globe" size={16}/>
     </button>
-    <div key={direction} ref={languageOptions} id={languageOptionsId} className="language-reveal-options"
+    <div key={`language-options:${direction}`} ref={languageOptions} id={languageOptionsId} className="language-reveal-options"
      role="group" aria-label={languageLabel} inert={!languageOpen} data-adaptive-contrast={backdrop?true:undefined}>
      {languages.map(({locale,display_name})=><button key={locale} type="button" lang={locale} dir="ltr"
       aria-label={display_name} aria-pressed={locale===language} onClick={()=>selectLanguage(locale)}>
@@ -87,7 +87,7 @@ export function BrandHeader({language,languages,onLanguage,onHome}:BrandHeaderPr
       dir={direction} data-open={languageOpen}>
       {languages.map(({locale})=><span className="language-reveal-code" key={locale} lang={locale} dir="ltr"
        data-active={locale===language}>{locale.toUpperCase()}</span>)}
-     </div>,backdrop,direction)}
+     </div>,backdrop,`language-contrast:${direction}`)}
    </div>
   </div>
  </header>;

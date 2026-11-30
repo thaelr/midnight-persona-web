@@ -1,0 +1,76 @@
+import type { Gallery, History, Message, QuickRepliesData, VideoDelivery, WebEvent } from './types';
+
+export type Outgoing = { id: string; text: string; createdAt: string; status: 'sending' | 'accepted' | 'failed'; operationId?: string; matchedMessageId?: string };
+type TimelineMedia = { id: string; at: string; sceneId: string | null; sku?: string };
+export type ThreadState = {
+  messages: Message[]; nextBefore: string | null; loaded: boolean; loading: boolean; error: string | null;
+  cursor: string; replayed: boolean; quick: QuickRepliesData | null; media: TimelineMedia[];
+  gallery: Gallery['media']; operations: Record<string, { status: string; action: string }>;
+  videoDeliveries:VideoDelivery[];
+  outgoing: Outgoing[]; unread: number;windowed:boolean;
+};
+export const fresh = (): ThreadState => ({ messages: [], nextBefore: null, loaded: false, loading: false, error: null,
+  cursor: '0', replayed: false, quick: null, media: [], gallery: [], videoDeliveries:[],operations: {}, outgoing: [], unread: 0,windowed:false });
+export const terminal = new Set(['completed', 'failed', 'stale']);
+const order = (a: Message, b: Message) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id);
+export const mergeMessages = (left: Message[], right: Message[]) => [...new Map([...left, ...right].map(m => [m.id, m])).values()].sort(order);
+
+function reconcileOutgoing(outgoing: Outgoing[], messages: Message[]): Outgoing[] {
+  // Current rows reconcile by the original client ID. Legacy rows without it
+  // use a one-to-one text/time fallback; writes always retain their original ID.
+  const used = new Set(outgoing.flatMap(x => x.matchedMessageId ? [x.matchedMessageId] : []));
+  return outgoing.flatMap(item => {
+    if (item.matchedMessageId) return [item];
+    const exact=messages.find(m=>m.client_message_id===item.id);
+    const match = exact??messages.find(m => !m.client_message_id&&m.role === 'user' && m.source === 'web' && m.text === item.text &&
+      !used.has(m.id) && Date.parse(m.created_at) >= Date.parse(item.createdAt) - 2000);
+    if (!match) return [item];
+    used.add(match.id);
+    // A canonical row with the original client ID also acknowledges a lost POST response.
+    if(exact)return [];
+    return [{ ...item, matchedMessageId: match.id }];
+  });
+}
+
+function pendingOutgoing(state: ThreadState, messages: Message[]) {
+  return reconcileOutgoing(state.outgoing, messages).filter(item =>
+    !item.matchedMessageId || !item.operationId || state.operations[item.operationId]?.status !== 'completed');
+}
+
+export function applyHistory(state: ThreadState, page: History, before?: string, rebase = false): ThreadState {
+  const messages = mergeMessages(rebase ? [] : state.messages, page.messages);
+  const snapshot = !before && (!state.loaded || rebase);
+  return {
+    ...state,
+    messages: before ? messages.slice(0, 1000) : messages.slice(-1000),
+    windowed: !rebase && (Boolean(before && messages.length > 1000) || state.windowed),
+    cursor: snapshot ? page.event_cursor ?? state.cursor : state.cursor,
+    quick: snapshot ? page.quick_replies ?? null : state.quick,
+    nextBefore: before || !state.loaded || rebase ? page.next_before : state.nextBefore,
+    loaded: true, loading: false, outgoing: pendingOutgoing(state, messages),
+  };
+}
+
+export function applyConversationEvent(s: ThreadState, event: WebEvent, active: boolean): ThreadState {
+  if (event.type === 'message') {
+    const isNew = !s.messages.some(m => m.id === event.data.id);
+    const messages = mergeMessages(s.messages, [event.data]);
+    return { ...s, messages:s.windowed?messages.slice(0,1000):messages.slice(-1000), outgoing: pendingOutgoing(s, messages),
+      quick: event.data.role === 'user' ? null : s.quick,
+      unread: !active && isNew && event.data.role === 'assistant' ? s.unread + 1 : s.unread };
+  }
+  if (event.type === 'quick_replies') return { ...s, quick: event.data };
+  if (event.type === 'scene') return { ...s, quick: null };
+  if (event.type === 'media_offer' || event.type === 'media_unlocked') {
+    const item = { id: event.data.media_id, at: event.created_at, sceneId: event.data.scene_session_id,
+      ...(event.type === 'media_offer' ? { sku: event.data.sku } : {}) };
+    return { ...s, quick:event.type==='media_offer'?null:s.quick, media: s.media.some(m => m.id === item.id) ? s.media.map(m => m.id === item.id ? { ...m, ...item, at: m.at } : m) : [...s.media, item] };
+  }
+  if (event.type === 'operation_status') {
+    const { operation_id: id, status, action } = event.data;
+    const outgoing = s.outgoing.flatMap(item => item.operationId === id && status === 'completed' && item.matchedMessageId ? [] :
+      [{ ...item, ...(item.operationId === id && ['failed', 'stale'].includes(status) ? { status: 'failed' as const } : {}) }]);
+    return { ...s, operations: { ...s.operations, [id]: { status, action } }, outgoing };
+  }
+  return s;
+}

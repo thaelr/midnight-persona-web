@@ -11,6 +11,7 @@ function closingPath(state:Record<string,unknown>|null):string[]{
 export function useOverlayBack(open:boolean,onClose:()=>void){
  const close=useRef(onClose);close.current=onClose;
  const state=useRef({marker:'',generation:0});
+ const afterBack=useRef<(()=>void)|null>(null);
  useEffect(()=>{
   if(!open)return;
   const local=state.current,generation=++local.generation;
@@ -30,7 +31,9 @@ export function useOverlayBack(open:boolean,onClose:()=>void){
   const pop=()=>{
    // Back from a child returns to its still-open parent; it must not close it.
    if(consumed||overlayPath(history.state).includes(marker))return;
-   consumed=true;local.marker='';close.current();
+   consumed=true;local.marker='';
+   const next=afterBack.current;afterBack.current=null;
+   if(next)next();else close.current();
   };
   window.addEventListener('popstate',pop);
   return()=>{
@@ -52,4 +55,11 @@ export function useOverlayBack(open:boolean,onClose:()=>void){
    });
   };
  },[open]);
+ // Consume this overlay's entry before starting a browser navigation. Otherwise
+ // its unmount cleanup can traverse history while an OAuth redirect is in flight.
+ return (next:()=>void)=>{
+  if(afterBack.current)return;
+  if(!state.current.marker||history.state?.mpOverlay!==state.current.marker){next();return;}
+  afterBack.current=next;history.back();
+ };
 }

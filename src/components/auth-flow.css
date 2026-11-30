@@ -1,0 +1,85 @@
+.sheet.drawer-sheet.auth-sheet {
+  border-color:color-mix(in srgb,var(--paper) 15%,transparent);
+}
+.sheet.auth-sheet>header {
+  align-items:flex-start;
+  margin-block-end:12px;
+}
+.auth-sheet>header h2 {
+  min-inline-size:0;
+  align-self:center;
+  overflow-wrap:anywhere;
+  text-align:start;
+  font-size:var(--type-auth-heading-size);
+  line-height:var(--type-auth-heading-leading);
+}
+.auth-content {
+  min-inline-size:0;
+  color:var(--paper);
+  text-align:start;
+}
+.auth-content p {margin:0;overflow-wrap:anywhere}
+.auth-content .auth-lead {font-size:var(--type-body-size);line-height:var(--type-body-leading);font-weight:var(--type-body-weight);letter-spacing:var(--type-body-tracking)}
+.auth-content .auth-explanation {font-size:var(--type-supporting-size);line-height:var(--type-supporting-leading);font-weight:var(--type-supporting-weight);letter-spacing:var(--type-supporting-tracking);color:var(--type-color-secondary)}
+.auth-methods {margin-block-start:24px}
+.auth-methods .account-row {
+  min-block-size:56px;
+  padding-block:8px;
+  border-color:color-mix(in srgb,var(--paper) 15%,transparent);
+}
+.auth-methods .account-row-copy strong {font-size:var(--type-body-size);line-height:var(--type-body-leading);font-weight:var(--type-body-weight);letter-spacing:var(--type-body-tracking)}
+.auth-methods .account-row:disabled {opacity:.55}
+.auth-methods .account-row:focus-visible,.auth-content .auth-text-action:focus-visible,.auth-content .auth-confirm:focus-visible {
+  outline:2px solid var(--profile-popup-accent);
+  outline-offset:-2px;
+}
+.auth-content .auth-note {margin-block-start:16px;font-size:var(--type-supporting-size);line-height:var(--type-supporting-leading);font-weight:var(--type-supporting-weight);letter-spacing:var(--type-supporting-tracking);color:var(--type-color-secondary)}
+.auth-form {min-inline-size:0}
+.auth-form .auth-recipient {display:block;overflow-wrap:anywhere;unicode-bidi:isolate}
+.auth-form .auth-email-domain {display:inline-block;max-inline-size:100%;overflow-wrap:anywhere}
+.profile-sheet .auth-field {
+  display:grid;
+  gap:8px;
+  min-inline-size:0;
+  margin-block-start:24px;
+}
+.profile-sheet .auth-field label {display:block}
+.profile-sheet .auth-field input {min-inline-size:0;block-size:48px;caret-color:var(--profile-popup-accent);text-align:start}
+.profile-sheet .auth-field .auth-otp {
+  block-size:56px;
+  text-align:center;
+  font-size:var(--type-otp-size);
+  font-weight:var(--type-otp-weight);
+  letter-spacing:var(--type-otp-tracking);
+  font-variant-numeric:tabular-nums;
+}
+.auth-form .auth-confirm {margin-block-start:16px}
+.profile-sheet .auth-confirm:not(:disabled) .account-popup-square {color:var(--profile-popup-accent);border-color:var(--profile-popup-accent)}
+.auth-content .auth-error {margin-block-start:8px;color:var(--danger);font-size:var(--type-supporting-size);line-height:var(--type-supporting-leading);font-weight:var(--type-supporting-weight);letter-spacing:var(--type-supporting-tracking)}
+.auth-field .auth-error {margin-block-start:0}
+.auth-secondary-actions {display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;margin-block-start:12px}
+.auth-content .auth-text-action {
+  min-block-size:32px;
+  padding:4px 0;
+  color:var(--type-color-secondary);
+  font-size:var(--type-supporting-size);
+  line-height:var(--type-supporting-leading);
+  font-weight:var(--type-supporting-weight);
+  letter-spacing:var(--type-supporting-tracking);
+  text-align:start;
+  overflow-wrap:anywhere;
+}
+.auth-text-action:disabled {opacity:.55;cursor:default}
+.auth-text-action:is(:hover,:focus-visible):not(:disabled) {color:var(--paper);text-decoration:underline;text-underline-offset:4px}
+.auth-status {display:flex;align-items:center;gap:12px;font-size:var(--type-supporting-size);line-height:var(--type-supporting-leading);font-weight:var(--type-supporting-weight);letter-spacing:var(--type-supporting-tracking);color:var(--type-color-secondary)}
+.drawer-sheet-viewport:has(>.auth-sheet) {
+  inset-block-end:auto;
+  block-size:min(var(--viewport-height,100dvh),calc(100dvh - var(--drawer-keyboard-inset,0px)));
+}
+.drawer-sheet-viewport .auth-sheet {max-block-size:min(90dvh,100%)}
+@media(min-width:601px) {
+  .drawer-sheet-viewport .auth-sheet {max-block-size:min(85dvh,100%)}
+}
+@media(prefers-reduced-motion:reduce) {
+  .auth-methods .profile-open-arrow,.auth-methods .profile-open-arrow>[data-icon] {transition:none}
+}

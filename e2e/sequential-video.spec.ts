@@ -1,15 +1,55 @@
 import {test,expect,type Page} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
-import {mockApp} from './fixtures';
+import {chat,mockApp,webOrigin} from './fixtures';
+
+test('a receipt returning after a scene reset cannot select a clip or restore its pending status',async({context,page})=>{
+ await mockApp(context,{chats:1});
+ const photo='10000000-0000-4000-8000-000000000011',clip='20000000-0000-4000-8000-000000000011';
+ const url='/neutral.svg',id='30000000-0000-4000-8000-000000000011';
+ const delivery={delivery_id:id,video_id:clip,panel_id:'17',scene_session_id:'scene1',requested_photo_uuid:photo,
+  same_photo:false,status:'queued',ready_at:new Date(Date.now()+60_000).toISOString(),source_photo_reveal_at:new Date().toISOString(),
+  access_path:'/web/commerce/video-deliveries/'+id};
+ let scene='scene1',reads=0;
+ let release!:()=>void,returned!:()=>void;
+ const held=new Promise<void>(resolve=>{release=resolve;});
+ const responseReleased=new Promise<void>(resolve=>{returned=resolve;});
+ await context.route('**/web/chats',r=>r.fulfill({json:{chats:[{...chat(1),scene_session_id:scene}]}}));
+ await context.route('**/web/chats/chat1/media',r=>r.fulfill({json:{
+  media:[{media_id:photo,unlocked:true,media_kind:'photo',photo_url:webOrigin+url,panel_media_id:photo,
+   panel_id:'17',scene_session_id:'scene1',created_at:'2026-01-01T00:00:00Z'}],video_deliveries:[delivery]}}));
+ await context.route('**/web/chats/chat1/media/*/panel*',r=>r.fulfill({json:{media_id:photo,photo_url:webOrigin+url,
+  unlocked:true,scene_session_id:'scene1',position:1,count:1,actions:{previous:false,next:false,more:false}}}));
+ await context.route('**/web/commerce/video-deliveries/*',async r=>{
+  reads++;await held;await r.fulfill({json:{...delivery,status:'delivered',video_url:'https://gateway.test/old.mp4'}}).catch(()=>{});
+  returned();
+ });
+ await context.route('**/web/chats/chat1/reset',r=>{
+  scene='next-scene';
+  return r.fulfill({json:{operation_id:id,event_id:id,action:'reset',chat_code:'chat1',status:'completed'}});
+ });
+ await page.goto('/#chats/chat1');
+ await expect.poll(()=>reads).toBe(1);
+ await expect(page.getByText('Preparing a photo for animation',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Open actions menu'}).click();
+ await page.getByRole('button',{name:'New scene',exact:true}).click();
+ await page.getByRole('button',{name:/Fast.*Start a new scene/}).click();
+ await expect.poll(()=>scene).toBe('next-scene');
+ await expect(page.getByRole('dialog',{name:'A new scene'})).toHaveCount(0);
+ await expect(page.getByText('Preparing a photo for animation',{exact:true})).toHaveCount(0);
+ release();await responseReleased;
+ await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+ const card=page.locator('.chat-photo-panel');await expect(card.locator('[data-photo-id="'+photo+'"]')).toBeVisible();
+ await expect(card.locator('video')).toHaveCount(0);expect(reads).toBe(1);
+});
 
 test('gift then VideoPass on the same panel: replay across tabs, both clips play after reload and URL expiry',async({context,page})=>{
  test.setTimeout(45_000);
- await mockApp(context,{chats:1});
+ await mockApp(context,{chats:1,photoSize:240});
  const photo='10000000-0000-4000-8000-000000000001',source='10000000-0000-4000-8000-000000000002';
  const clips=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
  const ids=['30000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000002'];
- const image=(id:string)=>'http://127.0.0.1:5177/neutral.svg?photo='+id;
+ const image=(id:string)=>webOrigin+'/neutral.svg?photo='+id;
  const ledger:Array<{index:number;key:string;start:number;delivered:boolean}>=[];
  const posts:Array<{client_message_id:string;video_id:string}>=[];
  const signs=[0,0];let gift=1,pass=false,receipts=0,checkouts=0,expired=false,omitPanel=false;
@@ -56,6 +96,8 @@ test('gift then VideoPass on the same panel: replay across tabs, both clips play
  await expect(animate(page)).toBeEnabled();await expect(animate(other)).toBeEnabled();
  await animate(page).click();await animate(other).click();
  await playable(page,0);await playable(other,0);
+ await expect(page.getByText('Could not request the video. Retrying uses the same delivery.',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Dismiss notification'}).click();
  expect(posts).toHaveLength(2);expect(posts[0]).toEqual(posts[1]);expect(ledger.length).toBe(1);
  await other.close();
  const prev=card(page).getByRole('button',{name:'Previous item'}),next=card(page).getByRole('button',{name:'Next item'});

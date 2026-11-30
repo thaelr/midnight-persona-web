@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-import {chat,mockApp,userId} from './fixtures';
+import {chat,mockApp,userId,webOrigin} from './fixtures';
 for(const status of [404,503])test(`A01 dictionary ${status} leaves all configured sign-in choices available`,async({context,page})=>{
  await mockApp(context,{session:false,localizationStatus:status});await page.goto('/');
  for(const name of ['Continue with Telegram','Continue with Google','Continue as a guest'])await expect(page.getByRole('button',{name})).toBeEnabled();
@@ -47,20 +47,20 @@ test('A13 gap rebases snapshot, hidden tab pauses, focus catches up without dupl
 });
 test('A14 panel uses the owned anchor, server 1/N, and a closed offer without its URL',async({context,page})=>{
  await mockApp(context,{chats:1});const photo='10000000-0000-4000-8000-000000000001',next='10000000-0000-4000-8000-000000000002',locked='10000000-0000-4000-8000-000000000003';let selected=photo;let offer=false;const actions:string[]=[];
- await context.route('**/web/chats/chat1/media',r=>r.fulfill({json:{media:[{unlocked:true,media_id:photo,media_kind:'photo',photo_url:'http://127.0.0.1:5177/neutral.svg',panel_media_id:photo,scene_session_id:'scene1',created_at:'2026-01-01T00:00:00Z'}],video_deliveries:[]}}));
- await context.route('**/web/chats/chat1/media/*/panel*',r=>{if(r.request().method()==='POST'){const input=r.request().postDataJSON();actions.push(input.action);if(input.action==='photo_next')selected=next;if(input.action==='photo_regen')offer=true;}return r.fulfill({json:{media_id:selected,photo_url:'http://127.0.0.1:5177/neutral.svg?selected='+selected,unlocked:true,scene_session_id:'scene1',position:selected===photo?1:2,count:2,actions:{previous:true,next:true,more:true},...(offer?{offer:{media_id:locked,sku:'photo-fixture',conditions:{price:{amount:'5',currency:'USD'},price_required:5}}}:{})}});});
+ await context.route('**/web/chats/chat1/media',r=>r.fulfill({json:{media:[{unlocked:true,media_id:photo,media_kind:'photo',photo_url:webOrigin+'/neutral.svg',panel_media_id:photo,scene_session_id:'scene1',created_at:'2026-01-01T00:00:00Z'}],video_deliveries:[]}}));
+ await context.route('**/web/chats/chat1/media/*/panel*',r=>{if(r.request().method()==='POST'){const input=r.request().postDataJSON();actions.push(input.action);if(input.action==='photo_next')selected=next;if(input.action==='photo_regen')offer=true;}return r.fulfill({json:{media_id:selected,photo_url:webOrigin+'/neutral.svg?selected='+selected,unlocked:true,scene_session_id:'scene1',position:selected===photo?1:2,count:2,actions:{previous:true,next:true,more:true},...(offer?{offer:{media_id:locked,sku:'photo-fixture',conditions:{price:{amount:'5',currency:'USD'},price_required:5}}}:{})}});});
  await context.route('**/web/chats/chat1/media/*/video',r=>r.fulfill({json:{media_id:selected,animation_available:false,direct_available:false,video_id:null,full_active:false,video_pass_active:false,panel_delivered:false,scene_session_id:'scene1'}}));
  await page.goto('/#chats/chat1');await expect(page.getByLabel('Photo position')).toHaveText('1/2');await page.getByRole('button',{name:'Next item',exact:true}).click();await expect(page.getByLabel('Photo position')).toHaveText('2/2');await page.getByRole('button',{name:'More photos'}).click();await expect(page.getByText('Next photo',{exact:true})).toBeVisible();expect(actions).toEqual(['photo_next','photo_regen']);expect(await page.locator('img').evaluateAll(images=>images.some(img=>img.src.includes('10000000-0000-4000-8000-000000000003')))).toBe(false);
 });
 
-test('A18 Commerce failure leaves profile editing and catalog available',async({context,page})=>{await mockApp(context);await context.route('**/web/commerce/catalog*',r=>r.fulfill({status:503,json:{error:'unavailable'}}));await page.goto('/#profile');await page.getByRole('button',{name:/Test reader/}).click();await expect(page.getByLabel('Your name',{exact:true})).toBeEditable();await page.getByRole('button',{name:'Characters',exact:true}).click();await expect(page.getByRole('button',{name:/Character 1/}).first()).toBeVisible();});
+test('A18 Commerce failure leaves profile editing and catalog available',async({context,page})=>{await mockApp(context);await context.route('**/web/commerce/catalog*',r=>r.fulfill({status:503,json:{error:'unavailable'}}));await page.goto('/#profile');await page.getByRole('button',{name:/Test reader/}).click();await expect(page.getByLabel('Your name',{exact:true})).toBeEditable();await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);await page.getByRole('button',{name:'Characters',exact:true}).click();await expect(page.getByRole('button',{name:/Character 1/}).first()).toBeVisible();});
 
 test('VideoPass panel keeps the selected photo, its paired video and one card after refresh',async({context,page})=>{
  test.setTimeout(60_000);
- await mockApp(context,{chats:1});
+ await mockApp(context,{chats:1,photoSize:240});
  const photos=[1,2,3].map(n=>'10000000-0000-4000-8000-00000000000'+n);
  const source='10000000-0000-4000-8000-000000000004',id='20000000-0000-4000-8000-000000000001';
- const picture=(photo:string)=>'http://127.0.0.1:5177/neutral.svg?photo='+photo;
+ const picture=(photo:string)=>webOrigin+'/neutral.svg?photo='+photo;
  const panel='8123',scene='scene1';let alternate=false,started=0,requests=0,activeScene=scene;
  await context.route('**/web/chats',r=>r.fulfill({json:{chats:[{...chat(1),scene_session_id:activeScene}]}}));
  function receipt(){

@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {AnimatePresence,motion,useReducedMotion,type Transition} from 'motion/react';
 import {config,safeUrl} from './lib/config';
 import {isArabic,useCopy,type EnabledLanguage} from './lib/localization';
@@ -7,8 +7,17 @@ import './welcome.css';
 
 export type WelcomeStep='invitation'|'language'|'consent';
 
+export type WelcomeContinuation={
+ title:string;
+ description:string;
+ problem?:string|null;
+ action:{label:string;run:()=>void};
+ cancel?:{label:string;run:()=>void};
+};
+
 type WelcomeScreenProps={
  step:WelcomeStep;
+ continuation?:WelcomeContinuation;
  status:ReactNode;
  languages:EnabledLanguage[];
  language:string;
@@ -17,7 +26,8 @@ type WelcomeScreenProps={
  enterAvailable:boolean;
  googleAvailable:boolean;
  telegramAvailable:boolean;
- onOAuth:(provider:'google'|'telegram')=>void;
+ emailAvailable:boolean;
+ onOAuth:(provider:'google'|'telegram'|'email')=>void;
  error:string;
  consentChecked:boolean;
  legalReady:boolean;
@@ -31,8 +41,31 @@ type WelcomeScreenProps={
 
 const ENTER_DURATION=400;
 
+function WelcomeMethods({children}:{children:ReactNode}){
+ const group=useRef<HTMLDivElement>(null);
+ const [stacked,setStacked]=useState(false);
+ useLayoutEffect(()=>{
+  const element=group.current;
+  if(!element)return;
+  const buttons=Array.from(element.children);
+  const fit=()=>{
+   const gap=parseFloat(getComputedStyle(element).columnGap);
+   const width=buttons.reduce((total,button)=>total+button.getBoundingClientRect().width,0);
+   setStacked(width+Math.max(0,buttons.length-1)*gap>element.clientWidth);
+  };
+  const observer=new ResizeObserver(fit);
+  observer.observe(element);buttons.forEach(button=>observer.observe(button));fit();
+  return ()=>observer.disconnect();
+ },[children]);
+ return <div className="welcome-methods" ref={group} data-stacked={stacked}>{children}</div>;
+}
+
+function WelcomeName(){
+ return <h1 className="welcome-name" aria-label="Midnight Persona"><span className="welcome-name-inner"><img src="/assets/midnight-persona.svg" alt=""/></span></h1>;
+}
+
 /** Presentation only: session, consent, language and routing stay in App. */
-export function WelcomeScreen({step,status,languages,language,busy,entering,enterAvailable,googleAvailable,telegramAvailable,onOAuth,error,consentChecked,legalReady,onEnter,onEnterSettled,onLanguage,onConsent,onConsentChange,onPreview}:WelcomeScreenProps){
+export function WelcomeScreen({step,status,continuation,languages,language,busy,entering,enterAvailable,googleAvailable,telegramAvailable,emailAvailable,onOAuth,error,consentChecked,legalReady,onEnter,onEnterSettled,onLanguage,onConsent,onConsentChange,onPreview}:WelcomeScreenProps){
  const t=useCopy(),reduce=useReducedMotion()??false;
  const [glitching,setGlitching]=useState(false);
  const busyRef=useRef(false),timer=useRef<number|undefined>(undefined);
@@ -47,14 +80,25 @@ export function WelcomeScreen({step,status,languages,language,busy,entering,ente
  const exitTransition:Transition=reduce?{duration:0}:{duration:.1,ease:[.22,1,.36,1]};
  const legalUrl=(value:string)=>{const safe=safeUrl(value);if(!safe)return undefined;const url=new URL(safe);if(url.pathname==='/terms'||url.pathname==='/privacy')url.searchParams.set('lang',language);return url.href;};
  const legalLinks=<div className="legal-links">{legalUrl(config.termsUrl)?<a href={legalUrl(config.termsUrl)} target="_blank" rel="noreferrer">{t("Условия сервиса","Terms of service")}</a>:<span>{t("Условия пока недоступны","Terms are not available yet")}</span>}{legalUrl(config.privacyUrl)?<a href={legalUrl(config.privacyUrl)} target="_blank" rel="noreferrer">{t("Конфиденциальность","Privacy policy")}</a>:<span>{t("Политика пока недоступна","Privacy policy is not available yet")}</span>}</div>;
- return <main className="welcome">
+ return <main className={continuation?'welcome welcome-with-continuation':'welcome'}>
   {!config.introVideo&&!config.ambientVideo&&<div className="welcome-media" aria-hidden="true"><img src="/assets/midnight-violet-hero.webp" alt="" fetchPriority="high"/></div>}
   <div className="welcome-stage">
-   {status?<div className="welcome-status">{status}</div>:<AnimatePresence mode="wait" initial={false}>
+   {continuation?<div className="welcome-step welcome-continuation">
+     <WelcomeName/>
+     <h2>{continuation.title}</h2>
+     {continuation.description&&<p>{continuation.description}</p>}
+     {continuation.problem&&<p role="alert">{continuation.problem}</p>}
+     <button type="button" className="continue-button" onClick={continuation.action.run}><span>{continuation.action.label}</span></button>
+     {continuation.cancel&&<button type="button" className="text-button" onClick={continuation.cancel.run}>{continuation.cancel.label}</button>}
+   </div>:status?<div className="welcome-status">{status}</div>:<AnimatePresence mode="wait" initial={false}>
     {step==='invitation'&&<motion.div key="invitation" initial={{opacity:0}} animate={{opacity:1,transition:enterTransition}} exit={{opacity:0,transition:exitTransition}} className="welcome-step invitation">
-     <h1 className="welcome-name" aria-label="Midnight Persona"><span className="welcome-name-inner"><img src="/assets/midnight-persona.svg" alt=""/></span></h1>
+     <WelcomeName/>
      <button type="button" className={`enter ${glitching?'is-glitching':''}`} data-motion-press aria-busy={entering||glitching} disabled={!enterAvailable||busy||entering} aria-label={t('ENTER','ENTER')+' · '+t('Не хочу оставлять данные','Continue as a guest')} onClick={enter}><span className="enter-text">{t('ENTER','ENTER')}</span></button>
-     {(googleAvailable||telegramAvailable)&&<div className="legal-links">{googleAvailable&&<button type="button" className="text-button" disabled={busy||entering} onClick={()=>onOAuth('google')}>{t('Продолжить с Google','Continue with Google')}</button>}{telegramAvailable&&<button type="button" className="text-button" disabled={busy||entering} onClick={()=>onOAuth('telegram')}>{t('Продолжить с Telegram','Continue with Telegram')}</button>}</div>}
+     {(googleAvailable||telegramAvailable||emailAvailable)&&<WelcomeMethods>
+      {googleAvailable&&<button type="button" aria-label={t('Продолжить с Google','Continue with Google')} disabled={busy||entering} onClick={()=>onOAuth('google')}>{t('Google','Google')}</button>}
+      {telegramAvailable&&<button type="button" aria-label={t('Продолжить с Telegram','Continue with Telegram')} disabled={busy||entering} onClick={()=>onOAuth('telegram')}>{t('Telegram','Telegram')}</button>}
+      {emailAvailable&&<button type="button" aria-label={t('Войти по Email','Sign in with email')} disabled={busy||entering} onClick={()=>onOAuth('email')}>{t('Email','Email')}</button>}
+     </WelcomeMethods>}
      {!enterAvailable&&<button type="button" className="text-button preview-button" onClick={onPreview}>{t("Посмотреть интерфейс","Explore the interface")}<Icon name="arrow" size={16}/></button>}
     </motion.div>}
     {step==='language'&&<motion.div key="language" initial={{opacity:0}} animate={{opacity:1,transition:enterTransition}} exit={{opacity:0,transition:exitTransition}} className="welcome-step language-step">

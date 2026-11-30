@@ -1,0 +1,5 @@
+{
+  "duplicates": {
+    "ignore": ["src/lib/generated-api.d.ts"]
+  }
+}

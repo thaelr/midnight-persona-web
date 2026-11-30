@@ -8,7 +8,14 @@ const copies=Object.fromEntries(['web','commerce'].map(namespace=>[namespace,
 ]));
 const files=fs.readdirSync('src',{recursive:true}).filter(p=>/\.tsx?$/.test(p));
 for(const name of files){const filename=path.join('src',name);const source=ts.createSourceFile(filename,fs.readFileSync(filename,'utf8'),ts.ScriptTarget.Latest,true,filename.endsWith('.tsx')?ts.ScriptKind.TSX:ts.ScriptKind.TS);
- function visit(node,namespace='web'){if(ts.isFunctionDeclaration(node)&&['PurchaseContent','OfferPrice'].includes(node.name?.text))namespace='commerce';
+ function visit(node,namespace='web'){if(ts.isBlock(node))for(const statement of node.statements){
+   if(!ts.isVariableStatement(statement))continue;
+   for(const declaration of statement.declarationList.declarations){
+    const call=declaration.initializer;
+    if(!['t','tr'].includes(declaration.name.getText(source)) || !call || !ts.isCallExpression(call) || call.expression.getText(source)!=='useCopy')continue;
+    namespace=call.arguments[0] && ts.isStringLiteral(call.arguments[0])?call.arguments[0].text:'web';
+   }
+  }
   if(ts.isCallExpression(node)&&['t','tr'].includes(node.expression.getText(source))&&node.arguments.length===2&&node.arguments.every(ts.isStringLiteral)){const [ru,en]=node.arguments.map(a=>a.text);copies[namespace].ru[en]??=ru;copies[namespace].en[en]??=en;}
   ts.forEachChild(node,n=>visit(n,namespace));
  }visit(source);

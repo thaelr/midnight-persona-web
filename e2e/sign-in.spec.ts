@@ -1,22 +1,50 @@
 import {test,expect} from '@playwright/test';
 import {createHash} from 'node:crypto';
-import {mockApp,userId} from './fixtures';
+import {mockApp,profile,userId,webOrigin} from './fixtures';
 
-function session(provider:string){
- const now=Math.floor(Date.now()/1000),user={id:userId,aud:'authenticated',role:'authenticated',app_metadata:{provider},user_metadata:{},identities:[],created_at:'2026-01-01T00:00:00Z'};
- const token=[{alg:'HS256',typ:'JWT'},{sub:userId,exp:now+3600}].map(part=>Buffer.from(JSON.stringify(part)).toString('base64url')).join('.')+'.fixture';
+test('a late bootstrap cannot replace the new account after sign-out and sign-in in another tab',async({context,page})=>{
+ await mockApp(context);
+ const next=session('anonymous','00000000-0000-4000-8000-000000000099');
+ const nextProfile={...profile,user_id:'00000000-0000-4000-8000-000000000100',display_name:'New reader'};
+ let first=true,release!:()=>void,started!:()=>void;
+ const pending=new Promise<void>(r=>{started=r;}),wait=new Promise<void>(r=>{release=r;});
+ await context.route('**/auth/v1/signup',r=>r.fulfill({json:next}));
+ const activeProfile=(header:string|undefined)=>header==='Bearer '+next.access_token?nextProfile:profile;
+ await context.route('**/web/me',r=>r.fulfill({json:activeProfile(r.request().headers().authorization)}));
+ await context.route('**/web/auth/bootstrap',async r=>{
+  const account=activeProfile(r.request().headers().authorization);
+  if(first){first=false;started();await wait;}
+  await r.fulfill({json:account}).catch(()=>{});
+ });
+ await page.goto('/#profile');await pending;
+ const other=await context.newPage();
+ try{
+  await other.goto('/#profile');await expect(other.getByText('Test reader')).toBeVisible();
+  await other.getByRole('button',{name:'Sign out',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Continue as a guest'})).toBeVisible();
+  await other.getByRole('button',{name:'Continue as a guest'}).click();
+  await expect(page.getByText('New reader')).toBeVisible();await expect(other.getByText('New reader')).toBeVisible();
+  release();await page.getByRole('button',{name:'Subscription',exact:false}).first().click();
+  await expect(page.getByText('New reader')).toBeVisible();await expect(page.getByText('Test reader')).toHaveCount(0);
+ }finally{release();await other.close();}
+});
+
+function session(provider:string,id=userId){
+ const now=Math.floor(Date.now()/1000),user={id,aud:'authenticated',role:'authenticated',app_metadata:{provider},user_metadata:{},identities:[],created_at:'2026-01-01T00:00:00Z'};
+ const token=[{alg:'HS256',typ:'JWT'},{sub:id,exp:now+3600}].map(part=>Buffer.from(JSON.stringify(part)).toString('base64url')).join('.')+'.fixture';
  return {user,access_token:token,refresh_token:'fixture-refresh',token_type:'bearer',expires_in:3600,expires_at:now+3600};
 }
 for(const provider of ['google','custom:telegram'])test(provider+' sign-in returns through the SDK PKCE exchange before bootstrap',async({context,page})=>{
- const fixture=await mockApp(context,{session:false});let challenge='',exchanges=0,guestCalls=0;
+ const fixture=await mockApp(context,{session:false,authMethods:[provider==='google'?'google':'telegram']});let challenge='',exchanges=0,guestCalls=0;
  await context.route('**/auth/v1/settings',r=>r.fulfill({json:{external:{google:true,anonymous_users:true}}}));
  await context.route('**/auth/v1/signup',r=>{guestCalls++;return r.abort();});
  await context.route('**/auth/v1/authorize?**',r=>{
    const url=new URL(r.request().url());expect(url.searchParams.get('provider')).toBe(provider);
    expect(url.searchParams.get('code_challenge_method')?.toLowerCase()).toBe('s256');
    challenge=url.searchParams.get('code_challenge')!;expect(challenge).toMatch(/^[\w-]{43}$/);
-   const redirect=url.searchParams.get('redirect_to');expect(redirect).toBe('http://127.0.0.1:5177/');
-   return r.fulfill({status:302,headers:{Location:redirect+'?code=fixture-authorization-code'}});
+   const redirect=new URL(url.searchParams.get('redirect_to')!);expect(redirect.origin+redirect.pathname).toBe(webOrigin+'/');
+   expect(redirect.searchParams.get('auth_return')).toMatch(/^[a-f0-9-]{36}$/);redirect.searchParams.set('code','fixture-authorization-code');
+   return r.fulfill({status:302,headers:{Location:redirect.href}});
  });
  await context.route('**/auth/v1/token?grant_type=pkce',r=>{
    const body=r.request().postDataJSON();expect(body.auth_code).toBe('fixture-authorization-code');

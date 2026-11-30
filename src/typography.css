@@ -77,6 +77,9 @@
  --type-counter-size:var(--type-metadata-size);
  --type-counter-leading:var(--type-metadata-leading);
  --type-counter-tracking:2px;
+ /* Auth headings retain the optical size of the registration and handoff panels. */
+ --type-auth-heading-size:26px;
+ --type-auth-heading-leading:1.2;
  --type-otp-size:24px;
  --type-otp-weight:400;
  --type-otp-tracking:6px;

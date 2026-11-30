@@ -8,6 +8,12 @@
 .welcome-stage{width:100%;max-width:420px;display:flex;flex-direction:column;gap:14px}
 .welcome-step{display:flex;flex-direction:column;gap:20px;width:100%}
 .invitation{align-items:center;text-align:center;gap:30px}
+.welcome-methods{display:flex;width:100%;align-items:center;justify-content:center;gap:12px 24px}
+.welcome-methods[data-stacked=false]{min-block-size:34px}
+.welcome-methods[data-stacked=true]{flex-direction:column}
+.welcome-methods button{flex:none;min-height:24px;padding:0;border:0;background:none;color:var(--type-color-secondary);font-size:var(--type-metadata-size);line-height:var(--type-metadata-leading);font-weight:var(--type-metadata-weight);letter-spacing:var(--type-metadata-tracking);white-space:nowrap;text-decoration:underline;text-decoration-color:transparent;text-underline-offset:3px;transition:color var(--duration-feedback) var(--ease),text-decoration-color var(--duration-feedback) var(--ease)}
+.welcome-methods button:is(:hover,:focus-visible):not(:disabled){color:var(--paper);text-decoration-color:currentColor}
+@media(prefers-reduced-motion:reduce){.welcome-methods button{transition:none}}
 .welcome-name{margin:0;overflow:hidden;width:100%}
 .welcome-name-inner{display:block;animation:mp-name-reveal .7s cubic-bezier(.22,1,.36,1) both}
 .welcome-name img{display:block;width:100%;height:auto}
@@ -95,13 +101,19 @@
 .continue-button:focus-visible span::after{transform-origin:0 50%;transform:scale3d(1,1,1);transition-timing-function:cubic-bezier(.7,0,.2,1)}
 .welcome-note{font-size:var(--type-supporting-size);line-height:var(--type-supporting-leading);color:var(--type-color-metadata)}
 .legal-links{display:flex;flex-wrap:wrap;justify-content:center;gap:8px 18px;font-size:var(--type-metadata-size);line-height:var(--type-metadata-leading);color:var(--type-color-metadata)}
-.welcome-step.invitation .legal-links>.text-button{font-size:var(--type-metadata-size);line-height:var(--type-metadata-leading);font-weight:var(--type-metadata-weight);letter-spacing:var(--type-metadata-tracking);color:var(--type-color-secondary)}
 .legal-links a{text-decoration:none;border-bottom:1px solid transparent;transition:color var(--duration-feedback) var(--ease),border-color var(--duration-feedback) var(--ease)}
 .legal-links a:hover,.legal-links a:focus-visible{color:var(--paper);border-color:currentColor}
 .preview-button{justify-content:center;color:var(--accent);font-size:var(--type-supporting-size);line-height:var(--type-supporting-leading)}
 .welcome-error{display:flex;flex-direction:column;align-items:center;gap:8px;color:var(--danger);font-size:var(--type-supporting-size);line-height:var(--type-supporting-leading);text-align:center}
 .welcome-error .text-button{font-size:var(--type-supporting-size);line-height:var(--type-supporting-leading)}
 .welcome-status{display:flex;flex-direction:column;align-items:center;gap:14px;width:100%;text-align:center}
+.welcome-with-continuation .welcome-stage{min-height:0;max-height:100%}
+.welcome-continuation{align-items:center;gap:0;overflow-y:auto;text-align:center}
+.welcome-continuation h2{margin:30px 0 0;font-size:var(--type-auth-heading-size);line-height:var(--type-auth-heading-leading);font-weight:var(--type-heading-weight);letter-spacing:var(--type-heading-tracking);color:var(--type-color-primary)}
+.welcome-continuation p{margin:12px 0 0;font-size:var(--type-supporting-size);line-height:var(--type-supporting-leading);font-weight:var(--type-supporting-weight);letter-spacing:var(--type-supporting-tracking);color:var(--type-color-secondary);overflow-wrap:anywhere}
+.welcome-continuation [role=alert]{color:var(--paper)}
+.welcome-continuation .continue-button{margin:24px 0 0;max-width:100%;padding-block:0 6px;text-transform:none;letter-spacing:var(--type-body-tracking)}
+.welcome-continuation .text-button{margin-block-start:12px;font-size:var(--type-supporting-size);line-height:var(--type-supporting-leading);font-weight:var(--type-supporting-weight);letter-spacing:var(--type-supporting-tracking)}
 .welcome-status h2{font-size:var(--type-heading-size);font-weight:var(--type-heading-weight);letter-spacing:var(--type-heading-tracking);line-height:var(--type-heading-leading)}
 .welcome-status p{font-size:var(--type-supporting-size);line-height:var(--type-supporting-leading);color:var(--type-color-secondary);max-width:320px}
 .welcome-recovery{display:flex;flex-direction:column;align-items:center;gap:14px;width:100%}

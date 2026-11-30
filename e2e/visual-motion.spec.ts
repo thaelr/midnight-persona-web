@@ -1,8 +1,8 @@
 import {test,expect,type BrowserContext,type Page} from '@playwright/test';
-import {chat,mockApp,profile} from './fixtures';
+import {chat,mockApp,profile,webOrigin} from './fixtures';
 import publicConfig from '../public/config.json' with {type:'json'};
 
-const origin='http://127.0.0.1:5177';
+const origin=webOrigin;
 const neutral='<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800"><rect width="600" height="800" fill="#352348"/><circle cx="300" cy="300" r="110" fill="#765994"/><path d="M0 800L300 440L600 800" fill="#4d3466"/></svg>';
 async function visualFixture(context:BrowserContext){
  const requests=await mockApp(context);
@@ -16,6 +16,32 @@ async function swipe(page:Page,selector:string,dx:number,dy=0){
  const x=box!.x+box!.width*.55,y=box!.y+box!.height*.45;
  await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x+dx,y+dy,{steps:8});await page.mouse.up();
 }
+
+for(const width of [390,1280])test(`chat transition follows rapid browser Back and releases interaction at ${width}px`,async({context,page})=>{
+ await visualFixture(context);
+ await page.setViewportSize({width,height:844});
+ await page.goto('/#chats');
+ const list=page.locator('.chat-list-item').first(),app=page.locator('.app');
+ await list.click();
+ await expect(app).toHaveAttribute('inert','');
+ await page.goBack();
+ await expect(page).toHaveURL(/#chats$/);
+ await expect(list).toBeVisible();
+ await list.click();
+ const composer=page.getByRole('textbox');
+ await expect(composer).toBeEditable();
+ const close=page.getByRole('button',{name:'Close conversation'}).filter({visible:true}).first();
+ await close.click();
+ await expect(app).toHaveAttribute('inert','');
+ await page.goBack();
+ await expect(page).toHaveURL(/#chats\/chat1$/);
+ await composer.fill('Recovered focus');
+ await expect(composer).toHaveValue('Recovered focus');
+ await page.emulateMedia({reducedMotion:'reduce'});
+ await close.click();await expect(page).toHaveURL(/#chats$/);
+ await page.getByRole('button',{name:'Profile',exact:true}).click();
+ await expect(page.getByText('Test reader')).toBeVisible();
+});
 
 test('motion: continuous carousel, loop, interruption and axis isolation',async({context,page})=>{
  await visualFixture(context);await page.setViewportSize({width:390,height:844});await page.goto('/');
@@ -113,6 +139,7 @@ test('character detail leaves the ambient visible and keeps the scene anchored w
  const headerBox=await header.boundingBox(),photoAtRest=await gallery.boundingBox();
  expect(photoAtRest!.y).toBeCloseTo(headerBox!.height+12,0);
  const photoCenter=photoAtRest!.x+photoAtRest!.width/2;
+ await expect(detail).toHaveAttribute('data-catalog-switching','false');
  await page.mouse.move(photoCenter,photoAtRest!.y+40);
  await page.mouse.wheel(0,80);
  await expect.poll(async()=>(await gallery.boundingBox())!.y).toBeLessThan(40);
@@ -495,10 +522,10 @@ test('motion: reduced motion and three stable visual states',async({context,page
  const clips:string[]=[];page.on('request',request=>{if(request.url().endsWith('.mp4'))clips.push(request.url());});
  await page.emulateMedia({reducedMotion:'reduce'});await page.setViewportSize({width:390,height:844});
  await page.goto('/');await expect(page.getByRole('heading',{name:'Character 1, 26',exact:true})).toBeVisible();await page.evaluate(()=>document.fonts.ready);
- await expect(page.locator('[data-background]')).toHaveCount(0);await expect(page.locator('.ambient img')).toBeVisible();expect(clips).toEqual([]);await expect(page).toHaveScreenshot('catalog-design-mobile.png',{animations:'disabled'});
- await page.setViewportSize({width:1440,height:900});await expect(page).toHaveScreenshot('catalog-design-desktop.png',{animations:'disabled'});
+ await expect(page.locator('[data-background]')).toHaveCount(0);await expect(page.locator('.ambient img')).toBeVisible();expect(clips).toEqual([]);await expect.soft(page).toHaveScreenshot('catalog-design-mobile.png',{animations:'disabled'});
+ await page.setViewportSize({width:1440,height:900});await expect.soft(page).toHaveScreenshot('catalog-design-desktop.png',{animations:'disabled'});
  await page.setViewportSize({width:390,height:844});await page.getByRole('button',{name:'Profile',exact:true}).click();await page.getByRole('button',{name:'Support',exact:true}).click();
- await expect(page.getByRole('dialog')).toBeVisible();await expect(page).toHaveScreenshot('drawer-design-mobile.png',{animations:'disabled'});
+ await expect(page.getByRole('dialog')).toBeVisible();await expect.soft(page).toHaveScreenshot('drawer-design-mobile.png',{animations:'disabled'});
  await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);
  await page.setViewportSize({width:320,height:568});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });

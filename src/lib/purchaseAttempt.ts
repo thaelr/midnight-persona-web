@@ -18,6 +18,18 @@ export interface PurchaseAttempt {
   lookupAfter?: number;
 }
 
+export type PurchaseRequest = {sku:string;chatCode?:string;mediaId?:string;subscriptionChange?:'upgrade'|'renew';animateMediaId?:string;videoId?:string};
+
+export function purchaseAttemptKeys(apiBaseUrl:string, owner:string, request:PurchaseRequest,
+  item:{feature_key?:string|null;scene_session_id?:string|null;purchase_variant?:string|null}) {
+  const legacy = `mp:purchase:${encodeURIComponent(apiBaseUrl)}:${owner}:${request.chatCode??'account'}:${request.sku}:${request.mediaId??''}:${request.subscriptionChange??'renew'}`;
+  let key = legacy;
+  if(item.feature_key==='video_pass' && item.scene_session_id)key+=`:${item.scene_session_id}:${item.purchase_variant??'standard'}`;
+  if(request.videoId && request.mediaId)key+=':'+request.videoId;
+  if(item.feature_key==='fast_scene_skip' && item.scene_session_id)key+=':'+item.scene_session_id;
+  return {key,legacy};
+}
+
 export function readAttempt(storage: Storage, key: string): PurchaseAttempt | null {
   try {
     const value = JSON.parse(storage.getItem(key) || 'null');
@@ -64,7 +76,7 @@ export async function withPurchaseLock<T>(key: string, task: () => T | Promise<T
   return Promise.resolve().then(task);
 }
 
-/** Both the sheet and recovery check the latest notification flag under the same lock. */
+/** A concurrent recovery must see the previous notification before delivering another. */
 export function settleAttempt(storage: Storage, key: string, expected: PurchaseAttempt, isCurrent: () => boolean, notify: () => void, completed?: boolean, animationError?: string) {
   return withPurchaseLock(key, () => {
     const latest = currentAttempt(storage, key, expected, isCurrent);

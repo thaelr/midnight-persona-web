@@ -1,18 +1,21 @@
+import {createHmac} from 'node:crypto';
 import {test,expect,type BrowserContext} from '@playwright/test';
 import {existsSync,readFileSync,writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 
 // Separate opt-in suite. No /web route is mocked: browser -> HTTP Gateway -> Postgres.
 test.skip(!process.env.MP_LOCAL_INTEGRATED,'Requires isolated Gateway/Postgres fixture');
+test.use({baseURL:process.env.MP_LOCAL_G4==='1'?'http://127.0.0.1:5176':'http://127.0.0.1:5177'});
 test.describe.configure({mode:'serial'});
 const evidenceRoot=resolve(process.env.MP_TEST_EVIDENCE_DIR??(existsSync('../DELIVERY_MANIFEST.json')?'../verification':'../../verification'));
 const fixturePath=resolve(evidenceRoot,'browser-fixture.json');
-function fixture(){return JSON.parse(readFileSync(fixturePath,'utf8')) as {authId:string;userId:string;accessToken:string;expires:number;gateway:string;worker:boolean};}
+function fixture(){return JSON.parse(readFileSync(fixturePath,'utf8')) as {authId:string;userId:string;accessToken:string;expires:number;gateway:string;worker:boolean;emailToken?:string;fixtureEmail?:string};}
 async function realApp(context:BrowserContext){
  const f=fixture();const counts:Record<string,number>={};
  await context.addInitScript(f=>{
   localStorage.setItem('mp.language','en');
-  localStorage.setItem('sb-mp-test-auth-token',JSON.stringify({access_token:f.accessToken,refresh_token:'fixture-refresh',token_type:'bearer',expires_in:36000,expires_at:f.expires,user:{id:f.authId,aud:'authenticated',role:'authenticated',app_metadata:{provider:'anonymous'},user_metadata:{},identities:[],created_at:'2026-01-01T00:00:00Z'}}));
+  if (localStorage.getItem('sb-mp-test-auth-token')) return;
+  localStorage.setItem('sb-mp-test-auth-token',JSON.stringify({access_token:f.accessToken,refresh_token:'fixture-refresh',token_type:'bearer',expires_in:36000,expires_at:f.expires,user:{id:f.authId,aud:'authenticated',role:'authenticated',is_anonymous:true,app_metadata:{provider:'anonymous'},user_metadata:{},identities:[],created_at:'2026-01-01T00:00:00Z'}}));
  },f);
  await context.route('**/*',async route=>{
   const u=new URL(route.request().url());
@@ -44,19 +47,39 @@ test('local-integrated: catalog, actual chat queue, active-only polling and relo
  const {f,headers,counts}=await realApp(context);
  await page.goto('/#characters');await expect(page.getByRole('button',{name:/Neutral character 1/}).first()).toBeVisible();
  await page.waitForTimeout(1500);expect(Object.keys(counts).some(p=>/\/(events|messages|media)$/.test(p))).toBe(false);
- const response=await request.post(f.gateway+'/web/chats',{headers,data:{character_i:1,scene_mode:'roleplay',client_message_id:crypto.randomUUID()}});expect(response.status()).toBe(202);
+ await page.getByRole('button',{name:/Neutral character 1/}).first().click();
+ const start=page.waitForResponse(r=>r.url()===f.gateway+'/web/chats'&&r.request().method()==='POST');
+ await page.locator('button.detail-mode').filter({has:page.locator('img[src$="mode-roleplay.svg"]')}).click();
+ const response=await start;expect(response.status()).toBe(202);
+ expect(response.request().postDataJSON().scene_mode).toBe('roleplay');
  const created=await response.json();expect(created.operation.status).toBe('accepted');
  const code=created.chat.chat_code;
- await page.goto('/#chats/'+code);await expect(page.getByRole('log')).toBeVisible();
+ await expect(page).toHaveURL(new RegExp('#chats/'+code+'$'));await expect(page.getByRole('log')).toBeVisible();
  await page.getByRole('textbox').fill('Neutral local delivery test');
- const accepted=page.waitForResponse(r=>r.url().endsWith('/'+code+'/messages')&&r.request().method()==='POST');
- await page.getByRole('button',{name:'Send message'}).click();const result=await accepted;expect(result.status()).toBe(202);const operation=await result.json();expect(operation.status).toBe('accepted');
+ // Drop the transport response only after the real Gateway has admitted the turn.
+ let savedResolve!:(value:{operation:{operation_id:string;status:string};intent:Record<string,unknown>})=>void;
+ const saved=new Promise<{operation:{operation_id:string;status:string};intent:Record<string,unknown>}>(r=>{savedResolve=r;});
+ let lost=false;
+ await page.route(f.gateway+'/web/chats/'+code+'/messages',async route=>{
+   if(route.request().method()!=='POST'||lost)return route.fallback();
+   lost=true;
+   const real=await route.fetch();
+   expect(real.status()).toBe(202);
+   const operation=await real.json(),intent=route.request().postDataJSON();
+   await route.abort('failed');
+   savedResolve({operation,intent});
+ });
+ await page.getByRole('button',{name:'Send message'}).click();
+ const {operation,intent}=await saved;expect(operation.status).toBe('accepted');
+ const replay=await request.post(f.gateway+'/web/chats/'+code+'/messages',{headers,data:intent});
+ expect((await replay.json()).operation_id).toBe(operation.operation_id);
  await page.reload();await expect(page.getByRole('log')).toBeVisible();
  await page.waitForTimeout(2500);
  const operations=await request.get(f.gateway+'/web/chats/'+code+'/events?after=0&operation_ids='+operation.operation_id,{headers});
  const journal=await operations.json();expect(journal.operations[0].operation_id).toBe(operation.operation_id);expect(journal.operations[0].status).toBe('accepted');
  expect(Object.keys(counts).filter(p=>/\/(events|messages|media)$/.test(p)).every(p=>p.includes('/'+code+'/'))).toBe(true);
- writeFileSync(resolve(evidenceRoot,'browser-local-http.json'),JSON.stringify({classification:'local-integrated HTTP/Postgres; synthetic Auth/payment; delivery worker disabled',counts,chat_code:code,operation_id:operation.operation_id},null,2));
+ writeFileSync(resolve(evidenceRoot,'browser-local-http.json'),JSON.stringify({classification:'local-integrated HTTP/Postgres; synthetic Auth/payment; delivery worker disabled',counts,chat_code:code,operation_id:operation.operation_id,
+   admission_response_dropped:true,duplicate_returned_same_operation:true,intent,scene_mode:'roleplay'},null,2));
 });
 test('local-integrated: profile persists through HTTP/SQL; mobile layout remains usable',async({context,page,request})=>{
  const {f,headers}=await realApp(context);
@@ -64,4 +87,112 @@ test('local-integrated: profile persists through HTTP/SQL; mobile layout remains
  await page.setViewportSize({width:320,height:568});await page.goto('/#profile');await expect(page.getByText('Persisted local reader',{exact:true})).toBeVisible();
  await page.reload();await expect(page.getByText('Persisted local reader',{exact:true})).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
  await page.screenshot({path:resolve(evidenceRoot,'local-profile-mobile.png'),fullPage:true});
+});
+
+test('local-integrated: verified email retains the account and ten shared admissions after an in-chat refusal', async ({context,page,request}) => {
+  test.skip(process.env.LOCAL_FIXTURE_AUTH_QUOTA !== '1','Requires the quota and Auth transport fixture');
+  test.setTimeout(60000);
+  const {f,headers} = await realApp(context);
+  if (!f.emailToken || !f.fixtureEmail) throw Error('Start Gateway with LOCAL_FIXTURE_AUTH_QUOTA=1');
+  const user = {id:f.authId,aud:'authenticated',role:'authenticated',is_anonymous:false,email:f.fixtureEmail,
+    email_confirmed_at:'2026-01-01T00:00:00Z',created_at:'2026-01-01T00:00:00Z',app_metadata:{provider:'email',providers:['email']},
+    user_metadata:{},identities:[{id:f.authId,user_id:f.authId,provider:'email',identity_data:{email:f.fixtureEmail}}]};
+  const session = {access_token:f.emailToken,refresh_token:'fixture-after-confirmation',token_type:'bearer',expires_in:36000,expires_at:f.expires,user};
+  const authSteps: string[] = [];
+  await context.route('https://mp-test.supabase.co/auth/v1/**', async route => {
+    const req = route.request(), url = new URL(req.url());
+    if (url.pathname.endsWith('/settings')) return route.fulfill({json:{external:{email:true,anonymous_users:true}}});
+    if (url.pathname.endsWith('/user') && req.method() === 'PUT') {
+      expect(req.postDataJSON().email).toBe(f.fixtureEmail);
+      authSteps.push('updateUser');
+      return route.fulfill({json:{...user,email:'',email_confirmed_at:null,new_email:f.fixtureEmail,is_anonymous:true,identities:[]}});
+    }
+    if (url.pathname.endsWith('/verify')) {
+      expect(req.postDataJSON().type).toBe('email_change');
+      expect(req.postDataJSON().email).toBe(f.fixtureEmail);
+      authSteps.push('verifyOtp');
+      return route.fulfill({json:session});
+    }
+    if (url.pathname.endsWith('/token') && authSteps.includes('verifyOtp')) return route.fulfill({json:session});
+    if (url.pathname.endsWith('/user') && req.method() === 'GET' && authSteps.includes('verifyOtp')) return route.fulfill({json:user});
+    return route.abort();
+  });
+  const start = await request.post(f.gateway+'/web/chats',{headers,data:{character_i:1,scene_mode:'roleplay',client_message_id:crypto.randomUUID()}});
+  expect(start.status()).toBe(202);
+  const {chat} = await start.json();
+  const end = f.gateway+'/web/chats/'+chat.chat_code+'/messages';
+  const initial = await (await request.get(f.gateway+'/web/me',{headers})).json();
+  expect(initial.user_id).toBe(f.userId);
+  expect(initial.message_quota.limit).toBe(10);
+  expect(initial.message_quota.used).toBeLessThanOrEqual(10);
+  for (let i=initial.message_quota.used;i<10;i++) {
+    expect((await request.post(end,{headers,data:{text:'Neutral quota setup '+i,client_message_id:crypto.randomUUID()}})).status()).toBe(202);
+  }
+  await page.goto('/#chats/'+chat.chat_code);
+  const message = 'Please keep this draft';
+  const composer = page.getByRole('textbox').first();
+  await composer.fill(message);
+  const refusal = page.waitForResponse(r => r.url() === end && r.request().method() === 'POST');
+  await page.getByRole('button',{name:'Send message'}).click();
+  const decision = await refusal;
+  expect(decision.status()).toBe(429);
+  expect((await decision.json()).details).toEqual({used:10,limit:10,registered_limit:20,registration_available:true});
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button',{name:'Email',exact:true}).click();
+  await dialog.getByRole('textbox',{name:'Email'}).fill(f.fixtureEmail);
+  await dialog.getByRole('button',{name:'Send code'}).click();
+  await dialog.getByRole('textbox',{name:'One-time code'}).fill('123456');
+  await dialog.getByRole('button',{name:'Confirm code'}).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(composer).toHaveValue(message);
+  expect(authSteps).toEqual(['updateUser','verifyOtp']);
+  const after = {Authorization:'Bearer '+f.emailToken};
+  const linked = await (await request.get(f.gateway+'/web/me',{headers:after})).json();
+  expect(linked.user_id).toBe(f.userId);
+  expect(linked.auth_methods).toContain('email');
+  expect(linked.message_quota).toEqual({used:10,limit:20,registered_limit:20,registration_available:false});
+  await page.reload();
+  await expect(composer).toHaveValue(message);
+  const accepted = page.waitForResponse(r => r.url() === end && r.request().method() === 'POST');
+  await page.getByRole('button',{name:'Send message'}).click();
+  expect((await accepted).status()).toBe(202);
+  const final = await (await request.get(f.gateway+'/web/me',{headers:after})).json();
+  expect(final.message_quota.used).toBe(11);
+  const owned = await (await request.get(f.gateway+'/web/chats/'+chat.chat_code,{headers:after})).json();
+  expect(owned.chat_code).toBe(chat.chat_code);
+  writeFileSync(resolve(evidenceRoot,'integrated-registration.json'),JSON.stringify({
+    decision:429,authTransport:'local fixture; installed Supabase SDK and Gateway verifier',authSteps,
+    sameInternalUser:linked.user_id===initial.user_id,sameChat:owned.chat_code===chat.chat_code,
+    guestUsage:10,afterLink:linked.message_quota,afterManualSend:final.message_quota,
+  },null,2));
+});
+
+test('G4 visible Web checkout accepts a signed local notification once and restores the granted subscription',async({context,page,request})=>{
+ test.skip(process.env.MP_LOCAL_G4!=='1');
+ const {f,headers}=await realApp(context);
+ const ledger=async(id:string)=>(await request.get(f.gateway+'/fixture/commerce/'+id)).json();
+ const me=async()=>(await request.get(f.gateway+'/web/me',{headers})).json();
+ await context.route('https://checkout.invalid/invoices/*',r=>r.fulfill({contentType:'text/html',body:'<main>Local hosted checkout</main>'}));
+ await page.goto('/#profile');await page.getByRole('button',{name:/Subscription/}).click();
+ await page.getByRole('button',{name:/Base/}).first().click();
+ const dialog=page.getByRole('dialog');await expect(dialog.getByRole('button',{name:'Confirm purchase'})).toBeEnabled();
+ const response=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/web/commerce/purchases');
+ await dialog.getByRole('button',{name:'Confirm purchase'}).click();
+ const receipt=await response,submitted=receipt.request().postDataJSON(),created=await receipt.json();expect(receipt.ok()).toBe(true);
+ const id=created.purchase_id,open=dialog.getByRole('link',{name:/Open checkout/});await expect(open).toBeVisible();
+ const popupEvent=context.waitForEvent('page');await open.click();const popup=await popupEvent;await expect(popup.getByText('Local hosted checkout')).toBeVisible();await popup.close();
+ let row=await ledger(id);expect(row.subscription_sku).toBe(null);expect(row.token_status).toBe('active');expect(row.currency).toBe(created.price.currency);
+ const money={payment_id:'9'+row.external_invoice_id,invoice_id:row.external_invoice_id,order_id:id,payment_status:'finished',price_amount:row.amount,price_currency:row.currency.toLowerCase(),pay_amount:'0.001',actually_paid:'0.001',pay_currency:'btc'};
+ const sign=(body:Record<string,unknown>)=>createHmac('sha512','offline-g4-notification').update(JSON.stringify(body,Object.keys(body).sort())).digest('hex');
+ const notify=(signature:string)=>request.post(f.gateway+'/web/commerce/nowpayments/ipn',{headers:{'x-nowpayments-sig':signature},data:money});
+ expect((await notify('0'.repeat(128))).status()).toBe(401);expect((await me()).subscription_sku).toBe(null);
+ const retry=await request.post(f.gateway+'/web/commerce/purchases',{headers,data:submitted});expect((await retry.json()).purchase_id).toBe(id);
+ const signature=sign(money);expect((await notify(signature)).ok()).toBe(true);
+ const granted=await ledger(id);expect(granted.status).toBe('fulfilled');expect(granted.token_status).toBe('fulfilled');expect(granted.subscription_sku).toBe(created.sku);
+ for(const r of await Promise.all([notify(signature),notify(signature)]))expect(r.ok()).toBe(true);
+ await page.reload();await expect(page.getByRole('button',{name:/Subscription.*Base/i})).toBeVisible();
+ expect((await me()).subscription_sku).toBe(created.sku);row=await ledger(id);expect(row.subscription_until).toBe(granted.subscription_until);
+ const creates=(await (await request.get(f.gateway+'/fixture/metrics')).json()).providerCreates;expect(creates).toBe(1);
+ const bundle=await page.locator('script[type=module][src]').first().getAttribute('src');
+ writeFileSync(resolve(evidenceRoot,'g4-browser.json'),JSON.stringify({boundary:'Browser / HTTP Gateway / PostgreSQL. Hosted checkout and NOWPayments transport are local fixtures.',bundle,purchase_id:id,provider:created.provider,sku:created.sku,price:created.price,token_before:'active',early_grant:false,bad_signature_status:401,checkout_creates:creates,valid_notifications:3,status_after_reload:row.status,token_after:row.token_status,subscription_until:row.subscription_until},null,2));
 });
