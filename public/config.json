@@ -11,7 +11,7 @@
   "supportTelegram": "",
   "supportEmail": "hello@midnightpersona.app",
   "faqUrl": "",
-  "telegramAuthProvider": "",
+  "telegramAuthProvider": "custom:telegram",
   "backgroundPoster": "/assets/video/immutable/cbac6a89f4e5-poster-desktop.webp",
   "backgroundPosterMobile": "/assets/video/immutable/0a06c1abe0b6-poster-mobile.webp"
 }
