@@ -211,6 +211,9 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, on
         <a href="/privacy">{t('Конфиденциальность','Privacy policy')}</a>
         <button type="button" onClick={onLogout}>{t('Выйти','Sign out')}</button>
       </div>
+      <p className="account-signature">
+        <bdi dir="ltr" lang="en"><span>CREATED BY</span>{' '}<a href="https://thaelr.com/" target="_blank" rel="noopener noreferrer"><span>thaelr</span></a></bdi>
+      </p>
     </div>
     {section&&<Sheet variant="profile" title={titles[section]} onClose={closePopup}>{requestClose=><>
       {popupContent(requestClose)}

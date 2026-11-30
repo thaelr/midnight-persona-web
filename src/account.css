@@ -44,6 +44,16 @@
   padding:0;border:0;background:none;color:var(--type-color-secondary);font-size:var(--type-metadata-size);line-height:var(--type-metadata-leading);font-weight:var(--type-metadata-weight);letter-spacing:var(--type-metadata-tracking);text-decoration:none
 }
 .account-footer-actions :is(a,button):hover {text-decoration:underline;text-underline-offset:4px}
+.account-signature {
+  margin:64px 0 0;text-align:start;color:color-mix(in srgb,var(--paper) 45%,transparent);
+  font-size:10px;line-height:var(--type-metadata-leading);font-weight:var(--type-metadata-weight);letter-spacing:.18em
+}
+.account-signature bdi {display:inline-flex;align-items:baseline;gap:10px}
+.account-signature a {color:#c4b5fd;font-size:var(--type-supporting-size);font-weight:var(--type-metadata-weight);letter-spacing:.04em;text-decoration:none}
+.account-signature a>span {display:inline-block}
+@media(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
+  .account-signature a:hover>span {animation:mp-glitch-text .4s linear}
+}
 
 .profile-sheet .account-profile-form {display:grid;gap:16px}
 .profile-sheet .account-profile-form label {display:grid;gap:8px;font-size:var(--type-supporting-size);line-height:var(--type-supporting-leading);font-weight:var(--type-supporting-weight);letter-spacing:var(--type-supporting-tracking);color:var(--type-color-secondary)}
