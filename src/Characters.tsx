@@ -47,13 +47,6 @@ const typePx=(name:string)=>{
 };
 const readTypeSizes=()=>({display:typePx('--type-display-size'),sideCard:typePx('--type-side-card-size')});
 const keyOf=(c:WebCharacter)=>String(c.character_i);
-const ages:Record<number,number>={1:26,2:23,3:25,4:39};
-const storyTitles:Partial<Record<number,readonly [string,string]>>={
- 1:['Ночь в отеле','Night at the Hotel'],
- 2:['Вечеринка на вилле','Party at the Villa'],
- 3:['Сегодня без тату','No Tattoos Tonight'],
- 4:['Полночная доставка','Midnight Delivery'],
-};
 function visible(node:HTMLElement|null,container?:HTMLElement|null){if(!node?.isConnected)return false;const r=node.getBoundingClientRect(),c=container?.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>Math.max(0,c?.top??0)&&r.top<Math.min(innerHeight,c?.bottom??innerHeight)&&r.right>0&&r.left<innerWidth;}
 const canInteract=(node:HTMLElement|null)=>Boolean(node?.closest('[data-catalog-present="true"][data-catalog-switching="false"]'));
 function DetailBackButton({label,onClick,animation}:{label:string;onClick:()=>void;animation:MotionProps}){
@@ -209,8 +202,8 @@ function Card({character,index,count,position,width,mobile,axis,mode,active,shar
  const zIndex=useTransform(d,v=>100-Math.round(Math.abs(v)*20));
  const pointerEvents=useTransform(d,v=>mode==='swipe'&&mobile&&Math.abs(v)>=.999?'none':'auto');
  const transform=mode==='swipe'?{x,scale,rotateY,opacity,pointerEvents}:{};
- const age=character?ages[character.character_i]:undefined;
- const blurb=character?cardDescription(character,age):undefined;
+ const age=character?.age;
+ const blurb=character?cardDescription(character):undefined;
  const name=character?`${character.name}${age?`, ${age}`:''}`:'';
  const blurbTransition:Transition=reduce?reducedTransition:{duration:.22,ease:[.22,1,.36,1],delay:.07};
  const blurbExit:Transition=reduce?reducedTransition:{duration:.16};
@@ -319,9 +312,8 @@ export function Characters(p:Props){
   return from+(to-from)*fraction;
  });
  const situation=current?copyText(telegramCopy,['character_gallery','characters',`character_${current.character_i}`,'mode_intro']):undefined;
- const titleCopy=current?storyTitles[current.character_i]:undefined;
- const storyTitle=titleCopy?t(...titleCopy):undefined;
- const biography=current?characterBiography(current,ages[current.character_i]):null;
+ const storyTitle=current?.story_title;
+ const biography=current?characterBiography(current):null;
  const frontPhoto=layers[frontLayer]??current?.image_url;
  const sharedPhoto=Boolean(current&&visit.handoff?.layoutId&&!reduce&&origin.current?.id===keyOf(current)&&origin.current.url===frontPhoto);
  const stop=useCallback(()=>{animation.current?.stop();animation.current=null;},[]);

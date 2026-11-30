@@ -107,7 +107,7 @@ test('character detail leaves the ambient visible and keeps the scene anchored w
  }}));
  let mode:string|undefined;
  await context.route('**/web/characters',route=>route.fulfill({json:{characters:[
-  {character_i:1,name:'Character 1',description:'Character 1, 26. The whole biography stays here.'+'\nAnother line of the biography.'.repeat(12),image_url:origin+'/neutral.svg',modes:['fast','roleplay'],chat_code:null}
+  {character_i:1,name:'Character 1',age:26,story_title:'Night at the Hotel',description:'Character 1, 26. The whole biography stays here.'+'\nAnother line of the biography.'.repeat(12),image_url:origin+'/neutral.svg',modes:['fast','roleplay'],chat_code:null}
  ]}}));
  await context.route('**/web/chats',route=>{
   if(route.request().method()!=='POST')return route.fallback();

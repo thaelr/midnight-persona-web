@@ -3,9 +3,11 @@ import test from 'node:test';
 import {cardDescription,characterBiography,descriptionBody} from '../src/lib/cardDescription';
 import type {WebCharacter} from '../src/lib/types';
 
-const character = (description: string): WebCharacter => ({
+const character = (description: string, age: number | null = null): WebCharacter => ({
   character_i: 1,
   name: 'Николь',
+  age,
+  story_title: null,
   description,
   image_url: null,
   modes: ['fast', 'roleplay'],
@@ -77,28 +79,28 @@ const cases: Array<{locale: string; character_i: number; age: number; descriptio
 
 for (const item of cases) {
   test(`${item.locale} character ${item.character_i}: drops the localized name/age lead and keeps the rest verbatim`, () => {
-    assert.equal(cardDescription(character(item.description), item.age), item.expected);
+    assert.equal(cardDescription(character(item.description, item.age)), item.expected);
   });
 }
 
 test('keeps line breaks untouched', () => {
   const description = 'Николь, 39. Первая строка.\n\nВторая строка.\nТретья.';
-  assert.equal(cardDescription(character(description), 39), 'Первая строка.\n\nВторая строка.\nТретья.');
+  assert.equal(cardDescription(character(description, 39)), 'Первая строка.\n\nВторая строка.\nТретья.');
 });
 
 test('returns the original text when the age does not match', () => {
   const description = 'Николь, 39. Обеспеченная женщина.';
-  assert.equal(cardDescription(character(description), 26), description);
+  assert.equal(cardDescription(character(description, 26)), description);
 });
 
 test('does not strip the unsupported adjectival age form', () => {
   const description = 'Николь, 39-летняя обеспеченная женщина.';
-  assert.equal(cardDescription(character(description), 39), description);
+  assert.equal(cardDescription(character(description, 39)), description);
 });
 
 test('returns the original text without a leading name/age prefix', () => {
   const description = 'Обеспеченная женщина, владелица агентства.';
-  assert.equal(cardDescription(character(description), 39), description);
+  assert.equal(cardDescription(character(description, 39)), description);
 });
 
 test('returns the original text when no age is known', () => {
@@ -108,12 +110,12 @@ test('returns the original text when no age is known', () => {
 
 test('returns the original text when the lead would leave nothing behind', () => {
   const description = 'Николь, 39.';
-  assert.equal(cardDescription(character(description), 39), description);
+  assert.equal(cardDescription(character(description, 39)), description);
 });
 
-test('detail biography keeps the localized name/age as the heading and the rest as body', () => {
-  const description = 'Николь, 39. Обеспеченная женщина.\n\nЖивёт одна в пентхаусе.';
-  assert.deepEqual(characterBiography(character(description), 39), {
+test('detail biography uses the server name and age and strips a stale biography lead', () => {
+  const description = 'Старое имя, 39. Обеспеченная женщина.\n\nЖивёт одна в пентхаусе.';
+  assert.deepEqual(characterBiography(character(description, 39)), {
     heading: 'Николь, 39',
     description: 'Обеспеченная женщина.\n\nЖивёт одна в пентхаусе.',
   });
@@ -121,7 +123,7 @@ test('detail biography keeps the localized name/age as the heading and the rest 
 
 test('detail biography falls back to the character name when the description has no lead', () => {
   const description = 'Обеспеченная женщина.';
-  assert.deepEqual(characterBiography(character(description), 39), {heading: 'Николь, 39', description});
+  assert.deepEqual(characterBiography(character(description, 39)), {heading: 'Николь, 39', description});
 });
 
 test('mode description drops only the embedded heading and converts markup to text', () => {

@@ -1,5 +1,9 @@
 import arabicWeb from '../../localization/ar/web.json';
 import arabicCommerce from '../../localization/ar/commerce.json';
+import englishWeb from '../../localization/en/web.json';
+import englishCommerce from '../../localization/en/commerce.json';
+import russianWeb from '../../localization/ru/web.json';
+import russianCommerce from '../../localization/ru/commerce.json';
 import {createContext,useCallback,useContext,useMemo,useState,type ReactNode} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import type {Gateway} from './gateway';
@@ -10,7 +14,11 @@ type Dictionary=Record<string,unknown>;
 const fallback=[{locale:'ru',display_name:'Русский'},{locale:'en',display_name:'English'},{locale:'ar',display_name:'العربية'}];
 type LocaleState={language:string;setLanguage:(v:string,manual?:boolean)=>void;manual:boolean;languages:EnabledLanguage[];languagesReady:boolean;languageError:boolean;retryLanguages:()=>void;copies:Record<string,Dictionary>};
 const LocaleContext=createContext<LocaleState>({language:'en',setLanguage:()=>{},manual:false,languages:fallback,languagesReady:true,languageError:false,retryLanguages:()=>{},copies:{}});
-const bundledArabic:Record<string,Dictionary>={web:arabicWeb,commerce:arabicCommerce};
+const bundledCopy:Record<string,Record<string,Dictionary>>={
+ ru:{web:russianWeb,commerce:russianCommerce},
+ en:{web:englishWeb,commerce:englishCommerce},
+ ar:{web:arabicWeb,commerce:arabicCommerce},
+};
 export const isArabic=(language:string)=>language.toLowerCase().split(/[-_]/)[0]==='ar';
 export function setDocumentLanguage(language:string){
  document.documentElement.lang=language;
@@ -19,8 +27,10 @@ export function setDocumentLanguage(language:string){
 export function translatePair(locale:string,copy:Dictionary,ru:string,en:string,namespace='web'):string{
  const value=copy[en];
  if(typeof value==='string'&&value.trim())return value;
- if(isArabic(locale)){const bundled=bundledArabic[namespace]?.[en];if(typeof bundled==='string')return bundled;}
- return locale.split('-')[0]==='ru'?ru:en;
+ const language=locale.toLowerCase().split(/[-_]/)[0];
+ const bundled=bundledCopy[language]?.[namespace]?.[en];
+ if(typeof bundled==='string'&&bundled.trim())return bundled;
+ return language==='ru'?ru:en;
 }
 export function LocalizationProvider({gateway,children}:{gateway:Gateway;children:ReactNode}){
  const [manual,setManual]=useState(()=>{try{return !!localStorage.getItem('mp.language');}catch{return false;}});

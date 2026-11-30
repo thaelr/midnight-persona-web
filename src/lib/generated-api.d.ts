@@ -612,6 +612,8 @@ export interface components {
         Character: {
             character_i: number;
             name: string;
+            age: number | null;
+            story_title: string | null;
             description: string;
             image_url: string | null;
             modes: ("fast" | "roleplay")[];

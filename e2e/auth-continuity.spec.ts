@@ -35,7 +35,7 @@ for(const method of ['telegram','google','email'] as Method[])test(method+' regi
 });
 test('Telegram button starts OAuth automatically, checks ownership and asks only for missing consent',async({context,page})=>{
  const f=await fixture(context,'none',{consent:false});await page.goto(entry);const check=page.getByRole('checkbox');await expect(check).toBeVisible();
- expect(f.calls.history).toBe(0);expect(f.calls.owned).toBe(1);await page.reload();await expect(check).toBeVisible();await page.getByText("I\x27m 18 or older and agree to the Terms of Service.").click();await page.getByRole('button',{name:'BEGIN'}).click();await showChat(page);
+ expect(f.calls.history).toBe(0);expect(f.calls.owned).toBe(1);await page.reload();await expect(check).toBeVisible();await page.getByText("I'm 18 or older and agree to the terms.").click();await page.getByRole('button',{name:'BEGIN'}).click();await showChat(page);
  expect(f.calls).toMatchObject({oauth:1,linked:0,exchange:1,guest:0,owned:2});expect(f.quota()).toMatchObject({used:10,limit:20});
 });
 test('owned permanent session opens Telegram chat directly; replayed callback cannot open it',async({context,page})=>{

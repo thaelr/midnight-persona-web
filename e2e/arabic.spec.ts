@@ -48,3 +48,36 @@ test('Arabic legal page labels the English edition and restores RTL on Back',asy
  await page.goBack();await expect(page.locator('html')).toHaveAttribute('dir','rtl');
  await page.reload();await expect(page.locator('article')).toHaveAttribute('lang','en');
 });
+
+for(const [locale,name,title,intro,description] of [
+ ['ru','Вивиан','Ночь в отеле','Начало истории','Краткая биография.'],
+ ['en','Vivian','Night at the Hotel','Opening scene','A short biography.'],
+ ['ar','فيفيان','ليلة في الفندق','بداية القصة','نبذة قصيرة.'],
+] as const){
+ test(`${locale} character copy reaches the catalog, detail and chat`,async({context,page})=>{
+  await mockApp(context,{chats:1,language:locale});
+  await context.route('**/web/auth/bootstrap',route=>route.fulfill({json:{...profile,language:locale}}));
+  await context.route('**/web/me',route=>route.fulfill({json:{...profile,language:locale}}));
+  await context.route('**/web/characters',route=>route.fulfill({json:{characters:[{
+   character_i:1,name,age:26,story_title:title,description:`Old lead, 26. ${description}`,
+   image_url:null,chat_code:null,modes:['fast','roleplay'],
+  }]}}));
+  await context.route('**/web/localizations/*/telegram',route=>route.fulfill({json:{
+   locale,namespace:'telegram',copy:{character_gallery:{characters:{character_1:{mode_intro:intro,fast_description_html:'<b>Fast</b> A mode description'}}}},
+  }}));
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.goto('/');
+  const heading=`${name}, 26`;
+  const card=page.getByRole('button').filter({has:page.getByRole('heading',{name:heading,exact:true})});
+  await expect(card).toBeVisible();
+  await card.click();
+  await expect(page.getByRole('heading',{name:heading,level:1,exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:title,exact:true})).toBeVisible();
+  await expect(page.getByText(intro,{exact:true})).toBeVisible();
+  await expect(page.getByText('A mode description',{exact:true})).toBeVisible();
+  await expect(page.locator('.detail-bio p')).toHaveText(description);
+  await page.goto('/#chats');
+  await page.getByRole('button',{name:new RegExp(name)}).click();
+  await expect(page.locator('.chat-title strong')).toHaveText(name);
+ });
+}

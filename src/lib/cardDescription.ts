@@ -11,31 +11,22 @@ function leadPattern(age: number) {
   return new RegExp(`^[ \\t]*[^\\n,،]+[,،][ \\t]*${age}(?!\\d)[ \\t]*[.!][ \\t]*`, 'u');
 }
 
-function splitLead(character: WebCharacter, age?: number) {
+function splitLead({age, description}: WebCharacter) {
   if (!age) return null;
-  const text = character.description;
-  const match = leadPattern(age).exec(text);
+  const match = leadPattern(age).exec(description);
   if (!match) return null;
-  const rest = text.slice(match[0].length);
-  return rest.trim() ? {lead: match[0], rest} : null;
+  const rest = description.slice(match[0].length);
+  return rest.trim() ? rest : null;
 }
 
-export function cardDescription(character: WebCharacter, age?: number) {
-  return splitLead(character, age)?.rest ?? character.description;
+export function cardDescription(character: WebCharacter) {
+  return splitLead(character) ?? character.description;
 }
 
-/**
- * The detail screen prints the localized `Name, age` heading and the biography
- * below it. When the description starts with that localized lead, the heading
- * is taken from it so the name stays localized; otherwise the existing
- * `character.name` heading is kept and the full description is shown.
- */
-export function characterBiography(character: WebCharacter, age?: number) {
+export function characterBiography(character: WebCharacter) {
+  const {age}=character;
   const heading = `${character.name}${age ? `, ${age}` : ''}`;
-  const split = splitLead(character, age);
-  if (!split) return {heading, description: character.description};
-  const localized = split.lead.trim().replace(/[.!][ \t]*$/u, '').trim();
-  return {heading: localized || heading, description: split.rest};
+  return {heading, description: cardDescription(character)};
 }
 
 const headingTag = /<(b|strong)\b[^>]*>[\s\S]*?<\/\1>/iu;

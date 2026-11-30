@@ -7,6 +7,8 @@ export const product={sku:'fixture-base',show_in_panel:true,subscription_action:
 export async function mockApp(context:BrowserContext,options:{session?:boolean;language?:string;authMethods?:Array<'google'|'telegram'|'email'>;chats?:number;localizationStatus?:number;bootstrapStatus?:number;optionalFailure?:boolean;locks?:boolean;crash?:boolean;photoSize?:number}={}){
  const counts:Record<string,number>={},writes:Array<{path:string;body:any}>=[];let cursor=1;let events:any[]=[];const messages:any[]=[];let purchases=0;
  const list=Array.from({length:options.chats??10},(_,i)=>chat(i+1));
+ const ages=[26,23,25,39];
+ const titles=['Night at the Hotel','Party at the Villa','No Tattoos Tonight','Midnight Delivery'];
  await context.addInitScript(({session,userId,locks,language})=>{localStorage.setItem('mp.language',language);if(locks===false)Object.defineProperty(navigator,'locks',{value:undefined});if(session){const expires=Math.floor(Date.now()/1000)+36000;const token=btoa(JSON.stringify({alg:'HS256',typ:'JWT'}))+'.'+btoa(JSON.stringify({sub:userId,exp:expires}))+'.test';localStorage.setItem('sb-mp-test-auth-token',JSON.stringify({access_token:token,refresh_token:'fixture-refresh',token_type:'bearer',expires_in:36000,expires_at:expires,user:{id:userId,aud:'authenticated',role:'authenticated',app_metadata:{provider:'anonymous'},user_metadata:{},identities:[],created_at:'2026-01-01T00:00:00Z'}}));}}, {session:options.session!==false,userId,locks:options.locks,language:options.language??'en'});
  await context.route('**/*',async route=>{
   const req=route.request(),u=new URL(req.url());
@@ -23,7 +25,7 @@ export async function mockApp(context:BrowserContext,options:{session?:boolean;l
    const currentProfile=options.authMethods?{...profile,registered:options.authMethods.length>0,auth_methods:options.authMethods}:profile;
    if(path==='/web/auth/bootstrap')return reply(options.bootstrapStatus?{error:'unavailable'}:currentProfile,options.bootstrapStatus??200);
    if(path==='/web/me')return reply({...currentProfile,...(body??{})});
-   if(path==='/web/characters')return reply({characters:options.crash?[null]:list.map((c,i)=>({character_i:c.character_i,name:'Character '+(i+1),description:'Neutral test fixture',image_url:webOrigin+'/neutral.svg',gallery_photos:[],modes:['fast','roleplay'],chat_code:c.chat_code}))});
+   if(path==='/web/characters')return reply({characters:options.crash?[null]:list.map((c,i)=>({character_i:c.character_i,name:'Character '+(i+1),age:ages[i]??null,story_title:titles[i]??null,description:'Neutral test fixture',image_url:webOrigin+'/neutral.svg',gallery_photos:[],modes:['fast','roleplay'],chat_code:c.chat_code}))});
    if(path==='/web/chats')return reply({chats:list});
    if(path==='/web/chat-summaries')return reply(options.optionalFailure?{error:'unavailable'}:{chats:[]},options.optionalFailure?503:200);
    if(path==='/web/publications')return reply(options.optionalFailure?{error:'unavailable'}:{posts:[],next_before:null},options.optionalFailure?503:200);
