@@ -30,9 +30,9 @@
  width:100%;max-height:90dvh;
  padding:24px max(24px,env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(24px,env(safe-area-inset-left));
  border:1px solid var(--line);border-bottom:0;border-radius:6px 6px 0 0;
- background:#131019;box-shadow:none;font-size:16px;
+ background:#131019;box-shadow:none;font-size:var(--type-body-size);line-height:var(--type-body-leading);
 }
-.profile-sheet>header h2 {margin:0;font-size:26px;font-weight:400}
+.profile-sheet>header h2 {margin:0;font-size:var(--type-heading-size);font-weight:var(--type-heading-weight);line-height:var(--type-heading-leading);letter-spacing:var(--type-heading-tracking)}
 .profile-sheet>header .icon-button {width:32px;height:32px;min-width:32px;padding:0}
 .profile-sheet>header .icon-button svg {width:18px;height:18px}
 .profile-sheet>.sheet-content>p {font-size:inherit}

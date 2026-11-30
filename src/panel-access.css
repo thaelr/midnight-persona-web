@@ -16,17 +16,17 @@
 .chat-media-nav-button:is(:hover,:focus-visible) .detail-arrow-fill{opacity:1}
 .chat-media-nav-prev:is(:hover,:focus-visible) .detail-arrow-cutout{translate:-3px 0}
 .chat-media-nav-next:is(:hover,:focus-visible) .detail-arrow-cutout{translate:3px 0}
-.chat-photo-more{margin-block-start:12px;padding:8px 14px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--paper);font-size:var(--type-label)}
+.chat-photo-more{margin-block-start:12px;padding:8px 14px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--paper);font-size:var(--type-supporting-size);line-height:var(--type-supporting-leading)}
 .panel-back{min-height:36px;min-width:36px;color:var(--paper);border-radius:6px}
 .panel-access{padding-inline:10px;min-width:0}
-.panel-action,.panel-back{color:var(--paper);background:none;border:0;text-align:start;padding:10px 0;font:inherit;font-size:var(--type-label);cursor:pointer;overflow-wrap:anywhere}
+.panel-action,.panel-back{color:var(--paper);background:none;border:0;text-align:start;padding:10px 0;font:inherit;font-size:var(--type-body-size);line-height:var(--type-body-leading);cursor:pointer;overflow-wrap:anywhere}
 .panel-action{display:flex;justify-content:space-between;align-items:center;width:100%;gap:9px;min-height:40px;border-block-start:1px solid var(--line)}
 .panel-action>span{color:var(--accent)}
 .panel-disclosure{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows 200ms var(--ease),opacity 180ms var(--ease)}
 .panel-disclosure[data-open="true"]{grid-template-rows:1fr;opacity:1}
 .panel-clip{min-height:0;overflow:hidden}
 .panel-access>.panel-disclosure>.panel-clip>.panel-offers{padding:2px 0 8px}
-.panel-offers .account-offer{width:100%;margin:4px 0;border-radius:6px;min-width:0;gap:8px;padding:10px;font-size:var(--type-label);text-align:start}
+.panel-offers .account-offer{width:100%;margin:4px 0;border-radius:6px;min-width:0;gap:8px;padding:10px;font-size:var(--type-body-size);line-height:var(--type-body-leading);text-align:start}
 .account-offer>span{min-width:0;overflow-wrap:anywhere}
 .account-offer>span:last-child{font-variant-numeric:tabular-nums}
 .account-offer i{font-style:normal;color:var(--accent)}

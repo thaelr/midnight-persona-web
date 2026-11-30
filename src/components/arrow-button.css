@@ -17,7 +17,8 @@
 /* Inset fill whose arrow-shaped cut-out reveals the surface behind it. */
 .detail-return-fill,.detail-return-outline{position:absolute;inset:0;width:100%;height:100%;color:var(--detail-return-outline-color)}
 .detail-return-cutout{color:black}
-.detail-return-cutout>[data-icon]{transform-origin:center;transform-box:view-box}
+.detail-return-cutout>[data-icon=back]:dir(rtl){transform:none}
+.detail-return-cutout>[data-icon=back]:dir(rtl) path{transform:scaleX(-1);transform-origin:center;transform-box:fill-box}
 .detail-return-cutout,.detail-return-default>[data-icon],.detail-return-contrast>[data-icon]{transition:translate 200ms ease-out}
 .detail-mode-open>[data-icon],.detail-arrow-fill{transition:opacity var(--open-arrow-speed) var(--open-arrow-ease)}
 .detail-arrow-fill{

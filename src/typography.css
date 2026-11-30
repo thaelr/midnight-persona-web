@@ -1,0 +1,112 @@
+/* Canonical typographic configuration. Components assign roles; values live here. */
+@font-face{font-family:Manrope;src:url('/assets/fonts/manrope-variable.ttf') format('truetype');font-style:normal;font-weight:200 800;font-display:swap}
+
+:root{
+ --font:Manrope,Arial,Helvetica,sans-serif;
+ --mono:var(--font);
+ --font-note:var(--font);
+
+ /* Roles: size / leading / weight / tracking. */
+ --type-display-size:32px;
+ --type-display-leading:38px;
+ --type-display-weight:400;
+ --type-display-tracking:-.02em;
+
+ --type-heading-size:24px;
+ --type-heading-leading:30px;
+ --type-heading-weight:400;
+ --type-heading-tracking:-.02em;
+
+ --type-label-size:18px;
+ --type-label-leading:24px;
+ --type-label-weight:500;
+ --type-label-tracking:-.01em;
+
+ --type-body-size:16px;
+ --type-body-leading:24px;
+ --type-body-weight:400;
+ --type-body-tracking:0;
+
+ --type-supporting-size:14px;
+ --type-supporting-leading:20px;
+ --type-supporting-weight:400;
+ --type-supporting-tracking:0;
+
+ --type-metadata-size:12px;
+ --type-metadata-leading:16px;
+ --type-metadata-weight:400;
+ --type-metadata-tracking:0;
+
+ /* Hierarchy is colour, never parent opacity. */
+ --type-color-primary:var(--paper);
+ --type-color-secondary:color-mix(in srgb,var(--paper) 75%,transparent);
+ --type-color-metadata:color-mix(in srgb,var(--paper) 60%,transparent);
+
+ /* Rhythm: vertical gaps only where text semantics demand them. */
+ --type-gap-action:4px;
+ --type-gap-story:8px;
+ --type-gap-heading:12px;
+ --type-gap-paragraph:12px;
+ --type-gap-group:24px;
+ --type-gap-group-wide:32px;
+
+ /* Optical exceptions: values the shared scale must not flatten. */
+ --type-side-card-size:22px;
+ --type-side-card-leading:1.25;
+ --type-side-card-weight:400;
+ --type-side-card-tracking:-.02em;
+
+ --type-nav-size:16px;
+ --type-nav-leading:24px;
+ --type-nav-weight:400;
+ --type-nav-tracking:.04em;
+
+ --type-language-option-size:20px;
+ --type-language-option-leading:1.4;
+ --type-language-option-weight:400;
+ --type-language-option-tracking:.04em;
+
+ --type-enter-size:13px;
+ --type-enter-weight:600;
+ --type-enter-tracking:.22em;
+ --type-continue-size:15px;
+ --type-continue-weight:600;
+ --type-continue-tracking:.22em;
+
+ --type-message-leading:25px;
+ --type-counter-size:11px;
+ --type-counter-leading:16px;
+ --type-counter-tracking:2px;
+ --type-otp-size:24px;
+ --type-otp-weight:400;
+ --type-otp-tracking:6px;
+
+ /* Language codes are technical LTR values and keep their spacing in every locale. */
+ --type-language-code-tracking:.08em;
+
+ font-family:var(--font);
+ font-size:var(--type-body-size);
+ font-synthesis:none;
+}
+body{-webkit-font-smoothing:antialiased}
+
+/* Display is the only role that adapts to narrow viewports. */
+@media(max-width:600px){
+ :root{--type-display-size:28px;--type-display-leading:34px}
+}
+
+/* Arabic keeps the shared scale and hierarchy; only horizontal spacing is reset. */
+:lang(ar){
+ --type-display-tracking:0;
+ --type-heading-tracking:0;
+ --type-label-tracking:0;
+ --type-body-tracking:0;
+ --type-supporting-tracking:0;
+ --type-metadata-tracking:0;
+ --type-side-card-tracking:0;
+ --type-nav-tracking:0;
+ --type-language-option-tracking:0;
+ --type-enter-tracking:0;
+ --type-continue-tracking:0;
+ --type-counter-tracking:0;
+}

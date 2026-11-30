@@ -98,8 +98,11 @@ test('character detail leaves the ambient visible and keeps the scene anchored w
  const world=await page.screenshot({clip});
  await portrait.click();
  const detail=page.locator('.catalog-detail');
+ const title=detail.getByRole('heading',{name:'Night at the Hotel'});
  const situation=detail.getByText('An unexpected meeting. The city is still awake.');
  const gallery=detail.getByRole('button',{name:'Next photo'});
+ await expect(detail).toHaveAttribute('data-catalog-switching','false');
+ await expect(title).toBeVisible();
  await expect(situation).toBeVisible();
  await expect(situation).toHaveText(scene,{useInnerText:true});
  await expect(situation).toHaveCSS('color','rgb(238, 234, 240)');
@@ -192,8 +195,11 @@ test('character detail leaves the ambient visible and keeps the scene anchored w
  await gallery.focus();
  await expect(description).toHaveCSS('opacity','0.7');
 
- const caption=await situation.boundingBox();
- await expect(detail.locator('.character-gallery')).toHaveCSS('--detail-situation-height',`${caption!.height}px`);
+ const caption=await detail.locator('.character-gallery-caption').boundingBox();
+ const titleBox=await title.boundingBox(),situationBox=await situation.boundingBox();
+ expect(situationBox!.x).toBe(titleBox!.x);
+ expect(situationBox!.y-titleBox!.y-titleBox!.height).toBeCloseTo(12,0);
+ await expect(detail.locator('.character-gallery')).toHaveCSS('--detail-caption-height',`${caption!.height}px`);
  const gradients=await detail.locator('.gallery-layer .portrait').evaluateAll(portraits=>portraits.map(photo=>{
   const gradient=getComputedStyle(photo,'::after');
   return {height:parseFloat(gradient.height),fillsWidth:parseFloat(gradient.width)===photo.clientWidth,paints:gradient.backgroundImage.startsWith('linear-gradient')};
@@ -207,7 +213,8 @@ test('character detail leaves the ambient visible and keeps the scene anchored w
  const photo=detail.getByRole('img',{name:'Character 1'});
  await expect(photo).toHaveAttribute('src',/web_character/);
  await expect(detail.locator('.character-gallery-progress span')).toHaveCSS('transform','none');
- expect(await situation.boundingBox()).toEqual(caption);
+ expect(await title.boundingBox()).toEqual(titleBox);
+ expect(await situation.boundingBox()).toEqual(situationBox);
  await swipe(page,'.character-gallery-photo',180);
  await expect(photo).toHaveAttribute('src',/web_main/);
  await detail.getByRole('heading',{name:'Character 1, 26'}).scrollIntoViewIfNeeded();
