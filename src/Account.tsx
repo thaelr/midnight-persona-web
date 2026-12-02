@@ -1,12 +1,11 @@
 import {OfferButton,subscriptionOffers} from './components/OfferButton';
-import './purchase.css';
-import {OfferPrice} from './components/OfferPrice';
 import {Icon} from './components/Icons';
 import {OpenArrow} from './components/ArrowButton';
 import {AccountRow as Row} from './components/AccountRow';
 import {useServerQuery} from './lib/queries';
 import type {PurchaseRequest} from './lib/purchaseAttempt';
-import {usePurchaseFlow} from './lib/usePurchaseFlow';
+import {PurchaseFlowSheet} from './components/PurchaseFlowSheet';
+import type {PurchaseServices} from './components/PurchaseContent';
 import {setActivity} from './lib/activity';
 import {auth} from './lib/auth';
 import type {AuthMethod} from './lib/authIntent';
@@ -15,32 +14,27 @@ import {TelegramLink} from './Community';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Gateway } from './lib/gateway';
-import type { Profile, Purchase } from './lib/types';
-import { config } from './lib/config';
+import type { Profile } from './lib/types';
+import {config,safeExternalHttpsUrl} from './lib/config';
 import { Sheet } from './components/Sheet';
 import './account.css';
 
 type Language = string;
-export type {PurchaseRequest} from './lib/purchaseAttempt';
 type Notify = (message: string) => void;
 
 
 type ProfileSection = 'name'|'subscription'|'benefits'|'telegram'|'language'|'support';
 
 
-function safeUrl(value: string | undefined, protocols: string[] = ['https:']) {
-  if (!value) return null;
-  try { const url = new URL(value); return protocols.includes(url.protocol) && !url.username && !url.password ? url.href : null; } catch { return null; }
-}
 function message(_error: unknown, fallback: string) { return fallback; }
 
-export function ProfileView({ gateway, profile, identity, methods, onProfile, onPurchase, notify, onAuthMethods, language, onLinked,onLogout }: {
+export function ProfileView({ gateway, profile, identity, methods, onProfile, notify, onAuthMethods, language, onLinked,onLogout,purchaseServices }: {
   gateway: Gateway;
   profile: Profile;
   identity: string | null;
   methods: Record<AuthMethod,boolean>;
   onProfile: (profile: Profile) => void;
-  onPurchase: (sku: string, chatCode?: string, mediaId?: string, subscriptionChange?:'upgrade'|'renew',animateMediaId?:string) => void;
+  purchaseServices: PurchaseServices;
   notify: Notify;
   onAuthMethods: (method:AuthMethod) => void;
   language: Language;
@@ -49,6 +43,7 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, on
 }) {
   const t=useCopy();const {languages}=useLocalization();
   const [section, setSection] = useState<ProfileSection|null>(null);
+  const [purchaseRequest,setPurchaseRequest]=useState<PurchaseRequest|null>(null);
   const [feedback,setFeedback]=useState<{text:string;error?:boolean}|null>(null);
   const popupGeneration=useRef(0);
   const [name, setName] = useState(profile.display_name ?? '');
@@ -85,7 +80,7 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, on
     }
     finally { setBusy(false); }
   };
-  const closePopup=()=>{popupGeneration.current++;setFeedback(null);setSection(null);};
+  const closePopup=()=>{popupGeneration.current++;setFeedback(null);setPurchaseRequest(null);setSection(null);};
   const balanceNames: Record<string, string> = {
     fast_scene_skip: t('Пропуски сцен', 'Scene skips'),
     scene_skip: t('Пропуски сцен', 'Scene skips'),
@@ -103,8 +98,8 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, on
   const currentPlan = catalog?.products.find(item => item.sku === profile.subscription_sku);
   const until = profile.subscription_until && !Number.isNaN(Date.parse(profile.subscription_until))
     ? new Intl.DateTimeFormat(language, { dateStyle: 'medium' }).format(new Date(profile.subscription_until)) : null;
-  const telegram = safeUrl(config.supportTelegram);
-  const faq = safeUrl(config.faqUrl);
+  const telegram = safeExternalHttpsUrl(config.supportTelegram);
+  const faq = safeExternalHttpsUrl(config.faqUrl);
   const email = config.supportEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(config.supportEmail) ? config.supportEmail : null;
 
   const titles: Record<ProfileSection,string> = {
@@ -142,17 +137,6 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, on
             <span className="account-popup-square"><Icon name="check" size={18}/></span>
           </button>
         </form>;
-      case 'subscription':
-        return <>
-          {until&&<p className="account-hint">{t('Срок действия: ','Valid until: ')}{until}</p>}
-          {currentPlan?.description&&<p>{currentPlan.description}</p>}
-          {error&&<p className="account-error" role="alert">{error}</p>}
-          {!catalog&&!error&&<p className="account-hint" role="status">{t('Загружаем предложения…','Loading offers…')}</p>}
-          {plans.map(item=><OfferButton key={item.sku} product={item} disabled={Boolean(item.requires_chat)}
-            actionLabel={item.subscription_action==='upgrade'?t('Улучшить подписку','Upgrade subscription'):item.subscription_action==='renew'?t('Продлить подписку','Renew subscription'):undefined}
-            onSelect={()=>requestClose(()=>onPurchase(item.sku,undefined,undefined,item.subscription_action==='new'?undefined:item.subscription_action))}/>)}
-          {catalog&&!plans.length&&<p className="account-hint">{t('Сейчас нет доступных предложений подписки.','There are no subscription offers available right now.')}</p>}
-        </>;
       case 'benefits':
         return <div className="account-balances">{balances.map(([key,count])=><div key={key}><span>{balanceLabel(key)}</span><strong>{count}</strong></div>)}</div>;
       case 'telegram':
@@ -215,75 +199,20 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, on
         <bdi dir="ltr" lang="en"><span>CREATED BY</span>{' '}<a href="https://thaelr.com/" target="_blank" rel="noopener noreferrer"><span>thaelr</span></a></bdi>
       </p>
     </div>
-    {section&&<Sheet variant="profile" title={titles[section]} onClose={closePopup}>{requestClose=><>
+    {section==='subscription'?<PurchaseFlowSheet variant="profile" title={titles.subscription} gateway={gateway}
+      {...purchaseServices} request={purchaseRequest} onBack={()=>setPurchaseRequest(null)} onClose={closePopup}
+      offers={<>
+          {until&&<p className="account-hint">{t('Срок действия: ','Valid until: ')}{until}</p>}
+          {currentPlan?.description&&<p>{currentPlan.description}</p>}
+          {error&&<p className="account-error" role="alert">{error}</p>}
+          {!catalog&&!error&&<p className="account-hint" role="status">{t('Загружаем предложения…','Loading offers…')}</p>}
+          {!!plans.length&&<div className="popup-offer-list">{plans.map(item=><OfferButton key={item.sku} product={item} variant="popup" disabled={Boolean(item.requires_chat)}
+            actionLabel={item.subscription_action==='upgrade'?t('Улучшить подписку','Upgrade subscription'):item.subscription_action==='renew'?t('Продлить подписку','Renew subscription'):undefined}
+            onSelect={()=>setPurchaseRequest({sku:item.sku,subscriptionChange:item.subscription_action==='new'?undefined:item.subscription_action})}/>)}</div>}
+          {catalog&&!plans.length&&<p className="account-hint">{t('Сейчас нет доступных предложений подписки.','There are no subscription offers available right now.')}</p>}
+      </>}/>:section&&<Sheet variant="profile" title={titles[section]} onClose={closePopup}>{requestClose=><>
       {popupContent(requestClose)}
       {feedback&&<p className={feedback.error?'account-error':'account-hint'} role={feedback.error?'alert':'status'}>{feedback.text}</p>}
     </>}</Sheet>}
   </div>;
 }
-
-export function PurchaseSheet(props: {
-  gateway: Gateway;
-  request: PurchaseRequest | null;
-  wakeRecovery:()=>void;
-  isCurrent: () => boolean;
-  onClose: () => void;
-  notify: Notify;
-  onComplete: () => void;
-  language?: Language;
-}) {
-  if (!props.request) return null;
-  return <PurchaseContent key={`${props.request.chatCode}:${props.request.sku}:${props.request.mediaId ?? ''}:${props.request.subscriptionChange??'renew'}:${props.request.videoId??''}`} {...props} request={props.request}/>;
-}
-
-function PurchaseContent({gateway,request,isCurrent,onClose,notify,onComplete,language='ru',wakeRecovery}:{
-  gateway:Gateway;request:PurchaseRequest;isCurrent:()=>boolean;onClose:()=>void;notify:Notify;onComplete:()=>void;language?:Language;wakeRecovery:()=>void;
-}) {
-  const t=useCopy('commerce');
-  const {product,provider,setProvider,attempt,purchase,loading,busy,error,finished,renewableReceipt,sceneOffer,
-    freeOperationPending,submit,startNewAttempt}=usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,language,wakeRecovery});
-  const shownPrice=purchase?.price??(request.subscriptionChange==='upgrade'?product?.upgrade?.price:product?.price);
-  const methods=attempt?.provider?[attempt.provider]:product?.providers??[];
-  const freeOffer=Boolean(product?.free_available&&!attempt&&!purchase);
-  const providerLabel=(value:string)=>value==='nowpayments'?'NOWPayments':value;
-  const status: Record<Purchase['status'], string> = {
-    created: t('Покупка создана', 'Purchase created'), creating: t('Готовим оплату…', 'Preparing checkout…'),
-    creation_uncertain: t('Уточняем статус оплаты…', 'Confirming the checkout status…'), pending: t('Ожидаем оплату', 'Awaiting payment'),
-    paid: t('Оплата получена', 'Payment received'), fulfillment_pending: t('Выполняем покупку…', 'Completing your purchase…'),
-    fulfilled: t('Готово', 'Completed'), failed: t('Покупка не завершена', 'Purchase did not complete'), expired: t('Срок оплаты истёк', 'Checkout expired'),
-  };
-  const checkout = safeUrl(purchase?.checkout_url ?? undefined);
-  const actionableCheckout = purchase && !purchase.review_required && ['created', 'pending'].includes(purchase.status) && checkout;
-  let body: ReactNode;
-  if (loading) body = <p role="status" className="account-hint">{t('Загружаем условия…', 'Loading the offer…')}</p>;
-  else if (finished) body = <div className="account-purchase-result"><span aria-hidden="true">✓</span><h3>{t('Всё готово', 'You’re all set')}</h3><p>{t('Возможности обновлены.', 'Your benefits have been updated.')}</p><button type="button" className="account-primary" onClick={onClose}>{t('Продолжить', 'Continue')}</button>{product?.kind !== 'photo' && product?.feature_key!=='video_unlock' && !request.animateMediaId && !request.mediaId && (!sceneOffer||renewableReceipt) && <button type="button" disabled={busy} className="account-secondary" onClick={() => void startNewAttempt()}>{t('Новая покупка', 'New purchase')}</button>}</div>;
-  else body = <>
-    {product&&<div className="purchase-summary">
-      {product.description&&<p className="account-purchase-description">{product.description}</p>}
-      {product.kind==='subscription'&&(product.upgrade?.days??product.subscription_days)!=null&&<div className="account-purchase-price"><span>{t('Срок в днях','Duration in days')}</span><strong>{product.upgrade?.days??product.subscription_days}</strong></div>}
-      <div className="account-purchase-price"><span>{t('Стоимость','Price')}</span>
-        <strong>{freeOffer||attempt?.provider===''&&!purchase?t('Бесплатно','Free'):shownPrice?<OfferPrice product={purchase??product} price={shownPrice}/>:t('Цена недоступна','Price unavailable')}</strong>
-      </div>
-    </div>}
-    {purchase ? <>
-      <p className="account-status" role="status"><span aria-hidden="true">◉</span>{purchase.review_required?t('Оплата требует проверки поддержки.','This payment needs support review.'):status[purchase.status]}</p>
-      {actionableCheckout && <a className="account-primary account-pay-link" href={checkout} target="_blank" rel="noopener noreferrer">{t('Перейти к оплате', 'Open checkout')} ↗</a>}
-      {!purchase.review_required&&['failed', 'expired'].includes(purchase.status) && <button type="button" disabled={busy} className="account-secondary" onClick={() => void startNewAttempt()}>{t('Попробовать новую покупку', 'Start a new purchase')}</button>}
-      {!['failed', 'expired'].includes(purchase.status) && <p className="account-hint">{t('Можно закрыть это окно. Статус покупки сохранится.', 'You can close this window. Your purchase status will be saved.')}</p>}
-    </> : freeOperationPending ? <p className="account-status" role="status">{t('Действие принято. Результат появится в диалоге.', 'Action accepted. The result will appear in your conversation.')}</p> : product && <>
-      {freeOffer&&<button type="button" className="account-primary" disabled={busy} onClick={()=>void submit(true)}>{t('Использовать доступный бонус','Use an available benefit')}</button>}
-      {!freeOffer&&methods.length===1&&<div className="purchase-method"><span>{t('Способ оплаты','Payment method')}</span><strong>{providerLabel(methods[0])}</strong></div>}
-      {!freeOffer&&methods.length>1&&<label className="account-provider">{t('Способ оплаты','Payment method')}
-        <select value={provider} disabled={!!attempt||busy} onChange={event=>setProvider(event.target.value)}>
-          {methods.map(value=><option key={value} value={value}>{providerLabel(value)}</option>)}
-        </select></label>}
-      {!freeOffer&&!attempt&&(!product.providers.length||!shownPrice)&&<p className="account-hint">{t('Для этого предложения пока нет доступного способа оплаты.', 'There is no available payment method for this offer yet.')}</p>}
-      {attempt && <p className="account-hint">{t('Незавершённый запрос сохранён. Повторная проверка не создаёт вторую покупку.', 'Your unfinished request is saved. Checking again does not create a second purchase.')}</p>}
-      {!freeOffer&&(attempt||(provider&&shownPrice))&&<button type="button" className="account-primary" disabled={busy} onClick={() => void submit()}>{busy ? t('Подождём…', 'One moment…') : attempt ? t('Повторить проверку', 'Check again') : t('Подтвердить покупку', 'Confirm purchase')}</button>}
-    </>}
-  </>;
-  return <Sheet title={product?.title ?? t('Покупка', 'Purchase')} onClose={onClose}><div className="account-purchase">{body}{error && <p className="account-error" role="alert">{error}</p>}</div></Sheet>;
-}
-
-
-

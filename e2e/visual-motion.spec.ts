@@ -52,7 +52,7 @@ test('motion: continuous carousel, loop, interruption and axis isolation',async(
  await expect(arrow).toHaveCSS('height','32px');
  await expect(arrow.locator('svg')).toHaveCSS('width','18px');
  await card.hover({position:{x:24,y:24}});
- await expect(arrow).toHaveCSS('background-color','rgb(238, 234, 240)');
+ await expect(arrow).toHaveCSS('background-color','rgb(240, 234, 244)');
  await expect(arrow).toHaveCSS('color','rgb(9, 7, 13)');
  await page.mouse.move(0,0);
  await expect(arrow).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
@@ -89,7 +89,7 @@ test('motion: selected image survives Grid/Swipe, detail and return',async({cont
  await expect(page.locator('.catalog-motion-root')).toHaveAttribute('data-catalog-active',id!);
  await card.click();
  const continueRow=page.getByRole('button',{name:'Continue conversation'});
- await expect(continueRow.locator('img')).toHaveAttribute('src','/assets/mode-roleplay.svg');
+ await expect(continueRow.locator('[data-mode-icon=roleplay]')).toBeVisible();
  await expect(continueRow.locator('.catalog-open-arrow')).toBeVisible();
  await continueRow.click();
  await expect(page).toHaveURL(new RegExp(`#chats/chat${id}$`));
@@ -131,7 +131,7 @@ test('character detail leaves the ambient visible and keeps the scene anchored w
  await expect(title).toBeVisible();
  await expect(situation).toBeVisible();
  await expect(situation).toHaveText(scene,{useInnerText:true});
- await expect(situation).toHaveCSS('color','rgb(238, 234, 240)');
+ await expect(situation).toHaveCSS('color','rgb(240, 234, 244)');
  await expect(detail).toBeFocused();
  expect(await page.screenshot({clip})).toEqual(world);
 
@@ -169,8 +169,8 @@ test('character detail leaves the ambient visible and keeps the scene anchored w
  await expect(backArrow.locator('.detail-return-cutout')).toHaveCSS('translate','-6px');
  await expect(backArrow).toHaveCSS('translate','none');
  await expect(backArrow).toHaveCSS('opacity','1');
- await expect(backArrow.locator('.detail-return-outline rect')).toHaveCSS('stroke','rgb(238, 234, 240)');
- await expect(backArrow.locator('.detail-return-fill > rect')).toHaveCSS('fill','rgb(238, 234, 240)');
+ await expect(backArrow.locator('.detail-return-outline rect')).toHaveCSS('stroke','rgb(240, 234, 244)');
+ await expect(backArrow.locator('.detail-return-fill > rect')).toHaveCSS('fill','rgb(240, 234, 244)');
  await expect(backContrast).toHaveCSS('opacity','0');
  expect(await back.boundingBox()).toEqual(desktopBack);
  await page.mouse.down();
@@ -186,19 +186,20 @@ test('character detail leaves the ambient visible and keeps the scene anchored w
   const label=detail.getByText(name,{exact:true});
   await expect(label).toBeVisible();
   const row=detail.getByRole('button',{name:new RegExp('^'+name)});
-  const icon=row.locator('img');
-  await expect(icon).toHaveAttribute('src','/assets/'+asset);
-  await expect.poll(()=>icon.evaluate(img=>(img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  const icon=row.locator('.detail-mode-icon');
+  await expect(icon).toBeVisible();
+  await expect(icon).toHaveCSS('mask-image',new RegExp(asset));
+  await expect(icon).toHaveCSS('background-color','rgb(169, 155, 255)');
   const arrow=row.locator('.catalog-open-arrow');
   await expect(arrow.locator('.detail-mode-outline rect')).toHaveCSS('stroke-width','1.5px');
   await expect(arrow.locator('.detail-mode-outline rect')).toHaveCSS('stroke',/\/ 0\.3\)$/);
   await expect(arrow).toHaveCSS('width','32px');
   await expect(arrow).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
-  await expect(arrow.locator(':scope > [data-icon]')).toHaveCSS('color','rgb(238, 234, 240)');
+  await expect(arrow.locator(':scope > [data-icon]')).toHaveCSS('color','rgb(240, 234, 244)');
   await expect(arrow.locator(':scope > [data-icon]')).toHaveCSS('width','18px');
  }
  const roleplayRow=detail.getByRole('button',{name:/^Roleplay/});
- const roleplayIcon=roleplayRow.locator('img');
+ const roleplayIcon=roleplayRow.locator('[data-mode-icon=roleplay]');
  const roleplayArrow=roleplayRow.locator('.catalog-open-arrow');
  const restingIcon=await roleplayIcon.boundingBox();
  const [secondaryColor,primaryColor]=await detail.evaluate(node=>{
@@ -215,14 +216,14 @@ test('character detail leaves the ambient visible and keeps the scene anchored w
  await expect(detail.getByText('Straight to the moment')).toHaveCSS('color',secondaryColor);
  await expect(description).toHaveCSS('color',secondaryColor);
  await description.locator('..').hover();
- await expect(roleplayArrow).toHaveCSS('border-color','rgb(196, 181, 253)');
+ await expect(roleplayArrow).toHaveCSS('border-color','rgb(169, 155, 255)');
  await expect(roleplayArrow.locator('.detail-mode-outline')).toHaveCSS('opacity','0');
- await expect(roleplayArrow.locator('.detail-arrow-fill')).toHaveCSS('color','rgb(196, 181, 253)');
+ await expect(roleplayArrow.locator('.detail-arrow-fill')).toHaveCSS('color','rgb(169, 155, 255)');
  await expect(roleplayArrow.locator('.detail-arrow-fill')).toHaveCSS('opacity','1');
  await expect(description).toHaveCSS('color',primaryColor);
  expect(await roleplayIcon.boundingBox()).toEqual(restingIcon);
  await page.mouse.move(0,0);
- await expect(roleplayArrow).toHaveCSS('color','rgb(238, 234, 240)');
+ await expect(roleplayArrow).toHaveCSS('color','rgb(240, 234, 244)');
  await expect(description).toHaveCSS('color',secondaryColor);
  await gallery.focus();
  await page.keyboard.press('Tab');
@@ -258,7 +259,7 @@ test('character detail leaves the ambient visible and keeps the scene anchored w
  await expect(photo).toHaveAttribute('src',/web_main/);
  await detail.getByRole('heading',{name:'Character 1, 26'}).scrollIntoViewIfNeeded();
  await expect(detail.getByText('The whole biography stays here.')).toBeInViewport();
- await expect(detail.getByText('The whole biography stays here.')).toHaveCSS('color','rgb(238, 234, 240)');
+ await expect(detail.getByText('The whole biography stays here.')).toHaveCSS('color','rgb(240, 234, 244)');
  await detail.getByRole('button',{name:/Roleplay/}).click();
  await expect(page).toHaveURL(/#chats\/chat1$/);
  expect(mode).toBe('roleplay');
@@ -300,13 +301,13 @@ test('profile popups keep the desktop layout and close after successful edits',a
  const arrow=trigger.locator('.profile-open-arrow');
  await expect(arrow).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
  await trigger.hover();
- await expect(arrow).toHaveCSS('background-color','rgb(238, 234, 240)');
+ await expect(arrow).toHaveCSS('background-color','rgb(240, 234, 244)');
  await expect(arrow.locator('[data-icon]')).toHaveCSS('color','rgb(9, 7, 13)');
  await expect(arrow.locator('mask')).toHaveCount(0);
  await page.mouse.move(0,0);
  await page.keyboard.press('Tab');
  await trigger.focus();
- await expect(arrow).toHaveCSS('background-color','rgb(238, 234, 240)');
+ await expect(arrow).toHaveCSS('background-color','rgb(240, 234, 244)');
  await trigger.click();
  const dialog=page.getByRole('dialog',{name:'About you'});
  await expect(dialog).toBeVisible();

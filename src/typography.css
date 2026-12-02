@@ -37,11 +37,6 @@
  --type-metadata-weight:400;
  --type-metadata-tracking:0;
 
- /* Hierarchy is colour, never parent opacity. */
- --type-color-primary:var(--paper);
- --type-color-secondary:color-mix(in srgb,var(--paper) 75%,transparent);
- --type-color-metadata:color-mix(in srgb,var(--paper) 60%,transparent);
-
  /* Rhythm: vertical gaps only where text semantics demand them. */
  --type-gap-action:4px;
  --type-gap-story:8px;
@@ -73,7 +68,6 @@
  --type-continue-weight:600;
  --type-continue-tracking:.22em;
 
- --type-message-leading:25px;
  --type-counter-size:var(--type-metadata-size);
  --type-counter-leading:var(--type-metadata-leading);
  --type-counter-tracking:2px;

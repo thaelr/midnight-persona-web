@@ -65,8 +65,13 @@ export function BrandHeader({language,languages,onLanguage,onHome}:BrandHeaderPr
  const languageLabel=t('Изменить язык','Change language');
  return <header className="app-header">
   <button ref={ref} type="button" className={`brand-mark${open?' is-open':''}`} onClick={activate} aria-label="Midnight Persona" aria-expanded={coarse?open:undefined}>
-   <span className="brand-wordmark" aria-hidden="true"><img src="/assets/midnight-persona.svg" alt=""/></span>
-   <span className="brand-moon" aria-hidden="true"><img src="/assets/moon.svg" alt=""/></span>
+   <span className="brand-wordmark wordmark-art" aria-hidden="true"/>
+   <span className="brand-moon" aria-hidden="true">
+    <svg viewBox="0 0 64 64" focusable="false">
+     <path d="M49 37A23 23 0 0 1 27 15a22 22 0 1 0 22 22Z" fill="var(--accent)"/>
+     <circle cx="46" cy="17" r="3" fill="var(--paper)"/>
+    </svg>
+   </span>
   </button>
   <div className="header-right">
    <div ref={languageControl} className="language-reveal" data-open={languageOpen}>

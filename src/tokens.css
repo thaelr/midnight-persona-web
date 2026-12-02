@@ -1,9 +1,68 @@
-:root{color-scheme:dark;--bg:#09070d;--panel:#eeeaf00a;--panel-raised:#eeeaf012;--paper:#eeeaf0;--muted:#eeeaf099;--accent:#b9a4d0;--primary:#eeeaf0;--primary-hover:#eeeaf0e6;--line:#eeeaf026;--danger:#b9a4d0;--radius:12px;--surface-navigation:#eeeaf008;--surface-hover:#eeeaf014;--text-secondary:#eeeaf0b8;--radius-overlay:24px;--ease:cubic-bezier(.22,1,.36,1);color:var(--paper);background:var(--bg)}
+:root{
+ color-scheme:dark;
+ --bg:#09070D;
+ --paper:#F0EAF4;
+ --accent:#A99BFF;
+
+ --panel:color-mix(in srgb, var(--paper) 4%, transparent);
+ --panel-raised:color-mix(in srgb, var(--paper) 7%, transparent);
+ --muted:color-mix(in srgb, var(--paper) 60%, transparent);
+ --primary:var(--paper);
+ --primary-hover:color-mix(in srgb, var(--paper) 90%, transparent);
+ --line:color-mix(in srgb, var(--paper) 15%, transparent);
+ --danger:var(--accent);
+ --radius:12px;
+ --surface-navigation:color-mix(in srgb, var(--paper) 3%, transparent);
+ --surface-hover:color-mix(in srgb, var(--paper) 8%, transparent);
+ --text-secondary:color-mix(in srgb, var(--paper) 72%, transparent);
+ --radius-overlay:24px;
+ --ease:cubic-bezier(.22,1,.36,1);
+ color:var(--paper);
+ background:var(--bg);
+}
 
 /* Semantic roles shared by catalogue, chat, account and onboarding. */
-:root{--text-on-primary:#09070d;--text-on-primary-muted:#09070d99;--line-strong:#eeeaf04a;--line-subtle:#eeeaf026;--line-overlay:#b9a4d066;--primary-soft:#b9a4d029;--surface-message:#eeeaf012;--surface-navigation-mobile:#09070df5;--surface-navigation-translucent:#09070def;--surface-auth:#09070dd9;--surface-opaque:#09070ded;--surface-highlight:#eeeaf00c;--text-overlay:#eeeaf0d9;--radius-control:10px;--radius-card:16px;--radius-pill:999px;--duration-feedback:160ms;--duration-press:90ms;--duration-overlay:260ms;--press-scale:.98;--space-control:12px;--space-section:24px}
+:root{
+ --text-on-primary:var(--bg);
+ --text-on-primary-muted:color-mix(in srgb, var(--bg) 60%, transparent);
+ --line-strong:color-mix(in srgb, var(--paper) 29%, transparent);
+ --line-subtle:var(--line);
+ --line-overlay:color-mix(in srgb, var(--accent) 40%, transparent);
+ --primary-soft:color-mix(in srgb, var(--accent) 16%, transparent);
+ --surface-message:var(--panel-raised);
+ --surface-navigation-mobile:color-mix(in srgb, var(--bg) 96%, transparent);
+ --surface-navigation-translucent:color-mix(in srgb, var(--bg) 94%, transparent);
+ --surface-menu:color-mix(in srgb, var(--bg) 95.5%, var(--paper));
+ --surface-auth:color-mix(in srgb, var(--bg) 85%, transparent);
+ --surface-opaque:color-mix(in srgb, var(--bg) 93%, transparent);
+ --surface-highlight:color-mix(in srgb, var(--paper) 5%, transparent);
+ --text-overlay:color-mix(in srgb, var(--paper) 85%, transparent);
+ --radius-control:10px;
+ --radius-card:16px;
+ --radius-pill:999px;
+ --duration-feedback:160ms;
+ --duration-press:90ms;
+ --duration-overlay:260ms;
+ --press-scale:.98;
+ --space-control:12px;
+ --space-section:24px;
+}
 
-:root{--overlay-backdrop:#09070db8;--motion-sheet-duration:320ms}
+:root{
+ --overlay-backdrop:color-mix(in srgb, var(--bg) 72%, transparent);
+ --modal-backdrop:color-mix(in srgb, var(--bg) 50%, transparent);
+ --modal-backdrop-blur:20px;
+ --surface-modal:var(--bg);
+ --shadow-modal:0 12px 48px color-mix(in srgb, var(--bg) 65%, transparent);
+ --motion-sheet-duration:320ms;
+}
+
+:root{
+ /* Hierarchy is colour, never parent opacity. */
+ --type-color-primary:var(--paper);
+ --type-color-secondary:color-mix(in srgb,var(--paper) 75%,transparent);
+ --type-color-metadata:color-mix(in srgb,var(--paper) 60%,transparent);
+}
 
 /* Horizontal gutter of the app shell. The header logo and the chat list share it
    so their left edges line up on desktop. */

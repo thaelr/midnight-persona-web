@@ -6,6 +6,7 @@ export const sharedTransition:Transition={type:'spring',stiffness:280,damping:31
 export const carouselTransition:Transition={type:'spring',stiffness:300,damping:32,mass:.8};
 export const shortTransition:Transition={duration:.16,ease:[.2,.7,.2,1]};
 export const reducedTransition:Transition={duration:0};
+export const purchaseTransition={exit:80,enter:160,height:160,ease:[.22,1,.36,1]} as const;
 
 // Seconds. The opening mirrors the return, including the spatial easing.
 const catalogDetailReturn={

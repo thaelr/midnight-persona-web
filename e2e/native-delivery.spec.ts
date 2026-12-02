@@ -76,7 +76,7 @@ test('native release: Fast opening choices, processed reply, scene reset and rep
  await page.getByRole('button',{name:'Open catalog'}).click();
  await page.locator(`button[data-catalog-source="${available.character_i}"]`).click();
  const started=page.waitForResponse(r=>r.url()===fixture.gateway+'/web/chats'&&r.request().method()==='POST');
- await page.locator('button.detail-mode').filter({has:page.locator('img[src$="mode-fast.svg"]')}).click();
+ await page.locator('button.detail-mode').filter({has:page.locator('[data-mode-icon=fast]')}).click();
  const start=await started;expect(start.status()).toBe(202);
  expect(start.request().postDataJSON()).toMatchObject({character_i:available.character_i,scene_mode:'fast'});
  const {chat,operation}=await start.json(), chatUrl=fixture.gateway+'/web/chats/'+chat.chat_code;

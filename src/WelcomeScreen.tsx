@@ -61,7 +61,7 @@ function WelcomeMethods({children}:{children:ReactNode}){
 }
 
 function WelcomeName(){
- return <h1 className="welcome-name" aria-label="Midnight Persona"><span className="welcome-name-inner"><img src="/assets/midnight-persona.svg" alt=""/></span></h1>;
+ return <h1 className="welcome-name" aria-label="Midnight Persona"><span className="welcome-name-inner wordmark-art" aria-hidden="true"/></h1>;
 }
 
 /** Presentation only: session, consent, language and routing stay in App. */
@@ -108,7 +108,7 @@ export function WelcomeScreen({step,status,continuation,languages,language,busy,
      <div className="consent-checks">
       <label className="check-row">
        <input type="checkbox" checked={consentChecked} onChange={e=>onConsentChange(e.target.checked)}/>
-       <span className="consent-box" aria-hidden="true"><img src="/assets/consent-cross.svg" alt=""/></span>
+       <span className="consent-box" aria-hidden="true"><span className="consent-cross"/></span>
        <span>{t("Мне есть 18 лет, и я принимаю условия сервиса.","I'm 18 or older and agree to the Terms of Service.")}</span>
       </label>
      </div>

@@ -1,25 +1,30 @@
 import {setActivity} from './lib/activity';
 import {useConversation, readStorage, writeStorage} from './lib/useConversation';
 import type {TurnLimitDetails} from './lib/runtimeContract';
-import {queryClient,serverKey,ServerContext} from './lib/queries';
+import {queryClient,serverKey,ServerContext,useServerQuery} from './lib/queries';
 import {useContext} from 'react';
 import {useCopy,useLocalization} from './lib/localization';
+import {config} from './lib/config';
 import {Icon} from './components/Icons';
 import {OpenArrow} from './components/ArrowButton';
 import {useOverlayBack} from './lib/overlayBack';
 import {authorizedPhotos} from './lib/photoViewer';
 import {PhotoPanelCard} from './PhotoPanelCard';
+import type {OpenPanelSubscriptions,PanelSubscription} from './PanelAccess';
 import {OfferButton,subscriptionOffers} from './components/OfferButton';
 import {PhotoLightbox, type PhotoLightboxSource} from './PhotoLightbox';
 import {ChatVideo} from './ChatVideo';
 import {SystemFeed} from './Community';
 import {profileGallery} from './lib/characterPhotos';
 import {Sheet} from './components/Sheet';
+import {PurchaseFlowSheet} from './components/PurchaseFlowSheet';
+import type {PurchaseServices} from './components/PurchaseContent';
+import type {PurchaseRequest} from './lib/purchaseAttempt';
 import type {Publication} from './lib/gateway';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { Gateway } from './lib/gateway';
-import type { Character, Chat, Product, VideoDelivery,VideoAvailability } from './lib/types';
+import type { Character, Chat, Message, VideoDelivery,VideoAvailability } from './lib/types';
 import './account.css';
 import './chat.css';
 
@@ -36,6 +41,7 @@ export interface ChatViewProps {
   onVideoStatus: (message: string | null) => void;
   onPurchase: (sku: string, chatCode: string, mediaId?: string,subscriptionChange?:'upgrade'|'renew',animateMediaId?:string,videoId?:string) => void;
   onRefreshChats: () => void;
+  purchaseServices:PurchaseServices;
   resumedPosition?: {code:string;id:string;top:number}|null;
   onRegisterFromChat?: (code: string, quota: TurnLimitDetails, scrollTop?:number) => void;
   showOffersAfterRegistration?: string;
@@ -50,18 +56,33 @@ export function ChatView(props: ChatViewProps) {
   useEffect(()=>{onVideoStatus(null);return()=>onVideoStatus(null);},[chatCode,onVideoStatus]);
   const scope=useContext(ServerContext);
   const tr = useCopy();
+  const reportTitle=tr('Пожаловаться на контент','Report content');
   const isSystem = chatCode === 'system';
   const [videoBusy,setVideoBusy]=useState<string|null>(null);
   const activeRef = useRef(chatCode); activeRef.current = chatCode;
   const {languages}=useLocalization();
-  const [commandSheet,setCommandSheet]=useState<'offers'|'language'|null>(null);
+  const [commandSheet,setCommandSheet]=useState<'offers'|'language'|'report'|null>(null);
+  const [panelSubscriptions,setPanelSubscriptions]=useState<{chatCode:string;offers:PanelSubscription[];trigger:HTMLButtonElement}|null>(null);
+  const [purchaseRequest,setPurchaseRequest]=useState<PurchaseRequest|null>(null);
+  const panelOffers=panelSubscriptions?.chatCode===chatCode?panelSubscriptions:null;
+  const openPanelSubscriptions:OpenPanelSubscriptions=(offers,trigger)=>{
+    if(!chatCode)return;
+    setCommandSheet(null);setPurchaseRequest(null);
+    setPanelSubscriptions({chatCode,offers,trigger});
+  };
+  const closePanelSubscriptions=()=>{
+    setPanelSubscriptions(null);setPurchaseRequest(null);setCommandSheet(null);
+    if(panelOffers?.trigger.isConnected)panelOffers.trigger.focus({preventScroll:true});
+  };
   const [languageBusy,setLanguageBusy]=useState(false);
   const lastOpened=useRef<HTMLButtonElement|null>(null);
   const commandsButton=useRef<HTMLButtonElement>(null);
-  const closeCommandSheet=()=>{setCommandSheet(null);commandsButton.current?.focus({preventScroll:true});};
+  const closeCommandSheet=()=>{setCommandSheet(null);setPurchaseRequest(null);commandsButton.current?.focus({preventScroll:true});};
   const [commands, setCommands] = useState(false);
-  const [products, setProducts] = useState<Product[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(false);
+  const offerCatalog=useServerQuery('catalog',signal=>gateway.catalog(chatCode??undefined,signal),{context:chatCode??'',enabled:false});
+  const catalogProducts=offerCatalog.isError?[]:offerCatalog.data?.products??[];
+  const products=[...catalogProducts.filter(p=>p.kind==='feature'&&p.feature_key!=='video_unlock'),...subscriptionOffers(catalogProducts)];
   const [subscriptionStatus,setSubscriptionStatus]=useState('');
   const [resetOpen, setResetOpen] = useState(false);
   const [lightbox, setLightbox] = useState<{id:string;chatCode:string;source:PhotoLightboxSource} | null>(null);
@@ -98,7 +119,7 @@ export function ChatView(props: ChatViewProps) {
       },
     });
   useEffect(() => {
-    setCommands(false); setCommandSheet(null); setResetOpen(false); setLightbox(null);setViewerExtras({}); setNewMessages(false);
+    setCommands(false); setCommandSheet(null);setPanelSubscriptions(null);setPurchaseRequest(null);setResetOpen(false); setLightbox(null);setViewerExtras({}); setNewMessages(false);
   }, [chatCode, loadHistory, refreshGallery]);
   useEffect(() => {
     const dialog = resetRef.current;
@@ -130,7 +151,24 @@ export function ChatView(props: ChatViewProps) {
   const timelineMedia=[...new Map([...current.media,...current.gallery.filter(m=>m.created_at).map(m=>({id:m.media_id,at:m.created_at!,sceneId:m.scene_session_id??null,...(!m.unlocked?{sku:m.sku}:{})}))].map(m=>[m.id,m])).values()].filter(m=>!isPanelChild(m.id,m.sceneId)&&!timelineMessages.some(message=>message.media_kind==='photo'&&message.media_id===m.id));
   const visibleMedia = current.nextBefore && current.messages.length ? timelineMedia.filter(m => m.at >= current.messages[0].created_at) : timelineMedia;
   const ungroupedVideos=current.videoDeliveries.filter(d=>d.status==='delivered'&&d.created_at&&!hasPanel(d)&&!current.messages.some(m=>m.video_delivery_id===d.delivery_id)&&(!current.nextBefore||!current.messages.length||d.created_at>=current.messages[0].created_at));
-  const totalItems = timelineMessages.length + visibleMedia.length + visibleOutgoing.length + ungroupedVideos.length;
+  const timeline=[...timelineMessages.map(message=>({kind:'message' as const,at:message.created_at,message})),
+    ...visibleMedia.map(media=>({kind:'media' as const,at:media.at,media})),
+    ...ungroupedVideos.map(delivery=>({kind:'video' as const,at:delivery.created_at!,delivery}))].sort((a,b)=>a.at.localeCompare(b.at));
+  const photoReplies=new Map<string,Message>();
+  const attachedReplies=new Set<string>();
+  for(let index=1;index<timeline.length;index++){
+    const previous=timeline[index-1],next=timeline[index];
+    if(previous.kind!=='message'||next.kind!=='message')continue;
+    const a=previous.message,b=next.message;
+    if(a.role!=='assistant'||b.role!=='assistant'||!a.scene_session_id||a.scene_session_id!==b.scene_session_id||
+      !Number.isInteger(a.turn_no)||a.turn_no!==b.turn_no)continue;
+    const [photo,reply]=a.media_kind==='photo'?[a,b]:[b,a];
+    if(photo.media_kind!=='photo'||!photo.media_id||photo.text?.trim()||reply.media_kind||!reply.text?.trim())continue;
+    if(photoReplies.has(photo.id)||attachedReplies.has(reply.id))continue;
+    photoReplies.set(photo.id,reply);
+    attachedReplies.add(reply.id);
+  }
+  const totalItems=timeline.length+visibleOutgoing.length;
   const lightboxPhotos=[...new Map([...Object.values(viewerExtras),...authorizedPhotos(current.messages,current.gallery)].map(photo=>[photo.id,photo])).values()].filter(photo=>safeImage(photo.url)).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
   useLayoutEffect(() => {
     const element = historyRef.current;
@@ -161,7 +199,6 @@ export function ChatView(props: ChatViewProps) {
     const code=chatCode;
     setCommands(false);
     setCommandSheet('offers');
-    setProducts([]);
     setSubscriptionStatus('');
     setCatalogLoading(true);
     try {
@@ -170,8 +207,6 @@ export function ChatView(props: ChatViewProps) {
         queryClient.fetchQuery({queryKey:serverKey(scope.owner,language,'entitlements'),queryFn:({signal})=>gateway.entitlements(signal),staleTime:0}).catch(()=>undefined),
       ]);
       if(activeRef.current!==code)return;
-      const features=catalog.products.filter(p=>p.kind==='feature'&&p.feature_key!=='video_unlock');
-      setProducts([...features,...subscriptionOffers(catalog.products)]);
       if(rights?.subscription_active){
         const plan=catalog.products.find(p=>p.sku===rights.subscription_sku);
         setSubscriptionStatus((plan?.title??tr('Подписка','Subscription'))+' · '+tr('Активна','Active'));
@@ -252,6 +287,7 @@ export function ChatView(props: ChatViewProps) {
               <button type="button" onClick={()=>{setCommands(false);setResetOpen(true);}}>{tr('Новая сцена','New scene')}</button>
               <button type="button" onClick={()=>void openOffers()}>{tr('Подписка и оплата','Subscription and payment')}</button>
               <button type="button" onClick={()=>{setCommands(false);setCommandSheet('language');}}>{tr('Язык','Language')}</button>
+              <button type="button" onClick={()=>{setCommands(false);setCommandSheet('report');}}>{reportTitle}</button>
             </div>}
             <button type="button" ref={commandsButton} className="chat-command-button" aria-controls={commands?'chat-actions':undefined} aria-expanded={commands} aria-label={tr('Открыть меню команд', 'Open actions menu')} onClick={()=>setCommands(open=>!open)}><Icon name="more"/></button>
           </div>
@@ -263,25 +299,27 @@ export function ChatView(props: ChatViewProps) {
           nearBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
           if (nearBottom.current) {setNewMessages(false);markVisibleRead();}
         }}>
-          <div className="chat-history-inner chat-thread">
+          <div className="chat-history-inner">
             {current.windowed&&<button className="chat-history-more" onClick={()=>void loadHistory(chatCode,undefined,true)}>{tr("К последним сообщениям","Back to latest messages")}</button>}{current.nextBefore && <button className="chat-history-more" disabled={current.loading} onClick={() => void loadHistory(chatCode, current.nextBefore || undefined)}>{current.loading ? tr('Загружаем…', 'Loading…') : tr('Ранние сообщения ↑', 'Earlier messages ↑')}</button>}
             {!current.loaded && current.loading && <div className="chat-loading" role="status">{tr('Возвращаем вашу историю…', 'Loading your story…')}</div>}
             {current.loaded && !totalItems && <div className="chat-conversation-start"><span>✳</span><p>{tr('Ваша история начинается здесь.', 'Your story begins here.')}</p></div>}
-            {[...timelineMessages.map(message => ({ kind: 'message' as const, at: message.created_at, message })), ...visibleMedia.map(media => ({ kind: 'media' as const, at: media.at, media })),...ungroupedVideos.map(d=>({kind:'video' as const,at:d.created_at!,delivery:d}))].sort((a, b) => a.at.localeCompare(b.at)).map(item => {
-              if(item.kind==='video')return <article key={item.delivery.delivery_id} className="chat-media"><ChatVideo gateway={gateway} deliveryId={item.delivery.delivery_id}/><time>{clock(item.at)}</time></article>;
-              if(item.kind==='message'&&item.message.media_kind==='video'&&item.message.video_delivery_id)return <article key={item.message.id} className="chat-media"><ChatVideo gateway={gateway} deliveryId={item.message.video_delivery_id}/>{item.message.text?.trim()&&<p className="chat-media-text" dir="auto">{item.message.text}</p>}<time>{clock(item.at)}</time></article>;
+            {timeline.map(item => {
+              if(item.kind==='message'&&attachedReplies.has(item.message.id))return null;
+              if(item.kind==='video')return <article key={item.delivery.delivery_id} className="chat-media"><ChatVideo gateway={gateway} deliveryId={item.delivery.delivery_id}/><time dateTime={item.at}>{clock(item.at)}</time></article>;
+              if(item.kind==='message'&&item.message.media_kind==='video'&&item.message.video_delivery_id)return <article key={item.message.id} className="chat-media"><ChatVideo gateway={gateway} deliveryId={item.message.video_delivery_id}/>{item.message.text?.trim()&&<p className="chat-media-text" dir="auto">{item.message.text}</p>}<time dateTime={item.at}>{clock(item.at)}</time></article>;
               if (item.kind === 'message'&&!item.message.media_kind) return <article key={`m-${item.message.id}`} className={`chat-message chat-message-${item.message.role}`}><p dir="auto">{item.message.text}</p><time dateTime={item.at}>{clock(item.at)}</time></article>;
               const mediaId=item.kind==='message'?item.message.media_id!:item.media.id;
               const access = galleryEntry(mediaId,item.kind==='message'?item.message.scene_session_id:item.media.sceneId);
               const deliveries=access?.panel_id?current.videoDeliveries.filter(d=>d.panel_id===access.panel_id&&d.scene_session_id===access.scene_session_id):[];
               const photo = access?.unlocked ? safeImage(access.photo_url) : item.kind==='message'?safeImage(item.message.photo_url):undefined;
+              const reply=item.kind==='message'?photoReplies.get(item.message.id):undefined;
+              const timestamp=reply?.created_at??item.at;
               return <article key={access?.panel_id?`panel-${chatCode}-${access.scene_session_id}-${access.panel_id}`:`media-${mediaId}`} className="chat-media">
-                <PhotoPanelCard gateway={gateway} chatCode={chatCode} sceneSessionId={chat?.scene_session_id??null} mediaId={mediaId} anchor={access?.panel_media_id} photoUrl={photo} text={item.kind==='message'?item.message.text:undefined} access={access} gallery={current.gallery} deliveries={deliveries} storageScope={storagePrefix} videoBusy={videoBusy!==null} onVideoStatus={onVideoStatus} onOpen={(id,url,source)=>{setViewerExtras(old=>({...old,[id]:{id,url,createdAt:item.at}}));setLightbox({id,chatCode,source});}} onUnlock={unlock} onAnimate={state=>void animatePhoto(state)} onPurchase={r=>openPurchase(r.sku,r.mediaId,r.subscriptionChange,r.animateMediaId,r.videoId)} onChanged={()=>void refreshGallery(chatCode)}/>
-                <time>{clock(item.at)}</time>
+                <PhotoPanelCard gateway={gateway} chatCode={chatCode} sceneSessionId={chat?.scene_session_id??null} mediaId={mediaId} anchor={access?.panel_media_id} photoUrl={photo} text={reply?.text??(item.kind==='message'?item.message.text:undefined)} timestamp={timestamp} timeLabel={clock(timestamp)} access={access} gallery={current.gallery} deliveries={deliveries} storageScope={storagePrefix} videoBusy={videoBusy!==null} onVideoStatus={onVideoStatus} onOpen={(id,url,source)=>{setViewerExtras(old=>({...old,[id]:{id,url,createdAt:item.at}}));setLightbox({id,chatCode,source});}} onUnlock={unlock} onAnimate={state=>void animatePhoto(state)} onPurchase={r=>openPurchase(r.sku,r.mediaId,r.subscriptionChange,r.animateMediaId,r.videoId)} onOpenSubscriptions={openPanelSubscriptions} onChanged={()=>void refreshGallery(chatCode)}/>
               </article>;
             })}
-            {visibleOutgoing.map(item => <article key={item.id} className={`chat-message chat-message-user chat-outgoing ${item.status === 'failed' ? 'chat-send-failed' : ''}`}>
-              {!item.matchedMessageId && <p dir="auto">{item.text}</p>}<div className="chat-send-state"><time>{clock(item.createdAt)}</time><span>{item.status === 'failed' ? tr('Отправка не подтверждена', 'Delivery unconfirmed') : item.status === 'sending' ? tr('Отправляем…', 'Sending…') : tr('Доставляется', 'Delivering')}</span>{item.status === 'failed' && <button onClick={() => void transmit(chatCode, item)}>{tr('Повторить', 'Retry')}</button>}</div>
+            {visibleOutgoing.map(item => <article key={item.id} className="chat-message chat-message-user chat-outgoing">
+              {!item.matchedMessageId && <p dir="auto">{item.text}</p>}<div className="chat-send-state"><time dateTime={item.createdAt}>{clock(item.createdAt)}</time><span>{item.status === 'failed' ? tr('Отправка не подтверждена', 'Delivery unconfirmed') : item.status === 'sending' ? tr('Отправляем…', 'Sending…') : tr('Доставляется', 'Delivering')}</span>{item.status === 'failed' && <button onClick={() => void transmit(chatCode, item)}>{tr('Повторить', 'Retry')}</button>}</div>
             </article>)}
             {writer && <div className="chat-typing" role="status" aria-label={tr('Персонаж печатает', 'Character is typing')}><i /><i /><i /></div>}
           </div>
@@ -291,7 +329,7 @@ export function ChatView(props: ChatViewProps) {
           {newMessages && <button className="chat-new-messages" onClick={() => { historyRef.current?.scrollTo({ top: historyRef.current.scrollHeight, behavior: 'smooth' }); nearBottom.current = true; setNewMessages(false); }}>{tr('Новые сообщения ↓', 'New messages ↓')}</button>}
           {!!current.quick?.options.length && current.quick.scene_session_id === chat?.scene_session_id && <div className="chat-quick-replies" aria-label={tr('Быстрые ответы', 'Quick replies')}>{current.quick.options.map((reply, index) => {
             const text = typeof reply === 'string' ? reply : reply.reply_text;
-            return <button key={`${current.quick!.turn_no}-${index}`} onClick={() => send(text)}>{text}</button>;
+            return <button key={`${current.quick!.turn_no}-${index}`} dir="auto" onClick={() => send(text)}>{text}</button>;
           })}</div>}
           <form className="chat-composer" onSubmit={submit}>
             <label className="chat-composer-label"><span className="chat-sr-only">{tr('Твоё сообщение', 'Your message')}</span><textarea dir="auto" ref={composerRef} value={draft} rows={1} maxLength={4000} placeholder={tr('Напиши что-нибудь…', 'Say something…')} onChange={e => { changeDraft(e.target.value); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(e.target.scrollHeight, 132)}px`; }} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia('(pointer: fine)').matches) { e.preventDefault(); send(draft); } }} /></label>
@@ -301,14 +339,28 @@ export function ChatView(props: ChatViewProps) {
         </div>
       </>}
     </div>}
-    {commandSheet==='offers'&&<Sheet title={tr('Подписка и оплата','Subscription and payment')} onClose={closeCommandSheet}>
+    {panelOffers&&<PurchaseFlowSheet variant="profile" title={tr('Подписки','Subscriptions')}
+      {...props.purchaseServices} gateway={gateway} request={purchaseRequest?.chatCode===chatCode?purchaseRequest:null}
+      onClose={closePanelSubscriptions} onBack={()=>setPurchaseRequest(null)} offers={<div className="popup-offer-list">
+      {panelOffers.offers.map(({product,request})=>
+        <OfferButton key={product.sku} product={product} variant="popup" onSelect={()=>setPurchaseRequest(request)}/>)}
+    </div>}/>}
+    {!panelOffers&&commandSheet==='offers'&&chatCode&&<PurchaseFlowSheet title={tr('Подписка и оплата','Subscription and payment')}
+      {...props.purchaseServices} gateway={gateway} request={purchaseRequest?.chatCode===chatCode?purchaseRequest:null}
+      onClose={closeCommandSheet} onBack={()=>setPurchaseRequest(null)} offers={<>
       {subscriptionStatus&&<p className="account-hint">{subscriptionStatus}</p>}
-      {catalogLoading?<p role="status">{tr('Загружаем…','Loading…')}</p>:products.length?products.map(p=>
-        <OfferButton key={p.sku} product={p} actionLabel={p.subscription_action==='upgrade'?tr('Улучшить подписку','Upgrade subscription'):undefined}
-          onSelect={()=>{setCommandSheet(null);openPurchase(p.sku,undefined,p.subscription_action==='upgrade'?'upgrade':undefined);}}/>
-      ):!subscriptionStatus&&<p>{tr('Сейчас нет доступных предложений.','There are no available offers right now.')}</p>}
+      {catalogLoading?<p role="status">{tr('Загружаем…','Loading…')}</p>:products.length?<div className="popup-offer-list">{products.map(p=>
+        <OfferButton key={p.sku} product={p} variant="popup" actionLabel={p.subscription_action==='upgrade'?tr('Улучшить подписку','Upgrade subscription'):undefined}
+          onSelect={()=>setPurchaseRequest({sku:p.sku,chatCode,subscriptionChange:p.subscription_action==='upgrade'?'upgrade':undefined})}/>
+      )}</div>:!subscriptionStatus&&<p>{tr('Сейчас нет доступных предложений.','There are no available offers right now.')}</p>}
+    </>}/>}
+    {!panelOffers&&commandSheet==='language'&&<Sheet title={tr('Язык','Language')} onClose={closeCommandSheet}><div className="account-language">{languages.map(item=><button type="button" key={item.locale} disabled={languageBusy} className={item.locale===language?'selected':''} aria-pressed={item.locale===language} onClick={()=>void changeLanguage(item.locale)}>{item.display_name}{item.locale===language&&<Icon name="check" size={16}/>}</button>)}</div></Sheet>}
+    {!panelOffers&&commandSheet==='report'&&<Sheet variant="profile" title={reportTitle} onClose={closeCommandSheet}>
+      <div className="chat-report-content">
+        <p>{tr('Опиши ситуацию и приложи соответствующие материалы, отправив письмо на нашу почту:','Please describe the situation and include any relevant materials in an email to:')}</p>
+        {config.supportEmail&&<a href={`mailto:${config.supportEmail}`}><bdi dir="ltr">{config.supportEmail}</bdi></a>}
+      </div>
     </Sheet>}
-    {commandSheet==='language'&&<Sheet title={tr('Язык','Language')} onClose={closeCommandSheet}><div className="account-language">{languages.map(item=><button type="button" key={item.locale} disabled={languageBusy} className={item.locale===language?'selected':''} aria-pressed={item.locale===language} onClick={()=>void changeLanguage(item.locale)}>{item.display_name}{item.locale===language&&<Icon name="check" size={16}/>}</button>)}</div></Sheet>}
     <dialog className="chat-dialog" aria-labelledby="reset-scene-title" onClose={()=>commandsButton.current?.focus({preventScroll:true})} ref={resetRef} onCancel={() => setResetOpen(false)} onClick={e => { if (e.target === e.currentTarget) setResetOpen(false); }}>
       <div className="chat-dialog-content"><div className="chat-dialog-title"><h2 id="reset-scene-title">{tr('Новая сцена', 'A new scene')}</h2><button className="chat-icon" onClick={() => setResetOpen(false)} aria-label={tr('Закрыть', 'Close')}>×</button></div><p>{tr('Начни заново с тем же персонажем. Переписка останется в истории.', 'Start again with the same character. Your messages stay in history.')}</p><div className="chat-reset-modes">{(['fast', 'roleplay'] as const).map(mode => <button key={mode} disabled={resetBusy} onClick={() => void resetScene(mode)}>{mode === 'fast' ? tr('Fast','Fast') : tr('Roleplay','Roleplay')}<span>{tr('Начать новую сцену', 'Start a new scene')}</span></button>)}</div><button className="chat-continue" onClick={() => setResetOpen(false)}>{tr('Хочу продолжить текущий диалог', 'Continue this conversation')}</button></div>
     </dialog>

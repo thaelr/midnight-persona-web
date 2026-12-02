@@ -25,7 +25,7 @@
 .catalog-vote-action{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:0;color:var(--type-color-primary);font-size:var(--type-label-size);font-weight:var(--type-label-weight);line-height:var(--type-label-leading);letter-spacing:var(--type-label-tracking);text-align:start}
 .catalog-vote-action>svg:first-child{color:var(--accent)}
 .catalog-vote-action:hover span{text-decoration:underline;text-underline-offset:4px}
-.grid-card .grid-caption{z-index:1;display:block;padding:28px 16px 14px;background:linear-gradient(transparent,rgba(9,7,13,.75));overflow-wrap:anywhere}
+.grid-card .grid-caption{z-index:1;display:block;padding:28px 16px 14px;background:linear-gradient(transparent,color-mix(in srgb,var(--bg) 75%,transparent));overflow-wrap:anywhere}
 .grid-card .grid-caption h2{line-height:1.2}
 .characters-view .catalog-stage.character-grid .catalog-card-motion{transform:none!important;opacity:1!important}
 .characters-view .catalog-stage .catalog-selected{z-index:4}
@@ -70,19 +70,17 @@
 }
 .detail-return-arrow,.detail-return-default,.detail-return-contrast{
  --detail-arrow-glyph-size:26px;
- --detail-return-outline-color:#fff;
+ --detail-return-outline-color:var(--paper);
  --detail-return-shift:-6px;
- border:0;color:#fff;pointer-events:none;transition:opacity 200ms ease-out
+ border:0;color:var(--detail-return-outline-color);pointer-events:none;transition:opacity 200ms ease-out
 }
 :is(.detail-return-arrow,.detail-return-default,.detail-return-contrast):dir(rtl){--detail-return-shift:6px}
 .detail-return-arrow,.detail-return-default{
  position:absolute;inset:0;width:100%;height:100%
 }
-.detail-return-arrow{
- --detail-return-outline-color:var(--paper);
- opacity:0
-}
+.detail-return-arrow{opacity:0}
 .detail-return-contrast{
+ --detail-return-outline-color:#fff;
  position:absolute;z-index:1;mix-blend-mode:difference;
  mask-image:linear-gradient(rgb(0 0 0 / var(--detail-return-presence,1)) 0 0)
 }
@@ -150,7 +148,7 @@
  position:absolute;inset-inline:var(--detail-inset);inset-block-end:var(--detail-inset);
  display:grid;gap:var(--type-gap-story);color:var(--type-color-primary);text-align:start
 }
-.character-gallery-title{display:flex;align-items:flex-start;gap:8px;margin:0;color:#c4b5fd}
+.character-gallery-title{display:flex;align-items:flex-start;gap:8px;margin:0;color:var(--accent)}
 .character-gallery-title>[data-icon=spark]{flex:none;inline-size:1em;block-size:1em;margin-block-start:calc((var(--detail-mode-name-line) - 1em) / 2)}
 .character-gallery-situation{
  margin:0;color:var(--type-color-primary);font-size:var(--type-body-size);font-weight:var(--type-body-weight);line-height:var(--type-body-leading);letter-spacing:var(--type-body-tracking);white-space:pre-line;overflow-wrap:anywhere
@@ -191,12 +189,14 @@
 .detail-mode-with-description{
  min-block-size:calc(25px + var(--detail-mode-name-line) + var(--detail-mode-copy-gap) + var(--detail-mode-description-line))
 }
-.detail-mode-icon{display:block;object-fit:contain}
+.detail-mode-icon{display:block;width:40px;height:40px;background:var(--accent);mask:var(--detail-mode-mask) center / contain no-repeat}
+.detail-mode-icon[data-mode-icon=fast]{--detail-mode-mask:url('/assets/mode-fast.svg')}
+.detail-mode-icon[data-mode-icon=roleplay]{--detail-mode-mask:url('/assets/mode-roleplay.svg')}
 .detail-mode:hover,.detail-mode:focus-visible{background:none;border-bottom-color:var(--line-strong)}
 .detail-mode:disabled{opacity:.46}
 .detail-mode-name{display:block}
 .character-gallery-title,.detail-mode-name{font-size:var(--type-label-size);font-weight:var(--type-label-weight);line-height:var(--detail-mode-name-line);letter-spacing:var(--type-label-tracking);overflow-wrap:anywhere}
-.detail-mode-open{--open-arrow-hover-fill:#c4b5fd;justify-self:end}
+.detail-mode-open{--open-arrow-hover-fill:var(--accent);justify-self:end}
 .detail-mode-open>[data-icon],.detail-mode-open .detail-arrow-cutout{transition:opacity var(--open-arrow-speed) var(--open-arrow-ease),translate var(--open-arrow-speed) var(--open-arrow-ease)}
 @media(hover:hover){
  .detail-mode:hover .detail-mode-description{color:var(--type-color-primary)}

@@ -14,3 +14,10 @@ export async function loadConfig(){
 }
 export function isConfigured(){return Boolean(config.apiBaseUrl&&config.supabaseUrl&&config.supabasePublishableKey);}
 export function safeUrl(value:string|null|undefined){if(!value)return undefined;try{const u=new URL(value,location.origin);return u.protocol==='https:'||u.origin===location.origin?u.href:undefined;}catch{return undefined;}}
+export function safeExternalHttpsUrl(value:string|null|undefined){
+ if(!value)return null;
+ try{
+  const url=new URL(value);
+  return url.protocol==='https:'&&!url.username&&!url.password?url.href:null;
+ }catch{return null;}
+}

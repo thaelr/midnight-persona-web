@@ -1,15 +1,21 @@
 import type {Product} from '../lib/types';
 import {useCopy} from '../lib/localization';
 import {OfferPrice} from './OfferPrice';
+import {Icon} from './Icons';
+import './popup-offer.css';
 
 export function subscriptionOffers(products:Product[],surface:'chat'|'profile'='chat'){
  return products.filter(p=>p.kind==='subscription' && (p.subscription_action==='new' || p.subscription_action==='upgrade' || (surface==='profile' && p.subscription_action==='renew')));
 }
 
-export function OfferButton({product,onSelect,disabled=false,actionLabel}:{product:Product;onSelect:()=>void;disabled?:boolean;actionLabel?:string}){
+export function OfferButton({product,onSelect,disabled=false,actionLabel,variant}:{product:Product;onSelect:()=>void;disabled?:boolean;actionLabel?:string;variant?:'popup'|'inline'}){
  const t=useCopy();
- return <button type="button" className="account-offer" disabled={disabled} onClick={onSelect}>
-  <span><strong>{actionLabel&&<>{actionLabel} · </>}{product.title}</strong>{product.description&&<small>{product.description}</small>}</span>
-  <span>{product.free_available?t('Бесплатно','Free'):product.price||product.upgrade?.price?<OfferPrice product={product}/>:null}<i aria-hidden="true"> ↗</i></span>
+ const title=<>{actionLabel&&`${actionLabel} · `}{product.title}</>;
+ const price=product.free_available?t('Бесплатно','Free'):product.price||product.upgrade?.price?<OfferPrice product={product} variant="popup"/>:null;
+ return <button type="button" className={variant==='inline'?'popup-offer popup-offer--inline':'popup-offer'} data-offer-sku={product.sku} disabled={disabled} onClick={onSelect}>
+  <strong className="popup-offer-title">{title}</strong>
+  <span className="popup-offer-price">{price}</span>
+  <span className="popup-offer-arrow" aria-hidden="true"><Icon name="upRight" size={18}/></span>
+  {product.description&&<small className="popup-offer-description">{product.description}</small>}
  </button>;
 }

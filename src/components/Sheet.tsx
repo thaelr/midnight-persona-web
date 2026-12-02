@@ -1,4 +1,4 @@
-import {useRef,useState,type ReactNode,type SyntheticEvent} from 'react';
+import {useRef,useState,type ReactNode,type Ref,type SyntheticEvent} from 'react';
 import {Drawer} from '@base-ui/react/drawer';
 import {useCopy} from '../lib/localization';
 import {useOverlayBack} from '../lib/overlayBack';
@@ -17,13 +17,15 @@ type RequestClose = (afterClose?:()=>void)=>void;
 type SheetProps = {
  title:string;
  onClose:()=>void;
- children:ReactNode|((requestClose:RequestClose,leaveBeforeNavigation:(next:()=>void)=>void)=>ReactNode);
+ children:ReactNode|((requestClose:RequestClose,leaveBeforeNavigation:(next:()=>void)=>void,open:boolean)=>ReactNode);
  variant?:'profile';
  className?:string;
  blur?:boolean;
+ titleRef?:Ref<HTMLHeadingElement>;
+ checkoutHeader?:{onBack?:()=>void;backRef?:Ref<HTMLButtonElement>};
 };
 
-export function Sheet({title,onClose,children,variant,className,blur=true}:SheetProps){
+export function Sheet({title,onClose,children,variant,className,blur=true,titleRef,checkoutHeader}:SheetProps){
  const t=useCopy();
  const [open,setOpen]=useState(true);
  const closing=useRef(false),closed=useRef(false),close=useRef(onClose),afterClose=useRef<(()=>void)|undefined>(undefined);
@@ -50,8 +52,12 @@ export function Sheet({title,onClose,children,variant,className,blur=true}:Sheet
    <Drawer.Viewport className={`drawer-sheet-viewport${profile?' profile-sheet-viewport':''}`}>
     <Drawer.Popup className={`sheet drawer-sheet${profile?' profile-sheet':''}${className?' '+className:''}`} onPointerDownCapture={guardSwipe} onTouchStartCapture={guardSwipe}>
      <div className="sheet-grip" aria-hidden="true"/>
-     <header><Drawer.Title render={<h2/>}>{title}</Drawer.Title><Drawer.Close className="icon-button" aria-label={t('Закрыть','Close')} data-base-ui-swipe-ignore><Icon name="close" size={profile?18:22}/></Drawer.Close></header>
-     <Drawer.Content className="sheet-content" data-base-ui-swipe-ignore="x">{typeof children==='function'?children(requestClose,leaveBeforeNavigation):children}</Drawer.Content>
+     <header className={checkoutHeader?'sheet-checkout-header':undefined}>
+      <Drawer.Title render={<h2 ref={titleRef} tabIndex={titleRef?-1:undefined} className={checkoutHeader?'sheet-checkout-name':undefined}/>}>{title}</Drawer.Title>
+      {checkoutHeader?.onBack&&<button type="button" ref={checkoutHeader.backRef} className="icon-button sheet-checkout-back" aria-label={t('Назад','Back')} onClick={checkoutHeader.onBack} data-base-ui-swipe-ignore><Icon name="back" size={18}/></button>}
+      <Drawer.Close className="icon-button" aria-label={t('Закрыть','Close')} data-base-ui-swipe-ignore><Icon name="close" size={profile||checkoutHeader?18:22}/></Drawer.Close>
+     </header>
+     <Drawer.Content className="sheet-content" data-base-ui-swipe-ignore="x">{typeof children==='function'?children(requestClose,leaveBeforeNavigation,open):children}</Drawer.Content>
     </Drawer.Popup>
    </Drawer.Viewport>
   </Drawer.Portal></Drawer.VirtualKeyboardProvider>

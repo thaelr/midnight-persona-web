@@ -30,7 +30,7 @@
 .auth-methods .account-row-copy strong {font-size:var(--type-body-size);line-height:var(--type-body-leading);font-weight:var(--type-body-weight);letter-spacing:var(--type-body-tracking)}
 .auth-methods .account-row:disabled {opacity:.55}
 .auth-methods .account-row:focus-visible,.auth-content .auth-text-action:focus-visible,.auth-content .auth-confirm:focus-visible {
-  outline:2px solid var(--profile-popup-accent);
+  outline:2px solid var(--accent);
   outline-offset:-2px;
 }
 .auth-content .auth-note {margin-block-start:16px;font-size:var(--type-supporting-size);line-height:var(--type-supporting-leading);font-weight:var(--type-supporting-weight);letter-spacing:var(--type-supporting-tracking);color:var(--type-color-secondary)}
@@ -44,7 +44,7 @@
   margin-block-start:24px;
 }
 .profile-sheet .auth-field label {display:block}
-.profile-sheet .auth-field input {min-inline-size:0;block-size:48px;caret-color:var(--profile-popup-accent);text-align:start}
+.profile-sheet .auth-field input {min-inline-size:0;block-size:48px;caret-color:var(--accent);text-align:start}
 .profile-sheet .auth-field .auth-otp {
   block-size:56px;
   text-align:center;
@@ -54,7 +54,7 @@
   font-variant-numeric:tabular-nums;
 }
 .auth-form .auth-confirm {margin-block-start:16px}
-.profile-sheet .auth-confirm:not(:disabled) .account-popup-square {color:var(--profile-popup-accent);border-color:var(--profile-popup-accent)}
+.profile-sheet .auth-confirm:not(:disabled) .account-popup-square {color:var(--accent);border-color:var(--accent)}
 .auth-content .auth-error {margin-block-start:8px;color:var(--danger);font-size:var(--type-supporting-size);line-height:var(--type-supporting-leading);font-weight:var(--type-supporting-weight);letter-spacing:var(--type-supporting-tracking)}
 .auth-field .auth-error {margin-block-start:0}
 .auth-secondary-actions {display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;margin-block-start:12px}

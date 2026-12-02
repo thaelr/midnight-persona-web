@@ -49,7 +49,7 @@ test('local-integrated: catalog, actual chat queue, active-only polling and relo
  await page.waitForTimeout(1500);expect(Object.keys(counts).some(p=>/\/(events|messages|media)$/.test(p))).toBe(false);
  await page.getByRole('button',{name:/Neutral character 1/}).first().click();
  const start=page.waitForResponse(r=>r.url()===f.gateway+'/web/chats'&&r.request().method()==='POST');
- await page.locator('button.detail-mode').filter({has:page.locator('img[src$="mode-roleplay.svg"]')}).click();
+ await page.locator('button.detail-mode').filter({has:page.locator('[data-mode-icon=roleplay]')}).click();
  const response=await start;expect(response.status()).toBe(202);
  expect(response.request().postDataJSON().scene_mode).toBe('roleplay');
  const created=await response.json();expect(created.operation.status).toBe('accepted');

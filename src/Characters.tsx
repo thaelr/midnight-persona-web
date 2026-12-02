@@ -91,7 +91,7 @@ function DetailBackButton({label,onClick,animation}:{label:string;onClick:()=>vo
 }
 function ModeAction({icon,name,hint,busy,onClick}:{icon:'fast'|'roleplay';name:string;hint?:string;busy:boolean;onClick:()=>void}){
  return <button className={hint?'detail-mode detail-mode-with-description':'detail-mode'} disabled={busy} onClick={onClick}>
-  <img className="detail-mode-icon" src={`/assets/mode-${icon}.svg`} alt="" width={40} height={40}/>
+  <span className="detail-mode-icon" data-mode-icon={icon} aria-hidden="true"/>
   <span className="detail-mode-copy">
    <span className="detail-mode-name">{name}</span>
    {hint&&<span className="detail-mode-description">{hint}</span>}
