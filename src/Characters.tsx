@@ -459,7 +459,7 @@ export function Characters(p:Props){
  {current?<CatalogScreen key={`detail-${current.character_i}`} className="character-detail catalog-detail" screenRef={detailScreen} entering={Boolean(visit.handoff?.opening)} onEscape={back}>
   <div className="detail-column">
    <div className="detail-gallery-block">
-    <DetailBackButton label={t('Назад к выбору','Back to characters')} animation={fade} onClick={back}/>
+    <DetailBackButton label={t('К девушкам','Back to characters')} animation={fade} onClick={back}/>
     <motion.div ref={gallery} className="character-gallery" data-shared-transition={sharedPhoto?'true':'false'} data-gallery-index={photoIndex} data-gallery-count={photoCount} data-gallery-moving={galleryMoving?'true':'false'} onPointerDown={galleryPointerDown} onPan={galleryPan} onPanEnd={galleryPanEnd} onPointerCancel={galleryCancel}>
      <div className="character-gallery-stack">
       {layers.map((url,index)=><GalleryLayer key={`${current.character_i}-${index}`} character={current} url={url} index={index} count={layers.length} position={galleryPosition} width={galleryWidth} axis={axis} front={index===frontLayer} layoutId={visit.handoff?.layoutId&&url===origin.current?.url?galleryPhotoId(current.character_i,visit.handoff.layoutId,visit.number,index):undefined}/>)}

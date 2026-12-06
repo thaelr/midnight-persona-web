@@ -82,7 +82,7 @@
   "Every encounter is a story of its own.": "لكل لقاء قصته.",
   "Expand conversations": "توسيع قائمة المحادثات",
   "Expired": "منتهي الصلاحية",
-  "Explore characters": "العودة إلى الفتيات",
+  "Explore characters": "تصفّح الفتيات",
   "Explore the interface": "استكشف الواجهة",
   "Fictional characters. AI-generated conversations. · 18+": "فتيات خياليات ومحادثات يولّدها الذكاء الاصطناعي. · +18",
   "follow the feeling": "اتبع إحساسك",
@@ -405,7 +405,6 @@
   "An account keeps your credits, subscription and unlocked content saved.": "يتطلب الشراء إنشاء حساب. سيبقى رصيدك واشتراكك والمحتوى الذي فتحته محفوظًا",
   "Welcome gift": "هدية عند التسجيل",
   "{count} free messages every day.": "{count} رسالة مجانية كل يوم",
-  "Explore girls": "تصفّح الفتيات",
   "product_types": {
     "base": {
       "title": "Midnight · {days} يومًا",

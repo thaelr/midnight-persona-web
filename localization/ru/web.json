@@ -18,7 +18,7 @@
   "AI CONVERSATION SIMULATOR": "СИМУЛЯТОР ОБЩЕНИЯ С ВИРТУАЛЬНЫМИ ДЕВУШКАМИ",
   "All the personal things, in one place.": "Всё личное — в одном месте.",
   "Animate photo": "Оживить фото",
-  "Back to characters": "Назад к выбору",
+  "Back to characters": "К девушкам",
   "Back to latest messages": "К последним сообщениям",
   "Back to sign-in": "Ко входу",
   "Before we meet": "Прежде чем познакомимся",
@@ -82,7 +82,7 @@
   "Every encounter is a story of its own.": "Каждая встреча — отдельная история.",
   "Expand conversations": "Развернуть список чатов",
   "Expired": "Истекла",
-  "Explore characters": "К девушкам",
+  "Explore characters": "Посмотреть девушек",
   "Explore the interface": "Посмотреть интерфейс",
   "Fictional characters. AI-generated conversations. · 18+": "Вымышленные девушки. Ответы создаются ИИ. · 18+",
   "follow the feeling": "выбирай сердцем",
@@ -405,7 +405,6 @@
   "An account keeps your credits, subscription and unlocked content saved.": "Покупки доступны после регистрации. Твой баланс, подписка и открытый контент сохранятся",
   "Welcome gift": "В подарок за регистрацию",
   "{count} free messages every day.": "{count} бесплатных сообщений каждый день",
-  "Explore girls": "Посмотреть девушек",
   "product_types": {
     "base": {
       "title": "Midnight · {days} дней",

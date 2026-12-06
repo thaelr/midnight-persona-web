@@ -923,6 +923,7 @@ export interface components {
             original_price: components["schemas"]["Money"] | null;
             promo_key: string | null;
             subscription_days?: number;
+            duration_days?: number;
             feature_key?: string;
             providers: string[];
             /** @enum {string} */

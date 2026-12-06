@@ -67,6 +67,13 @@ export function PanelAccess({gateway,chatCode,sceneId,availability,busy,onAnimat
   return ()=>observer.disconnect();
  },[activeBranch]);
  if(!canChat&&!video&&!catalog.isError)return null;
+ const panelTitle=(product:Product,kind:Branch)=>{
+  const type=product.purchase_variant==='scene_unlock_upgrade'?'scene_unlock_upgrade':product.feature_key;
+  if(!type)return product.title;
+  const contextual=productTypeCopy(language,copies.web,type)?.panel?.[kind];
+  const days=product.duration_days??product.subscription_days;
+  return contextual&&days!=null?fillDays(contextual,days)??product.title:product.title;
+ };
  return <div className="panel-access" ref={root} onKeyDown={event=>{
    if(event.key!=='Escape'||!activeBranch)return;
    event.preventDefault();event.stopPropagation();
@@ -77,13 +84,6 @@ export function PanelAccess({gateway,chatCode,sceneId,availability,busy,onAnimat
    :(videoProducts.length>0||(!canChat&&canSubscribe))&&renderBranch('video',t('Оживить фото','Animate photo')))}
   {catalog.isError&&<button type="button" className="panel-action" onClick={()=>void catalog.refetch()}>{t('Обновить предложения','Refresh offers')} <span aria-hidden="true">↻</span></button>}
  </div>;
- const panelTitle=(product:Product,kind:Branch)=>{
-  const type=product.purchase_variant==='scene_unlock_upgrade'?'scene_unlock_upgrade':product.feature_key;
-  if(!type)return product.title;
-  const contextual=productTypeCopy(language,copies.web,type)?.panel?.[kind];
-  const days=(product as Product&{duration_days?:number}).duration_days??product.subscription_days;
-  return contextual&&days!=null?fillDays(contextual,days)??product.title:product.title;
- };
  function renderBranch(kind:Branch,label:string){
   const expanded=activeBranch===kind;
   const choices=kind==='chat'?[scene,pass].filter((p):p is Product=>!!p):videoProducts;
