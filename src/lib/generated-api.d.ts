@@ -713,6 +713,8 @@ export interface components {
             /** Format: uuid */
             video_delivery_id?: string;
             photo_url?: string | null;
+            /** @enum {string} */
+            opening_part?: "exposition" | "photo" | "greeting";
             client_message_id?: string;
         };
         /** @description Durable event snapshots refresh canonical history. A completed delivery event carries a stable video message ID; repeated access never creates another event. */
@@ -768,6 +770,7 @@ export interface components {
         };
         /** @description Chronological shared text/photo/video history projected from existing message and successful delivery journals. Stable IDs deduplicate event refreshes; opaque versioned cursors preserve database timestamp precision. Pending delivery recovery is exposed by the existing media endpoint. event_cursor and quick_replies are read in the same repeatable-read snapshot. After a cursor gap, rebase to this high-water mark and reconcile saved operations. */
         History: {
+            scene_session_id?: string | null;
             messages: components["schemas"]["Message"][];
             next_before: string | null;
             event_cursor: string;

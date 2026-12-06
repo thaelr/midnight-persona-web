@@ -5,14 +5,14 @@ import type {Message, History, WebEvent, MediaAccess} from '../src/lib/types';
 
 const at = '2026-01-01T00:00:00Z';
 function row(id: string, client?: string): Message {
-  return {id, text:'again', role:'user', source:'web', scene_session_id:null, turn_no:1, created_at:at, client_message_id:client};
+  return {id, text:'again', role:'user', source:'web', scene_session_id:'a', turn_no:1, created_at:at, client_message_id:client};
 }
 function page(messages: Message[], cursor: string): History {
   return {messages, next_before:null, event_cursor:cursor, quick_replies:null};
 }
 
 test('lost acknowledgement reconciles by original client ID even when text is identical', () => {
-  const start = {...fresh(), outgoing: ['a', 'b'].map(id => ({id, text:'again', createdAt:at, status:'failed' as const}))};
+  const start = {...fresh(), outgoing: ['a', 'b'].map(id => ({id, text:'again', scene_session_id:'a', createdAt:at, status:'failed' as const}))};
   const message = row('42', 'b');
   const first = applyHistory(start, page([message], '7'));
   const replay = applyConversationEvent(first, {type:'message', data:message, cursor:'7', created_at:at}, true);
@@ -38,19 +38,21 @@ test('addressed offers and grants merge by scene and media, preserving the origi
  const foreign={...offer,data:{...offer.data,panel_id:'15',scene_session_id:'b'}};
  const opened:MediaAccess={unlocked:true,media_kind:'photo',media_id:'photo',photo_url:'https://media.test/photo',
   scene_session_id:'a',panel_id:'14'};
- const pending=applyConversationEvent(applyConversationEvent(fresh(),foreign,true),offer,true);
- assert.deepEqual(pending.gallery.map(x=>x.unlocked),[false,false]);
+ const active={...fresh(),sceneSessionId:'a',loaded:true};
+ assert.strictEqual(applyConversationEvent(active,foreign,true),active);
+ const pending=applyConversationEvent(active,offer,true);
+ assert.deepEqual(pending.gallery.map(x=>x.unlocked),[false]);
  assert.equal(pending.media.length,0);
  const state=applyPhotoAccess(pending,opened);
  const replay=applyConversationEvent(state,offer,true);
  const row=replay.gallery.find(item=>item.scene_session_id==='a');
  assert.ok(row?.unlocked);assert.equal(row.photo_url,opened.photo_url);
  assert.equal(row.anchor_message_id,'t:8');assert.equal(row.panel_media_id,'root');assert.equal(row.created_at,at);
- assert.equal(replay.gallery.find(item=>item.scene_session_id==='b')?.unlocked,false);
+ assert.ok(!replay.gallery.some(item=>item.scene_session_id==='b'));
  const fromEvent=applyConversationEvent(pending,{...offer,type:'media_unlocked',data:{...offer.data,photo_url:opened.photo_url}},true);
  assert.deepEqual(fromEvent.gallery,replay.gallery);
  const legacy={...offer,data:{...offer.data,anchor_message_id:undefined}};
- assert.equal(addressedPhoto(legacy),undefined);assert.equal(applyConversationEvent(fresh(),legacy,true).media.length,1);
+ assert.equal(addressedPhoto(legacy),undefined);assert.equal(applyConversationEvent(active,legacy,true).media.length,1);
 });
 
 test('an in-flight gallery read preserves newer confirmations; an authoritative later read can revoke them',()=>{
@@ -85,4 +87,22 @@ test('panel metadata arriving after a gallery read starts cannot reauthorize a r
  assert.deepEqual(reconcileGallery(enriched.gallery,started.gallery,[]),[]);
  const changed=applyPhotoAccess(started,{...grant,photo_url:'https://media.test/new'});
  assert.deepEqual(reconcileGallery(changed.gallery,started.gallery,[locked]),changed.gallery);
+});
+
+
+test('a scene confirmation rebases display without losing owned gallery or operation recovery',()=>{
+ const owned={unlocked:true as const,media_id:'old-photo',media_kind:'photo' as const,scene_session_id:'a',photo_url:'https://media.test/old'};
+ const previous={...applyHistory(fresh(),{...page([row('old')],'4'),next_before:'older'}),
+   gallery:[owned],operations:{skip:{status:'accepted',action:'reset'}}};
+ const status=(status:'completed'|'failed')=>({type:'operation_status' as const,data:{
+   operation_id:'skip',event_id:'skip',action:'reset' as const,status,error_code:null},cursor:'5',created_at:at});
+ assert.deepEqual(applyConversationEvent(previous,status('failed'),true).messages,previous.messages);
+ const changed=applyConversationEvent(previous,{type:'scene',data:{scene_session_id:'b',scene_mode:'fast',character_i:1,turn_no:1,scene_turn_no:-1},cursor:'6',created_at:at},true);
+ assert.equal(changed.sceneSessionId,'b');assert.equal(changed.nextBefore,null);assert.deepEqual(changed.messages,[]);
+ assert.deepEqual(changed.gallery,[owned]);assert.strictEqual(changed.operations,previous.operations);
+ const snapshot=applyHistory(changed,{...page([{...row('new'),scene_session_id:'b'}],'8'),scene_session_id:'b'},undefined,true);
+ assert.deepEqual(applyHistory(snapshot,{...page([row('late')],'9'),scene_session_id:'a'},'old-cursor').messages,snapshot.messages);
+ assert.strictEqual(applyConversationEvent(snapshot,{type:'message',data:row('late'),cursor:'9',created_at:at},true),snapshot);
+ const recovered=applyConversationEvent(snapshot,status('completed'),true);
+ assert.equal(recovered.operations.skip?.status,'completed');assert.equal(recovered.cursor,'8');
 });

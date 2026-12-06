@@ -309,3 +309,62 @@ test('G4 visible Web checkout accepts a signed local notification once and resto
  const bundle=await page.locator('script[type=module][src]').first().getAttribute('src');
  writeFileSync(resolve(evidenceRoot,'g4-browser.json'),JSON.stringify({boundary:'Browser / HTTP Gateway / PostgreSQL. Hosted checkout and NOWPayments transport are local fixtures.',bundle,purchase_id:id,provider:created.provider,sku:created.sku,price:created.price,token_before:'active',early_grant:false,bad_signature_status:401,checkout_creates:creates,valid_notifications:3,status_after_reload:row.status,token_after:row.token_status,subscription_until:row.subscription_until},null,2));
 });
+
+test('native Web opening and reset show only the active scene and retain acquired photos',async({context,page,request})=>{
+ test.skip(process.env.LOCAL_FIXTURE_WEB_OPENING!=='1');
+ test.setTimeout(45_000);
+ const {f,headers}=await realApp(context);
+ const storage='https://scene-assets.example.test/storage/v1/object/public';
+ await context.route(storage+'/**',route=>route.fulfill({contentType:'image/svg+xml',
+  body:'<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"><rect width="80" height="60" fill="#7050a0"/></svg>'}));
+ const oldPath=storage+'/scenestarts/vivian_roleplay_scenestart.webp';
+ const newPath=storage+'/scenestarts/Vivian_fast_scenestart.webp';
+ const opening=async(exposition:string,greeting:string,path:string)=>{
+  const log=page.getByRole('log');
+  await expect(log.getByText(exposition,{exact:true})).toBeVisible();
+  const image=log.locator('img').filter({visible:true}).first();
+  await expect(image).toHaveAttribute('src',path);
+  await expect.poll(()=>image.evaluate((element:HTMLImageElement)=>element.complete&&element.naturalWidth>0)).toBe(true);
+  await expect(log.getByText(greeting,{exact:true})).toBeVisible();
+  await expect(page.getByLabel('Quick replies').getByRole('button')).toHaveCount(3);
+  const order=await log.locator('article').evaluateAll(items=>items.slice(0,3).map(item=>item.querySelector('img')?.getAttribute('src')??item.querySelector('p')?.textContent));
+  expect(order).toEqual([exposition,path,greeting]);
+ };
+ await page.setViewportSize({width:390,height:720});
+ await page.goto('/#characters');
+ await page.getByRole('button',{name:/Vivian/}).first().click();
+ await page.locator('button.detail-mode').filter({has:page.locator('[data-mode-icon=roleplay]')}).click();
+ await opening('The path passes a quiet garden.','Shall we walk through the garden?',oldPath);
+ const code=new URL(page.url()).hash.split('/').at(-1);
+ const base=f.gateway+'/web/chats/'+code;
+ const readHistory=async()=>(await request.get(base+'/messages',{headers})).json();
+ const original=await readHistory();
+ const text='The trees look quiet today.';
+ await page.getByRole('textbox').fill(text);
+ await page.getByRole('button',{name:'Send message'}).click();
+ await expect.poll(async()=>(await readHistory()).messages.some((message:{role:string;opening_part?:string})=>message.role==='assistant'&&!message.opening_part),{timeout:15_000}).toBe(true);
+ await page.getByRole('button',{name:'Open actions menu'}).click();
+ await page.getByRole('button',{name:'New scene',exact:true}).click();
+ await expect(page.getByRole('dialog')).toContainText('Your current chat history will be deleted');
+ await page.getByRole('button',{name:'Turn up the heat'}).click();
+ await opening('The fountain is just ahead.','Shall we stop by the fountain?',newPath);
+ const current=await readHistory();
+ expect(current.scene_session_id).not.toBe(original.scene_session_id);
+ const gallery=await (await request.get(base+'/media',{headers})).json();
+ expect(gallery.media).toEqual(expect.arrayContaining([
+  expect.objectContaining({unlocked:true,scene_session_id:original.scene_session_id,photo_url:oldPath}),
+  expect.objectContaining({unlocked:true,scene_session_id:current.scene_session_id,photo_url:newPath}),
+ ]));
+ await expect(page.getByRole('log').getByText(text)).toHaveCount(0);
+ await expect(page.getByRole('log').getByText('The path passes a quiet garden.')).toHaveCount(0);
+ await expect(page.getByRole('log').locator('img[src="'+oldPath+'"]')).toHaveCount(0);
+ await page.getByRole('button',{name:'Open photo'}).click();
+ const viewer=page.getByRole('dialog');
+ await expect(viewer.locator('img')).toHaveAttribute('src',newPath);
+ await viewer.getByRole('button',{name:'Previous photo'}).click();
+ await expect(viewer.locator('img')).toHaveAttribute('src',oldPath);
+ await page.reload();
+ await opening('The fountain is just ahead.','Shall we stop by the fountain?',newPath);
+ await expect(page.getByRole('log').getByText(text)).toHaveCount(0);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});

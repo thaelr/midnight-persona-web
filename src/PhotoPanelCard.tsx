@@ -15,7 +15,7 @@ import {OpenArrow} from './components/ArrowButton';
 import {usePhotoPanel} from './lib/usePhotoPanel';
 import {usePanelVideoDelivery,pendingDelivery} from './lib/usePanelVideoDelivery';
 
-type Props={gateway:Gateway;chatCode:string;sceneSessionId:string|null;mediaId:string;anchor?:string;photoUrl?:string;text?:string;timestamp:string;timeLabel:string;access?:Gallery['media'][number];gallery:Gallery['media'];deliveries:VideoDelivery[];storageScope:string|null;videoBusy:boolean;onVideoStatus:(message:string|null)=>void;onOpen:(id:string,url:string,source:PhotoLightboxSource)=>void;directPurchase?:PurchaseRequest|null;onUnlock:(id:string,sku:string)=>Promise<void>;onAnimate:(state:VideoAvailability)=>void;onPurchase:(request:PurchaseRequest)=>void;onOpenSubscriptions:OpenPanelSubscriptions;onChanged:()=>void};
+type Props={gateway:Gateway;chatCode:string;sceneSessionId:string|null;mediaId:string;anchor?:string;photoUrl?:string;openingPhoto?:boolean;text?:string;timestamp:string;timeLabel:string;access?:Gallery['media'][number];gallery:Gallery['media'];deliveries:VideoDelivery[];storageScope:string|null;videoBusy:boolean;onVideoStatus:(message:string|null)=>void;onOpen:(id:string,url:string,source:PhotoLightboxSource)=>void;directPurchase?:PurchaseRequest|null;onUnlock:(id:string,sku:string)=>Promise<void>;onAnimate:(state:VideoAvailability)=>void;onPurchase:(request:PurchaseRequest)=>void;onOpenSubscriptions:OpenPanelSubscriptions;onChanged:()=>void};
 
 export function PhotoPanelCard(p:Props){
  // Each panel owns its requests, timers, manual selection and media permissions.

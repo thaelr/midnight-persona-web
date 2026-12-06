@@ -53,6 +53,7 @@ const sceneModeLabels={
   en:{fast:'Turn up the heat',roleplay:'Let the story unfold'},
   ar:{fast:'خلّها أسخن',roleplay:'عش القصة'},
 };
+const openingOrder={exposition:0,photo:1,greeting:2};
 export function ChatView(props: ChatViewProps) {
   const { gateway, characters, chats, chatCode, onOpenChat, onClose, notify, onVideoStatus, onPurchase, onRefreshChats, language = 'ru', storageScope } = props;
   useEffect(()=>{onVideoStatus(null);return()=>onVideoStatus(null);},[chatCode,onVideoStatus]);
@@ -87,10 +88,11 @@ export function ChatView(props: ChatViewProps) {
   const appliedResume = useRef<string|null>(null);
   const prepend = useRef<{ code: string; height: number; top: number } | null>(null);
   const lastRenderedCode = useRef<string | null>(null);
+  const renderedScene = useRef<string | null>(null);
   const mediaBusy = useRef(new Set<string>());
   const mediaRequestIds = useRef<Record<string, string>>({});
 
-  const {current, threads, storagePrefix, writer, draft, changeDraft, resetBusy, resetScene, markVisibleRead,
+  const {current, threads, storagePrefix, writer, draft, changeDraft, resetBusy, resetPending, resetScene, markVisibleRead,
     loadHistory, refreshGallery, mediaRequest, wake, transmit, send, continuing, setContinuing, modeNotice, setModeNotice, reconnect,
     hasReturnedDraft, editReturned} =
     useConversation({gateway, chatCode, chats, storageScope, language, notify, onRefreshChats,
@@ -128,12 +130,17 @@ export function ChatView(props: ChatViewProps) {
   // The open conversation reuses the clean shot of the list row, not the API portrait.
   const portraitGallery = character ? profileGallery(character) : [];
   const portrait = safeImage(portraitGallery[1] ?? portraitGallery[0]);
-  const visibleOutgoing = current.accessDenied?[]:current.outgoing.filter(o => !o.matchedMessageId);
+  const scene=current.sceneSessionId;
+  const inScene=(id:string|null|undefined)=>scene!==null&&id===scene;
+  const visibleOutgoing = current.accessDenied?[]:current.outgoing.filter(o => inScene(o.scene_session_id)&&!o.matchedMessageId);
+  const sceneMessages=current.messages.filter(m=>inScene(m.scene_session_id));
+  const sceneGallery=current.gallery.filter(m=>inScene(m.scene_session_id));
+  const sceneDeliveries=current.videoDeliveries.filter(d=>inScene(d.scene_session_id));
   // The gallery also feeds the lightbox. Group only the conversation cards by their owned panel.
   const galleryEntry=(id:string,scene:string|null|undefined)=>current.gallery.find(m=>m.media_id===id&&m.scene_session_id===scene);
   // A Web offer belongs to its saved reply, even when the event arrives first or its reply is paged out.
   const anchoredPanels=new Map<string,Gallery['media'][number]>();
-  for(const entry of current.gallery){
+  for(const entry of sceneGallery){
     if(!entry.anchor_message_id||!entry.scene_session_id||!entry.panel_id)continue;
     const key=JSON.stringify([entry.scene_session_id,entry.panel_id]);
     if(!anchoredPanels.has(key)||entry.media_id===entry.panel_media_id)anchoredPanels.set(key,entry);
@@ -145,23 +152,26 @@ export function ChatView(props: ChatViewProps) {
   }
   const isPanelChild=(id:string,scene:string|null|undefined)=>{
     const entry=galleryEntry(id,scene);
-    return Boolean(entry?.anchor_message_id||(entry?.panel_id&&entry.panel_media_id!==id&&current.gallery.some(m=>m.media_id===entry.panel_media_id&&m.panel_id===entry.panel_id&&m.scene_session_id===entry.scene_session_id)));
+    return Boolean(entry?.anchor_message_id||(entry?.panel_id&&entry.panel_media_id!==id&&sceneGallery.some(m=>m.media_id===entry.panel_media_id&&m.panel_id===entry.panel_id)));
   };
-  const hasPanel=(d:VideoDelivery)=>anchoredPanels.has(JSON.stringify([d.scene_session_id,d.panel_id]))||Boolean(d.panel_id&&d.requested_photo_uuid&&current.gallery.some(m=>m.media_id===m.panel_media_id&&m.panel_id===d.panel_id&&m.scene_session_id===d.scene_session_id&&(!current.nextBefore||!current.messages.length||(m.created_at&&m.created_at>=current.messages[0].created_at)||current.messages.some(row=>row.media_id===m.media_id&&row.scene_session_id===m.scene_session_id))));
-  const timelineMessages=current.messages.filter(m=>!(m.media_kind==='photo'&&m.media_id&&isPanelChild(m.media_id,m.scene_session_id))&&!(m.media_kind==='video'&&current.videoDeliveries.some(d=>d.delivery_id===m.video_delivery_id&&hasPanel(d))));
-  const timelineMedia=[...new Map([...current.media,...current.gallery.filter(m=>m.created_at).map(m=>({id:m.media_id,at:m.created_at!,sceneId:m.scene_session_id??null,...(!m.unlocked?{sku:m.sku}:{})}))].map(m=>[m.id,m])).values()].filter(m=>!isPanelChild(m.id,m.sceneId)&&!timelineMessages.some(message=>message.media_kind==='photo'&&message.media_id===m.id));
-  const visibleMedia = current.nextBefore && current.messages.length ? timelineMedia.filter(m => m.at >= current.messages[0].created_at) : timelineMedia;
-  const ungroupedVideos=current.videoDeliveries.filter(d=>d.status==='delivered'&&d.created_at&&!hasPanel(d)&&!current.messages.some(m=>m.video_delivery_id===d.delivery_id)&&(!current.nextBefore||!current.messages.length||d.created_at>=current.messages[0].created_at));
+  const hasPanel=(d:VideoDelivery)=>anchoredPanels.has(JSON.stringify([d.scene_session_id,d.panel_id]))||Boolean(d.panel_id&&d.requested_photo_uuid&&sceneGallery.some(m=>m.media_id===m.panel_media_id&&m.panel_id===d.panel_id&&(!current.nextBefore||!sceneMessages.length||(m.created_at&&m.created_at>=sceneMessages[0].created_at)||sceneMessages.some(row=>row.media_id===m.media_id))));
+  const timelineMessages=sceneMessages.filter(m=>m.opening_part||(!(m.media_kind==='photo'&&m.media_id&&isPanelChild(m.media_id,m.scene_session_id))&&!(m.media_kind==='video'&&sceneDeliveries.some(d=>d.delivery_id===m.video_delivery_id&&hasPanel(d)))));
+  const timelineMedia=[...new Map([...current.media.filter(m=>inScene(m.sceneId)),...sceneGallery.filter(m=>m.created_at).map(m=>({id:m.media_id,at:m.created_at!,sceneId:m.scene_session_id??null,...(!m.unlocked?{sku:m.sku}:{})}))].map(m=>[m.id,m])).values()].filter(m=>!isPanelChild(m.id,m.sceneId)&&!timelineMessages.some(message=>message.media_kind==='photo'&&message.media_id===m.id));
+  const visibleMedia = current.nextBefore && sceneMessages.length ? timelineMedia.filter(m => m.at >= sceneMessages[0].created_at) : timelineMedia;
+  const ungroupedVideos=sceneDeliveries.filter(d=>d.status==='delivered'&&d.created_at&&!hasPanel(d)&&!sceneMessages.some(m=>m.video_delivery_id===d.delivery_id)&&(!current.nextBefore||!sceneMessages.length||d.created_at>=sceneMessages[0].created_at));
   const timeline=[...timelineMessages.map(message=>({kind:'message' as const,at:message.created_at,message})),
     ...visibleMedia.map(media=>({kind:'media' as const,at:media.at,media})),
-    ...ungroupedVideos.map(delivery=>({kind:'video' as const,at:delivery.created_at!,delivery}))].sort((a,b)=>a.at.localeCompare(b.at));
+    ...ungroupedVideos.map(delivery=>({kind:'video' as const,at:delivery.created_at!,delivery}))].sort((a,b)=>{
+      const rank=(item:typeof a)=>item.kind==='message'&&item.message.opening_part?openingOrder[item.message.opening_part]:3;
+      return rank(a)-rank(b)||a.at.localeCompare(b.at);
+    });
   const photoReplies=new Map<string,Message>();
   const attachedReplies=new Set<string>();
   for(let index=1;index<timeline.length;index++){
     const previous=timeline[index-1],next=timeline[index];
     if(previous.kind!=='message'||next.kind!=='message')continue;
     const a=previous.message,b=next.message;
-    if(a.role!=='assistant'||b.role!=='assistant'||!a.scene_session_id||a.scene_session_id!==b.scene_session_id||
+    if(a.opening_part||b.opening_part||a.role!=='assistant'||b.role!=='assistant'||!a.scene_session_id||a.scene_session_id!==b.scene_session_id||
       !Number.isInteger(a.turn_no)||a.turn_no!==b.turn_no)continue;
     const [photo,reply]=a.media_kind==='photo'?[a,b]:[b,a];
     if(photo.media_kind!=='photo'||!photo.media_id||photo.text?.trim()||reply.media_kind||!reply.text?.trim())continue;
@@ -178,7 +188,11 @@ export function ChatView(props: ChatViewProps) {
     const panel=galleryEntry(extra.ownerMediaId,extra.scene);
     return panel?panel.unlocked:current.messages.some(m=>m.media_id===extra.ownerMediaId&&m.scene_session_id===extra.scene&&m.photo_url);
   });
-  const lightboxPhotos=[...new Map([...supplementalPhotos,...authorizedPhotos(current.messages,current.gallery)].map(photo=>[photo.id,photo])).values()].filter(photo=>safeImage(photo.url)).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
+  const selectedOpening=lightbox&&sceneMessages.find(message=>message.opening_part==='photo'&&
+    message.media_id===lightbox.id&&message.scene_session_id===lightbox.scene&&safeImage(message.photo_url)===lightbox.source.url);
+  const photos=authorizedPhotos(sceneMessages,current.gallery);
+  if(selectedOpening?.photo_url&&lightbox)photos.push({id:lightbox.id,url:selectedOpening.photo_url,createdAt:selectedOpening.created_at});
+  const lightboxPhotos=[...new Map([...supplementalPhotos,...photos].map(photo=>[photo.id,photo])).values()].filter(photo=>safeImage(photo.url)).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
   const selectedAccess=lightbox?galleryEntry(lightbox.id,lightbox.scene):undefined;
   const presentInViewer=selectedAccess?.unlocked!==false&&lightboxPhotos.some(photo=>photo.id===lightbox?.id);
   useEffect(()=>{
@@ -189,10 +203,18 @@ export function ChatView(props: ChatViewProps) {
     const element = historyRef.current;
     if (!chatCode) {
       lastRenderedCode.current=null;
+      renderedScene.current=null;
       lastOpened.current?.focus({preventScroll:true});
       return;
     }
     if (!element) return;
+    if(current.loaded&&lastRenderedCode.current===chatCode&&renderedScene.current!==scene){
+      renderedScene.current=scene;prepend.current=null;setNewMessages(false);
+      element.scrollTop=0;
+      nearBottom.current=element.scrollHeight-element.clientHeight<96;
+      return;
+    }
+    if(current.loaded)renderedScene.current=scene;
     const resumed=props.resumedPosition;
     if(resumed?.code===chatCode && resumed.id!==appliedResume.current && current.loaded){
       element.scrollTop=resumed.top;lastRenderedCode.current=chatCode;appliedResume.current=resumed.id;
@@ -206,7 +228,7 @@ export function ChatView(props: ChatViewProps) {
     } else if (prepend.current?.code === chatCode) {
       element.scrollTop = prepend.current.top + element.scrollHeight - prepend.current.height; prepend.current = null;
     } else if (nearBottom.current) element.scrollTop = element.scrollHeight;
-  }, [chatCode, totalItems, current.loaded, writer, props.resumedPosition]);
+  }, [chatCode, scene, totalItems, current.loaded, writer, props.resumedPosition]);
 
   function submit(e: FormEvent) { e.preventDefault(); send(draft); }
   function openOffers() {
@@ -240,7 +262,7 @@ export function ChatView(props: ChatViewProps) {
     } catch (error) {
       if(!owner.isCurrent())return;
       const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
-      if (['payment_provider_required','provider_required','payment_required','credit_settlement_required','settlement_required','registration_required','insufficient_credits','price_confirmation_required'].includes(code)) onPurchase({sku,chatCode,mediaId,photoPanelScene:chat?.scene_session_id??undefined});
+      if (['payment_provider_required','provider_required','payment_required','credit_settlement_required','settlement_required','registration_required','insufficient_credits','price_confirmation_required'].includes(code)) onPurchase({sku,chatCode,mediaId,photoPanelScene:scene??undefined});
       else notify(tr('Не удалось открыть фотографию. Попробуй ещё раз.', 'Could not unlock the photo. Try again.'));
     } finally { mediaBusy.current.delete(mediaId); }
   }
@@ -251,27 +273,26 @@ export function ChatView(props: ChatViewProps) {
     onPurchase(request.sku==='credit_topup'?request:{...request,chatCode});
   }
   async function animatePhoto(state:VideoAvailability){
-    if(!chatCode||videoBusy||!state.animation_available||!state.video_id)return;
-    const mediaId=state.media_id,videoId=state.video_id;setVideoBusy(mediaId);try{
+    if(!chatCode||videoBusy||!inScene(state.scene_session_id)||!state.animation_available||!state.video_id)return;
+    const owner=mediaRequest(chatCode),mediaId=state.media_id,videoId=state.video_id;setVideoBusy(mediaId);try{
       if(state.direct_available){
         await gateway.requestVideo(chatCode,mediaId,'video:'+videoId,videoId);
-        await refreshGallery(chatCode);await loadHistory(chatCode);
+        if(owner.isCurrent()){await refreshGallery(chatCode);await loadHistory(chatCode);}
       }
-    }catch{await refreshGallery(chatCode);onVideoStatus(null);notify(tr('Не удалось запросить видео. Повтор использует ту же выдачу.','Could not request the video. Retrying uses the same delivery.'));}finally{setVideoBusy(null);}
+    }catch{if(owner.isCurrent()){await refreshGallery(chatCode);onVideoStatus(null);notify(tr('Не удалось запросить видео. Повтор использует ту же выдачу.','Could not request the video. Retrying uses the same delivery.'));}}finally{setVideoBusy(null);}
   }
   useEffect(()=>{setActivity('chat-pending',writer||resetBusy||!!videoBusy);return()=>setActivity('chat-pending',false);},[writer,resetBusy,videoBusy]);
   const clock = (date: string) => { try { return new Intl.DateTimeFormat(language, { hour: '2-digit', minute: '2-digit' }).format(new Date(date)); } catch { return ''; } };
 
-  function photoCard(mediaId:string,access:Gallery['media'][number]|undefined,photo:string|undefined,text:string|undefined,timestamp:string){
+  function photoCard(mediaId:string,access:Gallery['media'][number]|undefined,photo:string|undefined,text:string|undefined,timestamp:string,openingPhoto=false){
     if(!chatCode)return null;
-    const deliveries=access?.panel_id?current.videoDeliveries.filter(d=>d.panel_id===access.panel_id&&d.scene_session_id===access.scene_session_id):[];
-    const key=JSON.stringify([chatCode,access?.scene_session_id,access?.panel_id??mediaId]);
+    const deliveries=access?.panel_id?sceneDeliveries.filter(d=>d.panel_id===access.panel_id):[];
+    const key=JSON.stringify([chatCode,scene,access?.panel_id??mediaId,openingPhoto]);
     return <article key={key} className="chat-media"><PhotoPanelCard gateway={gateway} chatCode={chatCode}
-      sceneSessionId={chat?.scene_session_id??null} mediaId={mediaId} anchor={access?.panel_media_id}
-      photoUrl={photo} text={text} timestamp={timestamp} timeLabel={clock(timestamp)} access={access} gallery={current.gallery}
+      sceneSessionId={scene} mediaId={mediaId} anchor={access?.panel_media_id}
+      photoUrl={photo} openingPhoto={openingPhoto} text={text} timestamp={timestamp} timeLabel={clock(timestamp)} access={access} gallery={current.gallery}
       deliveries={deliveries} storageScope={storagePrefix} videoBusy={videoBusy!==null} onVideoStatus={onVideoStatus}
       onOpen={(id,url,source)=>{
-        const scene=access?.scene_session_id??current.messages.find(m=>m.media_id===mediaId)?.scene_session_id??null;
         if(!galleryEntry(id,scene))setViewerExtras(old=>({...old,[id]:{id,url,createdAt:timestamp,ownerMediaId:mediaId,scene}}));
         setLightbox({id,chatCode,scene,source});
       }}
@@ -332,20 +353,21 @@ export function ChatView(props: ChatViewProps) {
               if(item.kind==='message'&&attachedReplies.has(item.message.id))return null;
               if(item.kind==='video')return <article key={item.delivery.delivery_id} className="chat-media"><ChatVideo gateway={gateway} deliveryId={item.delivery.delivery_id}/><time dateTime={item.at}>{clock(item.at)}</time></article>;
               if(item.kind==='message'&&item.message.media_kind==='video'&&item.message.video_delivery_id)return <article key={item.message.id} className="chat-media"><ChatVideo gateway={gateway} deliveryId={item.message.video_delivery_id}/>{item.message.text?.trim()&&<p className="chat-media-text" dir="auto">{item.message.text}</p>}<time dateTime={item.at}>{clock(item.at)}</time></article>;
-              if(item.kind==='message'&&!item.message.media_kind&&item.message.role==='assistant'){
+              if(item.kind==='message'&&!item.message.opening_part&&!item.message.media_kind&&item.message.role==='assistant'){
                 const row=item.message,panels=panelsByReply.get(JSON.stringify([row.scene_session_id,row.id]));
                 if(panels)return panels.map((entry,index)=>photoCard(entry.media_id,entry,entry.unlocked?safeImage(entry.photo_url):undefined,index===0?row.text:undefined,row.created_at));
               }
               if (item.kind === 'message'&&!item.message.media_kind) return <article key={`m-${item.message.id}`} className={`chat-message chat-message-${item.message.role}`}><p dir="auto">{item.message.text}</p><time dateTime={item.at}>{clock(item.at)}</time></article>;
               const mediaId=item.kind==='message'?item.message.media_id!:item.media.id;
               const access = galleryEntry(mediaId,item.kind==='message'?item.message.scene_session_id:item.media.sceneId);
-              const photo = access?.unlocked ? safeImage(access.photo_url) : item.kind==='message'?safeImage(item.message.photo_url):undefined;
+              const opening=item.kind==='message'&&item.message.opening_part==='photo';
+              const photo = opening?safeImage(item.message.photo_url):access?.unlocked?safeImage(access.photo_url):item.kind==='message'?safeImage(item.message.photo_url):undefined;
               const reply=item.kind==='message'?photoReplies.get(item.message.id):undefined;
               const timestamp=reply?.created_at??item.at;
-              return photoCard(mediaId,access,photo,reply?.text??(item.kind==='message'?item.message.text:undefined),timestamp);
+              return photoCard(mediaId,access,photo,reply?.text??(item.kind==='message'?item.message.text:undefined),timestamp,opening);
             })}
             {visibleOutgoing.map(item => <article key={item.id} className="chat-message chat-message-user chat-outgoing">
-              {!item.matchedMessageId && <p dir="auto">{item.text}</p>}<div className="chat-send-state"><time dateTime={item.createdAt}>{clock(item.createdAt)}</time><span>{item.status === 'failed' ? tr('Отправка не подтверждена', 'Delivery unconfirmed') : item.status === 'sending' ? tr('Отправляем…', 'Sending…') : tr('Доставляется', 'Delivering')}</span>{item.status === 'failed' && <button onClick={() => void transmit(chatCode, item)}>{tr('Повторить', 'Retry')}</button>}</div>
+              {!item.matchedMessageId && <p dir="auto">{item.text}</p>}<div className="chat-send-state"><time dateTime={item.createdAt}>{clock(item.createdAt)}</time><span>{item.status === 'failed' ? tr('Отправка не подтверждена', 'Delivery unconfirmed') : item.status === 'sending' ? tr('Отправляем…', 'Sending…') : tr('Доставляется', 'Delivering')}</span>{item.status === 'failed' && !resetPending && <button onClick={() => void transmit(chatCode, item)}>{tr('Повторить', 'Retry')}</button>}</div>
             </article>)}
             {writer && <div className="chat-typing" role="status" aria-label={tr('Персонаж печатает', 'Character is typing')}><i /><i /><i /></div>}
           </div>
@@ -353,13 +375,13 @@ export function ChatView(props: ChatViewProps) {
         <div className="chat-composer-area">
           {hasReturnedDraft && <button type="button" className="text-button" onClick={() => {editReturned(); composerRef.current?.focus();}}>{tr('Открыть сохранённый черновик', 'Open saved draft')}</button>}
           {newMessages && <button className="chat-new-messages" onClick={() => { historyRef.current?.scrollTo({ top: historyRef.current.scrollHeight, behavior: 'smooth' }); nearBottom.current = true; setNewMessages(false); }}>{tr('Новые сообщения ↓', 'New messages ↓')}</button>}
-          {!!current.quick?.options.length && current.quick.scene_session_id === chat?.scene_session_id && <div className="chat-quick-replies" aria-label={tr('Быстрые ответы', 'Quick replies')}>{current.quick.options.map((reply, index) => {
+          {current.loaded&&!!current.quick?.options.length && inScene(current.quick.scene_session_id) && <div className="chat-quick-replies" aria-label={tr('Быстрые ответы', 'Quick replies')}>{current.quick.options.map((reply, index) => {
             const text = typeof reply === 'string' ? reply : reply.reply_text;
-            return <button key={`${current.quick!.turn_no}-${index}`} dir="auto" onClick={() => send(text)}>{text}</button>;
+            return <button key={`${current.quick!.turn_no}-${index}`} dir="auto" disabled={resetPending} onClick={() => send(text)}>{text}</button>;
           })}</div>}
           <form className="chat-composer" onSubmit={submit}>
             <label className="chat-composer-label"><span className="chat-sr-only">{tr('Твоё сообщение', 'Your message')}</span><textarea dir="auto" ref={composerRef} value={draft} rows={1} maxLength={4000} placeholder={tr('Напиши что-нибудь…', 'Say something…')} onChange={e => { changeDraft(e.target.value); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(e.target.scrollHeight, 132)}px`; }} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia('(pointer: fine)').matches) { e.preventDefault(); send(draft); } }} /></label>
-            <button className="chat-send" type="submit" disabled={!draft.trim()||current.accessDenied} aria-label={tr('Отправить сообщение', 'Send message')}><OpenArrow className="chat-arrow" direction="up"/></button>
+            <button className="chat-send" type="submit" disabled={!draft.trim()||current.accessDenied||resetPending||!current.loaded||!scene} aria-label={tr('Отправить сообщение', 'Send message')}><OpenArrow className="chat-arrow" direction="up"/></button>
           </form>
           <span className="chat-composer-foot">{tr('Персонажи созданы с помощью ИИ.', 'Characters are created with AI.')}</span>
         </div>
@@ -375,7 +397,7 @@ export function ChatView(props: ChatViewProps) {
     {resetOpen&&<Sheet title={tr('Новая сцена','A new scene')} onClose={()=>{
       requestResetClose.current=null;setResetOpen(false);commandsButton.current?.focus({preventScroll:true});
     }}>{requestClose=><div className="modal-stack">
-      <p className="modal-copy">{tr('Начни заново с тем же персонажем. Переписка останется в истории.','Start again with the same character. Your messages stay in history.')}</p>
+      <p className="modal-copy">{tr('Начни заново с той же девушкой. История текущего чата будет удалена','Start again with the same girl. Your current chat history will be deleted')}</p>
       <div className="command-list">{(['fast','roleplay'] as const).map(mode=>
        <button key={mode} className="command-row" type="button" disabled={resetBusy} onClick={()=>{
         requestResetClose.current=requestClose;void resetScene(mode);

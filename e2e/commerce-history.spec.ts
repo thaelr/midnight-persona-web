@@ -124,3 +124,81 @@ test('logout during receipt delivery preserves the unprocessed notification for 
  await page.reload();await expect(page.getByText('Purchase completed',{exact:true})).toBeVisible();
  expect(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)!),key)).toMatchObject({receiptNotified:true,deliveryCompleted:true});
 });
+
+test('reset confirmation wins over stale page, gallery and event payloads',async({context,page})=>{
+ await mockApp(context,{chats:1,photoSize:80});
+ const at='2026-12-07T00:00:00.000Z';
+ const message=(id:string,scene:string,text:string)=>({id,role:'assistant',source:'web',scene_session_id:scene,turn_no:1,created_at:at,text});
+ const old=message('m:11','scene1','The previous scene');
+ const latest=message('m:33','scene3','The final scene');
+ const abandoned=message('m:22','scene2','An intermediate scene');
+ const operationIds=['30000000-0000-4000-8000-000000000131','30000000-0000-4000-8000-000000000132'];
+ let attempts=0,stage:'old'|'failed'|'new'='old';
+ let oldPageStarted=false,releaseOldPage!:()=>void;
+ const waitPage=new Promise<void>(resolve=>{releaseOldPage=resolve;});
+ let galleryStarted=false,releaseGallery!:()=>void;
+ const waitGallery=new Promise<void>(resolve=>{releaseGallery=resolve;});
+ const oldPhoto={unlocked:true,media_kind:'photo',media_id:'old-photo',scene_session_id:'scene1',created_at:at,photo_url:'https://gateway.test/neutral.svg?photo=old'};
+ await context.route('**/web/chats/chat1/messages*',async route=>{
+  const url=new URL(route.request().url());
+  if(url.searchParams.has('before')){
+   oldPageStarted=true;await waitPage;
+   await route.fulfill({json:{scene_session_id:'scene1',messages:[message('m:10','scene1','Late older page')],next_before:null,event_cursor:'1',quick_replies:null}}).catch(()=>{});
+   return;
+  }
+  await route.fulfill({json:stage==='new'
+   ?{scene_session_id:'scene3',messages:[latest],next_before:null,event_cursor:'8',quick_replies:null}
+   :{scene_session_id:'scene1',messages:[old],next_before:'old-page',event_cursor:'1',quick_replies:null}});
+ });
+ await context.route('**/web/chats/chat1/media',async route=>{
+  if(!galleryStarted){galleryStarted=true;await waitGallery;}
+  await route.fulfill({json:{media:[oldPhoto],video_deliveries:[]}}).catch(()=>{});
+ });
+ await context.route('**/web/chats/chat1/reset',route=>{
+  const id=operationIds[attempts++];
+  return route.fulfill({status:202,json:{chat_code:'chat1',operation_id:id,event_id:id,action:'reset',status:'accepted'}});
+ });
+ await context.route('**/web/chats/chat1/events*',route=>{
+  const cursor=new URL(route.request().url()).searchParams.get('after');
+  const event=(cursor:string,type:string,data:object)=>({cursor,type,data,created_at:at});
+  const events=stage==='failed'&&cursor==='1'?[event('2','operation_status',{operation_id:operationIds[0],event_id:operationIds[0],action:'reset',status:'failed',error_code:'fixture'})]:
+   stage==='new'&&cursor==='2'?[
+    event('3','scene',{scene_session_id:'scene2',scene_mode:'roleplay',character_i:1,turn_no:1,scene_turn_no:-1}),
+    event('4','message',abandoned),
+    event('5','scene',{scene_session_id:'scene3',scene_mode:'roleplay',character_i:1,turn_no:1,scene_turn_no:-1}),
+    event('6','message',old),
+    event('7','message',latest),
+    event('8','operation_status',{operation_id:operationIds[1],event_id:operationIds[1],action:'reset',status:'completed',error_code:null}),
+   ]:stage==='new'&&cursor==='8'?[event('9','message',old),event('10','media_unlocked',{media_id:'old-photo',media_kind:'photo',scene_session_id:'scene1'})]:[];
+  return route.fulfill({json:{events,cursor:events.at(-1)?.cursor??cursor,operations:[]}});
+ });
+ const openReset=async()=>{
+  await page.getByRole('button',{name:'Open actions menu'}).click();
+  await page.getByRole('button',{name:'New scene',exact:true}).click();
+  await page.getByRole('button',{name:'Let the story unfold'}).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+ };
+ try{
+  await page.goto('/#chats/chat1');
+  await expect(page.getByRole('log').getByText(old.text)).toBeVisible();
+  await expect.poll(()=>galleryStarted).toBe(true);
+  await page.getByRole('textbox').fill('Kept while reset is pending');
+  const send=page.getByRole('button',{name:'Send message'});
+  await openReset();await expect(send).toBeDisabled();
+  await expect(page.getByRole('log').getByText(old.text)).toBeVisible();
+  stage='failed';await expect(send).toBeEnabled();
+  await page.getByRole('button',{name:'Earlier messages ↑'}).click();
+  await expect.poll(()=>oldPageStarted).toBe(true);
+  await openReset();await expect(send).toBeDisabled();
+  stage='new';
+  await expect(page.getByRole('log').getByText(latest.text)).toBeVisible();
+  releaseOldPage();releaseGallery();
+  const cursorKey='mp.chat.'+encodeURIComponent('https://gateway.test:'+userId)+'.cursor.chat1';
+  await expect.poll(()=>page.evaluate(key=>JSON.parse(sessionStorage.getItem(key)??'null'),cursorKey)).toBe('10');
+  await expect(page.getByRole('log').getByText(old.text)).toHaveCount(0);
+  await expect(page.getByRole('log').getByText(abandoned.text)).toHaveCount(0);
+  await expect(page.getByRole('log').getByText('Late older page')).toHaveCount(0);
+  await expect(page.getByRole('log').locator('img')).toHaveCount(0);
+  await expect(send).toBeEnabled();
+ }finally{releaseOldPage();releaseGallery();}
+});

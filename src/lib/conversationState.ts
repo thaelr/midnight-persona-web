@@ -1,15 +1,15 @@
 import type { Gallery, History, Message, QuickRepliesData, VideoDelivery, WebEvent } from './types';
 
-export type Outgoing = { id: string; text: string; createdAt: string; status: 'sending' | 'accepted' | 'failed'; operationId?: string; matchedMessageId?: string };
+export type Outgoing = { id: string; text: string; createdAt: string; scene_session_id?: string; status: 'sending' | 'accepted' | 'failed'; operationId?: string; matchedMessageId?: string };
 type TimelineMedia = { id: string; at: string; sceneId: string | null; sku?: string };
 export type ThreadState = {
-  messages: Message[]; nextBefore: string | null; loaded: boolean; loading: boolean; error: string | null;
+  sceneSessionId: string | null; messages: Message[]; nextBefore: string | null; loaded: boolean; loading: boolean; error: string | null;
   cursor: string; replayed: boolean; accessDenied?:boolean; quick: QuickRepliesData | null; media: TimelineMedia[];
   gallery: Gallery['media']; operations: Record<string, { status: string; action: string }>;
   videoDeliveries:VideoDelivery[];
   outgoing: Outgoing[]; unread: number;windowed:boolean;
 };
-export const fresh = (): ThreadState => ({ messages: [], nextBefore: null, loaded: false, loading: false, error: null,
+export const fresh = (): ThreadState => ({ sceneSessionId: null, messages: [], nextBefore: null, loaded: false, loading: false, error: null,
   cursor: '0', replayed: false, quick: null, media: [], gallery: [], videoDeliveries:[],operations: {}, outgoing: [], unread: 0,windowed:false });
 export function denyConversationRead(state:ThreadState,error:string):ThreadState {
   return {...fresh(),cursor:state.cursor,outgoing:state.outgoing,operations:state.operations,accessDenied:true,error};
@@ -25,7 +25,7 @@ function reconcileOutgoing(outgoing: Outgoing[], messages: Message[]): Outgoing[
   return outgoing.flatMap(item => {
     if (item.matchedMessageId) return [item];
     const exact=messages.find(m=>m.client_message_id===item.id);
-    const match = exact??messages.find(m => !m.client_message_id&&m.role === 'user' && m.source === 'web' && m.text === item.text &&
+    const match = exact??messages.find(m => m.scene_session_id===item.scene_session_id&&!m.client_message_id&&m.role === 'user' && m.source === 'web' && m.text === item.text &&
       !used.has(m.id) && Date.parse(m.created_at) >= Date.parse(item.createdAt) - 2000);
     if (!match) return [item];
     used.add(match.id);
@@ -40,15 +40,24 @@ function pendingOutgoing(state: ThreadState, messages: Message[]) {
     !item.matchedMessageId || !item.operationId || state.operations[item.operationId]?.status !== 'completed');
 }
 
-export function applyHistory(state: ThreadState, page: History, before?: string, rebase = false): ThreadState {
-  const messages = mergeMessages(rebase ? [] : state.messages, page.messages);
+export function switchScene(state:ThreadState, sceneSessionId:string|null):ThreadState {
+  if(state.sceneSessionId===sceneSessionId)return state;
+  return {...state,sceneSessionId,messages:[],media:[],quick:null,nextBefore:null,loaded:false,loading:false,windowed:false,unread:0};
+}
+
+export function applyHistory(state: ThreadState, page: History, before?: string, rebase = false, chatScene?: string|null): ThreadState {
+  const scene=page.scene_session_id===undefined
+    ? page.messages.at(-1)?.scene_session_id??state.sceneSessionId??chatScene??null : page.scene_session_id;
+  if(scene!==state.sceneSessionId&&(before||(state.loaded&&!rebase)))return {...state,loading:false};
+  state=switchScene(state,scene);
+  const messages = mergeMessages(rebase ? [] : state.messages, page.messages.filter(row=>scene!=null&&row.scene_session_id===scene));
   const snapshot = !before && (!state.loaded || rebase);
   return {
     ...state,
     messages: before ? messages.slice(0, 1000) : messages.slice(-1000),
     windowed: !rebase && (Boolean(before && messages.length > 1000) || state.windowed),
     cursor: snapshot ? page.event_cursor ?? state.cursor : state.cursor,
-    quick: snapshot ? page.quick_replies ?? null : state.quick,
+    quick: snapshot ? page.quick_replies?.scene_session_id===scene?page.quick_replies:null : state.quick,
     nextBefore: before || !state.loaded || rebase ? page.next_before : state.nextBefore,
     loaded: true, loading: false, outgoing: pendingOutgoing(state, messages),
   };
@@ -104,16 +113,18 @@ export function addressedPhoto(event:WebEvent):GalleryRow|undefined {
 }
 
 export function applyConversationEvent(s: ThreadState, event: WebEvent, active: boolean): ThreadState {
+  if(event.type==='scene')return switchScene(s,event.data.scene_session_id);
   if (event.type === 'message') {
+    if (!s.sceneSessionId || event.data.scene_session_id!==s.sceneSessionId) return s;
     const isNew = !s.messages.some(m => m.id === event.data.id);
     const messages = mergeMessages(s.messages, [event.data]);
     return { ...s, messages:s.windowed?messages.slice(0,1000):messages.slice(-1000), outgoing: pendingOutgoing(s, messages),
       quick: event.data.role === 'user' ? null : s.quick,
       unread: !active && isNew && event.data.role === 'assistant' ? s.unread + 1 : s.unread };
   }
-  if (event.type === 'quick_replies') return { ...s, quick: event.data };
-  if (event.type === 'scene') return { ...s, quick: null };
+  if (event.type === 'quick_replies') return s.loaded&&event.data.scene_session_id===s.sceneSessionId ? {...s,quick:event.data} : s;
   if (event.type === 'media_offer' || event.type === 'media_unlocked') {
+    if (!s.sceneSessionId || event.data.scene_session_id!==s.sceneSessionId) return s;
     const addressed=addressedPhoto(event);
     if(addressed)return applyPhotoAccess(event.type==='media_offer'?{...s,quick:null}:s,addressed);
     const item = { id: event.data.media_id, at: event.created_at, sceneId: event.data.scene_session_id,

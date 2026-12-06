@@ -7,6 +7,7 @@ const nullable = (v: unknown) => v === null || string(v);
 const boolean = (v: unknown) => typeof v === 'boolean';
 const optional = (v: unknown, check: (value: unknown) => boolean) => v === undefined || check(v);
 const cursor = (v: unknown) => string(v) && /^\d+$/.test(v);
+const openingPart=(v:unknown)=>v==='exposition'||v==='photo'||v==='greeting';
 const role = (v: unknown) => ['user', 'assistant'].includes(String(v));
 
 export type TurnLimitDetails = components['schemas']['MessageQuota'];
@@ -86,7 +87,9 @@ function gallery(v: Row) {
 
 function history(v: Row) {
   return Array.isArray(v.messages) && v.messages.every(m => record(m) && string(m.id) &&
-    string(m.created_at) && string(m.text) && role(m.role)) &&
+    string(m.created_at) && string(m.text) && role(m.role) && nullable(m.scene_session_id) &&
+    optional(m.opening_part,openingPart)) &&
+    optional(v.scene_session_id, nullable) &&
     nullable(v.next_before) && optional(v.event_cursor, cursor);
 }
 
@@ -119,7 +122,8 @@ function purchase(v: Row) {
 function event(v: unknown) {
   if (!record(v) || !cursor(v.cursor) || !string(v.created_at) || !record(v.data)) return false;
   if (!['message', 'scene', 'operation_status', 'quick_replies', 'media_offer', 'media_unlocked', 'video_delivered'].includes(String(v.type))) return false;
-  if (v.type === 'message') return string(v.data.id) && string(v.data.text) && role(v.data.role);
+  if (v.type === 'message') return string(v.data.id) && string(v.data.text) && role(v.data.role) && optional(v.data.opening_part,openingPart);
+  if (v.type === 'scene') return nullable(v.data.scene_session_id);
   if(v.type==='media_offer'||v.type==='media_unlocked')return string(v.data.media_id)&&panelIdentity(v.data)&&
     (v.type==='media_offer'?v.data.photo_url==null:optional(v.data.photo_url,nullable));
   if (v.type === 'operation_status') return string(v.data.operation_id) && string(v.data.status);

@@ -3,7 +3,7 @@ import type {Gateway} from './gateway';
 import type {Gallery,PhotoPanel,VideoDelivery} from './types';
 import {useCopy} from './localization';
 
-type Props={gateway:Gateway;chatCode:string;sceneSessionId:string|null;mediaId:string;anchor?:string;photoUrl?:string;access?:Gallery['media'][number];gallery:Gallery['media'];deliveries:VideoDelivery[];storageScope:string|null;onChanged:()=>void};
+type Props={gateway:Gateway;chatCode:string;sceneSessionId:string|null;mediaId:string;anchor?:string;photoUrl?:string;openingPhoto?:boolean;access?:Gallery['media'][number];gallery:Gallery['media'];deliveries:VideoDelivery[];storageScope:string|null;onChanged:()=>void};
 
 export function usePhotoPanel(p:Props,near:boolean){
  const t=useCopy();
@@ -11,15 +11,16 @@ export function usePhotoPanel(p:Props,near:boolean){
  const [positions,setPositions]=useState<Record<string,number>>({});
  const acting=useRef(false),generation=useRef(0),alive=useRef(true),authorized=useRef(p.access?.unlocked?p.mediaId:undefined);
  const requestIds=useRef<Record<string,string>>({});
- const scene=panel?.scene_session_id??p.access?.scene_session_id;
+ const scene=panel?.scene_session_id??p.access?.scene_session_id??(p.openingPhoto?p.sceneSessionId:undefined);
  const offerId=panel?.offer?.media_id;
  const confirmedOffer=offerId?p.gallery.find(item=>item.scene_session_id===scene&&item.media_id===offerId&&item.unlocked):undefined;
  const selectedId=confirmedOffer?.media_id??panel?.media_id??p.mediaId;
  const selectedAccess=p.gallery.find(item=>item.media_id===selectedId&&item.scene_session_id===scene);
  const unlocked=selectedAccess?.unlocked??panel?.unlocked??Boolean(p.photoUrl);
  const panelUrl=panel?.media_id===selectedId&&panel.unlocked?panel.photo_url:undefined;
- const photoUrl=unlocked?((selectedAccess?.unlocked?selectedAccess.photo_url:undefined)??panelUrl??p.photoUrl):undefined;
- const activePanel=Boolean(p.sceneSessionId&&(panel?.scene_session_id??p.access?.scene_session_id)===p.sceneSessionId);
+ const openingUrl=p.openingPhoto&&selectedId===p.mediaId?p.photoUrl:undefined;
+ const photoUrl=unlocked?(openingUrl??(selectedAccess?.unlocked?selectedAccess.photo_url:undefined)??panelUrl??p.photoUrl):undefined;
+ const activePanel=Boolean(p.sceneSessionId&&scene===p.sceneSessionId);
  const latest=p.deliveries.at(-1);
  const remember=(value:PhotoPanel)=>{if(value.position!=null){const pos=value.position;setPositions(old=>old[value.media_id]===pos?old:{...old,[value.media_id]:pos});}};
  const accept=(value:PhotoPanel)=>{if(!alive.current)return;if(value.unlocked)authorized.current=value.media_id;remember(value);setPanel(value);setError('');};
