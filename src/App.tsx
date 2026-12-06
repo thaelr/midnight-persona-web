@@ -20,10 +20,13 @@ import {config,safeUrl} from './lib/config';
 import {readTopupView,type PurchaseRequest} from './lib/purchaseAttempt';
 import {getToken} from './lib/auth';
 import {createGateway,type Gateway} from './lib/gateway';
-import type {WebCharacter} from './lib/types';
+import type {Catalog,WebCharacter} from './lib/types';
 import {Icon} from './components/Icons';
 import {Sheet} from './components/Sheet';
 import {BrandHeader} from './components/BrandHeader';
+import {CommerceHub} from './components/CommerceHub';
+import {DirectPurchase} from './components/DirectPurchase';
+import type {PanelSubscription} from './PanelAccess';
 import {Background} from './components/Background';
 import {Characters} from './Characters';
 const ChatView=lazy(()=>import('./Chat').then(m=>({default:m.ChatView})));
@@ -34,12 +37,16 @@ export function App(){return <QueryClientProvider client={queryClient}><Localiza
 function AppContent(){
  const t=useCopy();const {language,setLanguage,languages}=useLocalization();
  const [preview,setPreview]=useState(new URLSearchParams(location.search).get('preview')==='1');const [sheet,setSheet]=useState<'vote'|'support'|null>(null),[purchase,setPurchase]=useState<PurchaseRequest|null>(null),[notifications,setNotifications]=useState<string[]>([]),[videoStatus,setVideoStatus]=useState<string|null>(null),[otherDialog,setOtherDialog]=useState(false);
+ const [commerce,setCommerce]=useState<{view:'access'|'subscriptions';chatCode?:string;panel?:PanelSubscription[]}|null>(null);
+ const [directPurchase,setDirectPurchase]=useState<PurchaseRequest|null>(null);
+ const directRef=useRef<PurchaseRequest|null>(null);
+ const commerceTrigger=useRef<HTMLElement|null>(null);
  const [resumedPosition,setResumedPosition]=useState<{code:string;id:string;top:number}|null>(null);
  const [registrationQuota,setRegistrationQuota]=useState<TurnLimitDetails>();
  const [postRegistrationOffer,setPostRegistrationOffer]=useState<{code:string;id:string}|null>(null);
  const startKey=useRef<Record<number,string>>({});
  const resetPrivateUI=useCallback(()=>{
-   setPurchase(null);setNotifications([]);setVideoStatus(null);setSheet(null);setRegistrationQuota(undefined);setPostRegistrationOffer(null);setResumedPosition(null);startKey.current={};
+   setPurchase(null);setCommerce(null);setDirectPurchase(null);directRef.current=null;setNotifications([]);setVideoStatus(null);setSheet(null);setRegistrationQuota(undefined);setPostRegistrationOffer(null);setResumedPosition(null);startKey.current={};
  },[]);
  const notify=useCallback((message:string)=>setNotifications(q=>q.includes(message)?q:[...q.slice(-19),message]),[]);
  const account=useAccountSession(gateway,resetPrivateUI,notify);
@@ -61,7 +68,10 @@ function AppContent(){
    if(!ready||!owner||flow.intent||restoredTopupOwner.current===owner)return;
    restoredTopupOwner.current=owner;
    const saved=readTopupView(config.apiBaseUrl,owner);
-   if(saved && isCurrentAccount())setPurchase(saved);
+   if(saved && isCurrentAccount()){
+     if(route.section==='profile')setCommerce({view:'access'});
+     setPurchase(saved);
+   }
  },[ready,owner,flow.intent,isCurrentAccount]);
  const characterQuery=useQuery({queryKey:serverKey(owner,language,'characters'),queryFn:({signal})=>gateway.characters(signal),enabled:ready&&!flow.blocked,staleTime:60_000});
  const chatQuery=useQuery({queryKey:serverKey(owner,language,'chats'),queryFn:({signal})=>gateway.chats(signal),enabled:ready&&!flow.blocked,staleTime:15_000,refetchInterval:20_000,refetchIntervalInBackground:false});
@@ -74,7 +84,8 @@ function AppContent(){
  };
  const authProblem=useAuthErrorText(flow.error);
  const authMethods={google:account.googleConfigured,telegram:Boolean(config.telegramAuthProvider),email:welcome.emailAvailable};
- const authPanel=flow.intent&&<AuthFlow key={flow.intent.id} flow={flow} profile={profile} methods={authMethods} quota={registrationQuota} bootstrapFailed={Boolean(account.bootstrapError)&&signedIn&&!profileReady&&!booting} retryBootstrap={restartBootstrap}/>;
+ const commerceAuth=Boolean(flow.intent?.purchase);
+ const authPanel=flow.intent&&!commerceAuth&&<AuthFlow key={flow.intent.id} flow={flow} profile={profile} methods={authMethods} quota={registrationQuota} bootstrapFailed={Boolean(account.bootstrapError)&&signedIn&&!profileReady&&!booting} retryBootstrap={restartBootstrap}/>;
  const characters=ready?characterQuery.data?.characters??[]:[],chats=ready?chatQuery.data?.chats??[]:[],publications=ready?publicationQuery.data?.pages.flatMap(p=>p.posts)??[]:[];
  const loading=characterQuery.isLoading,dataError=characterQuery.isError?errorText(characterQuery.error,t):null;
  useLayoutEffect(()=>{setDocumentLanguage(language);},[language]);
@@ -84,7 +95,7 @@ function AppContent(){
  const refreshPurchase=()=>{wakeConversation.current?.();void load();void refreshProfile();};
  const recoveryCurrent=useCallback(()=>!flow.blocked&&isCurrentAccount(),[flow.blocked,isCurrentAccount]);
  const wakeRecovery=usePurchaseRecovery(gateway,owner,recoveryCurrent,notify,refreshPurchase);
- const purchaseServices={isCurrent:isCurrentAccount,wakeRecovery,notify,onComplete:refreshPurchase,language,
+ const purchaseServices={registered:profile?.registered===true,isCurrent:isCurrentAccount,wakeRecovery,notify,onComplete:refreshPurchase,language,
    isPhotoPanelCurrent:(request:PurchaseRequest)=>Boolean(request.photoPanelScene&&request.chatCode&&
      route.chat===request.chatCode&&location.hash==='#chats/'+request.chatCode&&chats.some(row=>row.chat_code===request.chatCode&&row.scene_session_id===request.photoPanelScene)),
    onRegister:(request:PurchaseRequest)=>{if(isCurrentAccount())flow.registerForPurchase(request);},
@@ -95,6 +106,44 @@ function AppContent(){
      }
      setPurchase(request);
    }};
+ const closeCommerce=()=>{
+   setPurchase(null);setCommerce(null);
+   const trigger=commerceTrigger.current;commerceTrigger.current=null;
+   if(trigger?.isConnected)trigger.focus({preventScroll:true});
+ };
+ const openCommerce=(chatCode?:string,panel?:PanelSubscription[],trigger?:HTMLElement)=>{
+   commerceTrigger.current=trigger??null;
+   setPurchase(null);
+   setCommerce({view:panel?'subscriptions':'access',chatCode,panel});
+ };
+ const openPurchase=(request:PurchaseRequest,inline=true)=>{
+   if(!isCurrentAccount())return;
+   if(inline&&(request.redeem||request.shownCreditPrice)){
+     if(!request.redeem&&profile?.registered!==true){
+       setPurchase(request);purchaseServices.onRegister(request);return;
+     }
+     if(directRef.current)return;
+     directRef.current=request;setDirectPurchase(request);return;
+   }
+   setPurchase(request);
+ };
+ const finishDirect=(fallback=false,message?:string)=>{
+   const request=directRef.current;directRef.current=null;setDirectPurchase(null);
+   if(!fallback)refreshPurchase();
+   if(fallback&&request&&isCurrentAccount()&&(!request.chatCode||route.chat===request.chatCode)){
+     if(message)notify(message);
+     setPurchase(request);
+   }
+ };
+ const goBack=commerceAuth?()=>{if(flow.intent?.phase==='email')flow.backToMethods();else flow.cancel();}:
+   purchase?.returnTo?()=>setPurchase(purchase.returnTo!):purchase&&commerce?()=>setPurchase(null):
+   commerce?.view==='subscriptions'&&!commerce.panel?()=>setCommerce({...commerce,view:'access'}):undefined;
+ const activePurchase=purchase??flow.intent?.purchase??null;
+ const purchaseCatalog=activePurchase
+   ?queryClient.getQueryData<Catalog>(serverKey(owner,language,'catalog',activePurchase.chatCode??'account')):undefined;
+ const commerceAuthScreen=commerceAuth&&flow.intent?<AuthFlow key={flow.intent.id} flow={flow} profile={profile}
+   methods={authMethods} quota={profile?.message_quota} purchase={{reward:purchaseCatalog?.credit_topup?.registration_reward}}
+   bootstrapFailed={Boolean(account.bootstrapError)&&signedIn&&!profileReady&&!booting} retryBootstrap={restartBootstrap}/>:null;
  const start=async(c:WebCharacter,mode:'fast'|'roleplay')=>{
    if(c.chat_code){nav(`chats/${c.chat_code}`);return;}
    try{
@@ -157,8 +206,17 @@ function AppContent(){
  {entered&&<motion.div key="catalog" initial={{opacity:0}} animate={{opacity:1,transition:catalogEnter}} exit={{opacity:0,transition:welcomeExit}}>
 <BrandHeader language={language} languages={languages} onLanguage={l=>{if(profile)void chooseLanguage(l);else setLanguage(l);}} onHome={()=>nav('characters')}/>
  {preview&&!ready&&<div className="preview-banner"><span><span className="status-dot"/>{t("Предпросмотр интерфейса · сервис не подключён","Interface preview · service is not connected")}</span><button onClick={()=>setPreview(false)}>{t("Ко входу","Back to sign-in")}</button></div>}
- <LayoutGroup><main className={`app-content ${route.section} ${route.chat?'chat-open':''}`}><div hidden={route.section!=='characters'} className="view-container"><ErrorBoundary feature="catalog" locale={language}><Characters characters={characters} language={language} selected={route.character} onSelect={id=>nav(`character/${id}`)} onBack={()=>nav('characters')} onStart={start} onVote={()=>setSheet('vote')} loading={loading} error={dataError} onRetry={()=>void load()} offline={!ready} gateway={gateway}/></ErrorBoundary></div>{ready&&route.section==='chats'?<div hidden={false} className="view-container"><ErrorBoundary feature="chat" locale={language}><Suspense fallback={<div role="status" className="entry-loading">…</div>}><ChatView onWakeRef={wakeConversation} purchaseServices={purchaseServices} resumedPosition={resumedPosition} onRegisterFromChat={registerFromChat} showOffersAfterRegistration={postRegistrationOffer?.code===route.chat?postRegistrationOffer?.id:undefined} key={`${config.apiBaseUrl}:${profile!.user_id}`} storageScope={`${config.apiBaseUrl}:${profile!.user_id}`} gateway={gateway} characters={characters} chats={chats} chatCode={route.section==='chats'?route.chat:null} language={language} onOpenChat={code=>nav(`chats/${code}`)} onExplore={()=>nav('characters')} onLanguage={chooseLanguage} onClose={()=>nav('chats')} notify={notify} onVideoStatus={setVideoStatus} onPurchase={setPurchase} onRefreshChats={refreshChats} publications={publications}/></Suspense></ErrorBoundary></div>:route.section==='chats'&&<section className="chat-sidebar"><header className="section-heading"><h1>{t('Твои чаты','Your chats')}</h1></header><div className="chat-preview-empty"><p>{t('Здесь пока тихо.','It’s quiet here.')}</p><button className="text-button" onClick={()=>nav('characters')}>{t('Выбрать персонажа','Pick a character')} <Icon name="arrow" size={16}/></button></div></section>}{route.section==='profile'&&(ready&&profile?<ErrorBoundary feature="profile" locale={language}><Suspense fallback={<div role="status" className="entry-loading">…</div>}><ProfileView purchaseServices={purchaseServices} identity={account.identity} methods={authMethods} onLogout={()=>void logout()} key={`${config.apiBaseUrl}:${profile.user_id}`} gateway={gateway} profile={profile} onProfile={updateCurrentProfile} notify={notify} onAuthMethods={flow.profileMethods} language={language} onLinked={restartBootstrap}/></Suspense></ErrorBoundary>:<section className="offline-profile"><span className="eyebrow">{t("ТВОЯ СТОРОНА ИСТОРИИ","YOUR SIDE OF THE STORY")}</span><h1>{t("Профиль","Profile")}<span className="accent-dot">.</span></h1><div className="profile-avatar"><Icon name="profile" size={44}/></div><h2>{t("Давай познакомимся","Let’s get to know you")}</h2><p>{t("Войди, чтобы сохранить своё имя, историю и настройки.","Sign in to save your name, history and preferences.")}</p><button className="button primary" onClick={()=>setPreview(false)}>{t("Перейти ко входу","Go to sign-in")}<Icon name="arrow"/></button><div className="offline-profile-settings"><button onClick={()=>setLanguage(languages[(languages.findIndex(x=>x.locale===language)+1)%languages.length]?.locale??language)}><Icon name="globe"/><span>{t("Язык","Language")}</span><b>{languages.find(l=>l.locale===language)?.display_name??language}</b></button><button onClick={()=>setSheet('support')}><Icon name="chat"/><span>{t("Поддержка","Support")}</span><Icon name="arrow"/></button></div></section>)}</main><AnimatePresence initial={false}>{!full&&<motion.nav initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} transition={shortTransition} className="main-nav" aria-label={t("Главное меню","Main navigation")}>{(['characters','chats','profile'] as const).map((tab,i)=><button key={tab} onClick={()=>nav(tab)} className={route.section===tab?'active':''} aria-current={route.section===tab?'page':undefined}><span className="underline-reveal">{[t('Персонажи','Characters'),t('Чаты','Chats'),t('Профиль','Profile')][i]}</span>{route.section===tab&&<motion.span className="nav-indicator" layoutId="nav-indicator" aria-hidden="true"><Icon name="spark" size={12}/></motion.span>}</button>)}</motion.nav>}</AnimatePresence></LayoutGroup></motion.div>}</AnimatePresence>
- </div><ErrorBoundary feature="overlays" locale={language}><AnimatePresence>{sheet==='vote'?<VotingSheet gateway={gateway} enabled={ready} onClose={()=>setSheet(null)}/>:sheet==='support'?<Sheet title={t('Поддержка','Support')} onClose={()=>setSheet(null)}><p>{t('Контакты поддержки','Support contacts')}</p>{safeUrl(config.supportTelegram)&&<a href={safeUrl(config.supportTelegram)} target="_blank" rel="noreferrer">Telegram</a>}{config.supportEmail&&<a href={`mailto:${config.supportEmail}`}>{config.supportEmail}</a>}{safeUrl(config.faqUrl)&&<a href={safeUrl(config.faqUrl)} target="_blank" rel="noreferrer">{t('FAQ','FAQ')}</a>}{!config.supportTelegram&&!config.supportEmail&&!config.faqUrl&&<p>{t('Контакты поддержки ещё не добавлены.','Support contact details have not been added yet.')}</p>}</Sheet>:null}</AnimatePresence></ErrorBoundary>{authPanel}<ErrorBoundary feature="purchase" locale={language}><Suspense fallback={null}>{ready&&purchase&&<PurchaseSheet key={JSON.stringify([owner,purchase])} {...purchaseServices} gateway={gateway} request={purchase} onClose={()=>setPurchase(null)}/>}</Suspense></ErrorBoundary>{videoStatus&&!sheet&&!purchase&&!otherDialog&&<div className="notification-dialog" role="status"><p>{videoStatus}</p></div>}{!videoStatus&&notifications.length>0&&!sheet&&!purchase&&!otherDialog&&<div className="notification-dialog" role="status"><p>{notifications[0]}</p><button className="icon-button" aria-label={t("Закрыть уведомление","Dismiss notification")} onClick={()=>setNotifications(q=>q.slice(1))}><Icon name="close"/></button></div>}</Suspense>;
+ <LayoutGroup><main className={`app-content ${route.section} ${route.chat?'chat-open':''}`}><div hidden={route.section!=='characters'} className="view-container"><ErrorBoundary feature="catalog" locale={language}><Characters characters={characters} language={language} selected={route.character} onSelect={id=>nav(`character/${id}`)} onBack={()=>nav('characters')} onStart={start} onVote={()=>setSheet('vote')} loading={loading} error={dataError} onRetry={()=>void load()} offline={!ready} gateway={gateway}/></ErrorBoundary></div>{ready&&route.section==='chats'?<div hidden={false} className="view-container"><ErrorBoundary feature="chat" locale={language}><Suspense fallback={<div role="status" className="entry-loading">…</div>}><ChatView onWakeRef={wakeConversation} onCommerce={openCommerce} directPurchase={directPurchase} resumedPosition={resumedPosition} onRegisterFromChat={registerFromChat} showOffersAfterRegistration={postRegistrationOffer?.code===route.chat?postRegistrationOffer?.id:undefined} key={`${config.apiBaseUrl}:${profile!.user_id}`} storageScope={`${config.apiBaseUrl}:${profile!.user_id}`} gateway={gateway} characters={characters} chats={chats} chatCode={route.section==='chats'?route.chat:null} language={language} onOpenChat={code=>nav(`chats/${code}`)} onExplore={()=>nav('characters')} onLanguage={chooseLanguage} onClose={()=>nav('chats')} notify={notify} onVideoStatus={setVideoStatus} onPurchase={openPurchase} onRefreshChats={refreshChats} publications={publications}/></Suspense></ErrorBoundary></div>:route.section==='chats'&&<section className="chat-sidebar"><header className="section-heading"><h1>{t('Твои чаты','Your chats')}</h1></header><div className="chat-preview-empty"><p>{t('Здесь пока тихо.','It’s quiet here.')}</p><button className="text-button" onClick={()=>nav('characters')}>{t('Выбрать персонажа','Pick a character')} <Icon name="arrow" size={16}/></button></div></section>}{route.section==='profile'&&(ready&&profile?<ErrorBoundary feature="profile" locale={language}><Suspense fallback={<div role="status" className="entry-loading">…</div>}><ProfileView onCommerce={()=>openCommerce()} identity={account.identity} methods={authMethods} onLogout={()=>void logout()} key={`${config.apiBaseUrl}:${profile.user_id}`} gateway={gateway} profile={profile} onProfile={updateCurrentProfile} notify={notify} onAuthMethods={flow.profileMethods} language={language} onLinked={restartBootstrap}/></Suspense></ErrorBoundary>:<section className="offline-profile"><span className="eyebrow">{t("ТВОЯ СТОРОНА ИСТОРИИ","YOUR SIDE OF THE STORY")}</span><h1>{t("Профиль","Profile")}<span className="accent-dot">.</span></h1><div className="profile-avatar"><Icon name="profile" size={44}/></div><h2>{t("Давай познакомимся","Let’s get to know you")}</h2><p>{t("Войди, чтобы сохранить своё имя, историю и настройки.","Sign in to save your name, history and preferences.")}</p><button className="button primary" onClick={()=>setPreview(false)}>{t("Перейти ко входу","Go to sign-in")}<Icon name="arrow"/></button><div className="offline-profile-settings"><button onClick={()=>setLanguage(languages[(languages.findIndex(x=>x.locale===language)+1)%languages.length]?.locale??language)}><Icon name="globe"/><span>{t("Язык","Language")}</span><b>{languages.find(l=>l.locale===language)?.display_name??language}</b></button><button onClick={()=>setSheet('support')}><Icon name="chat"/><span>{t("Поддержка","Support")}</span><Icon name="arrow"/></button></div></section>)}</main><AnimatePresence initial={false}>{!full&&<motion.nav initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} transition={shortTransition} className="main-nav" aria-label={t("Главное меню","Main navigation")}>{(['characters','chats','profile'] as const).map((tab,i)=><button key={tab} onClick={()=>nav(tab)} className={route.section===tab?'active':''} aria-current={route.section===tab?'page':undefined}><span className="underline-reveal">{[t('Персонажи','Characters'),t('Чаты','Chats'),t('Профиль','Profile')][i]}</span>{route.section===tab&&<motion.span className="nav-indicator" layoutId="nav-indicator" aria-hidden="true"><Icon name="spark" size={12}/></motion.span>}</button>)}</motion.nav>}</AnimatePresence></LayoutGroup></motion.div>}</AnimatePresence>
+ </div><ErrorBoundary feature="overlays" locale={language}><AnimatePresence>{sheet==='vote'?<VotingSheet gateway={gateway} enabled={ready} onClose={()=>setSheet(null)}/>:sheet==='support'?<Sheet title={t('Поддержка','Support')} onClose={()=>setSheet(null)}><p>{t('Контакты поддержки','Support contacts')}</p>{safeUrl(config.supportTelegram)&&<a href={safeUrl(config.supportTelegram)} target="_blank" rel="noreferrer">Telegram</a>}{config.supportEmail&&<a href={`mailto:${config.supportEmail}`}>{config.supportEmail}</a>}{safeUrl(config.faqUrl)&&<a href={safeUrl(config.faqUrl)} target="_blank" rel="noreferrer">{t('FAQ','FAQ')}</a>}{!config.supportTelegram&&!config.supportEmail&&!config.faqUrl&&<p>{t('Контакты поддержки ещё не добавлены.','Support contact details have not been added yet.')}</p>}</Sheet>:null}</AnimatePresence></ErrorBoundary>{authPanel}<ErrorBoundary feature="purchase" locale={language}><Suspense fallback={null}>
+ {ready&&(activePurchase||commerce)&&<PurchaseSheet key={owner} {...purchaseServices} gateway={gateway} request={activePurchase}
+  onClose={()=>{if(commerceAuth)flow.cancel();closeCommerce();}} onBack={goBack} onReturn={commerce?()=>setPurchase(null):undefined}
+  variant={route.section==='profile'||commerce?.panel?'profile':undefined} authScreen={commerceAuthScreen}
+  title={commerce?.view==='subscriptions'?(commerce.panel?t('Подписки','Subscriptions'):t('Подписка','Subscription')):t('Доступ и кредиты','Access & Credits')}
+  offers={commerce&&<CommerceHub gateway={gateway} chatCode={commerce.chatCode} panel={commerce.panel} view={commerce.view}
+    onSelect={request=>openPurchase(request,request.sku!=='credit_topup')} onSubscriptions={()=>setCommerce({...commerce,view:'subscriptions'})}/>}/>}
+ {ready&&directPurchase&&<DirectPurchase {...purchaseServices} request={directPurchase} gateway={gateway}
+  onDone={()=>finishDirect()} onFallback={message=>finishDirect(true,message)}/>}
+ </Suspense></ErrorBoundary>{videoStatus&&!sheet&&!purchase&&!otherDialog&&<div className="notification-dialog" role="status"><p>{videoStatus}</p></div>}{!videoStatus&&notifications.length>0&&!sheet&&!purchase&&!otherDialog&&<div className="notification-dialog" role="status"><p>{notifications[0]}</p><button className="icon-button" aria-label={t("Закрыть уведомление","Dismiss notification")} onClick={()=>setNotifications(q=>q.slice(1))}><Icon name="close"/></button></div>}</Suspense>;
  return <ServerContext.Provider value={{owner,locale:language,enabled:ready}}><MotionConfig reducedMotion="user">
   <Background covered={Boolean(!flow.blocked&&ready&&route.chat)} onReady={revealWorld}/>
   {content}

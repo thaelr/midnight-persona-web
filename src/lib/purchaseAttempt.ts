@@ -1,3 +1,4 @@
+import type {TopupSelection} from './creditQuote';
 import type {Money,Product} from './types';
 
 /** Older stored receipts may only have a purchaseId. */
@@ -12,6 +13,7 @@ export interface PurchaseAttempt {
   settlement?: 'credits'|'external';
   expectedPrice?:Money;
   topupCredits?:number;
+  topupSelection?:TopupSelection;
   expectedBonus?:number;
   expectedScene?:string;
   expectedVariant?:Product['purchase_variant'];
@@ -27,7 +29,14 @@ export interface PurchaseAttempt {
   lookupAfter?: number;
 }
 
-export type PurchaseRequest = {sku:string;chatCode?:string;mediaId?:string;photoPanelScene?:string;subscriptionChange?:'upgrade'|'renew';animateMediaId?:string;videoId?:string;expectedScene?:string;expectedVariant?:Product['purchase_variant']};
+type OfferRequest = {sku:string;chatCode?:string;mediaId?:string;photoPanelScene?:string;subscriptionChange?:'upgrade'|'renew';animateMediaId?:string;videoId?:string;expectedScene?:string;expectedVariant?:Product['purchase_variant']};
+export type PurchaseRequest = OfferRequest & {topupSelection?:TopupSelection;topupProvider?:string;returnTo?:OfferRequest;shownCreditPrice?:Money;redeem?:boolean};
+function validTopupSelection(value:unknown):value is TopupSelection {
+  if (!value || typeof value!=='object') return false;
+  const row=value as Record<string,unknown>;
+  return row.mode==='package' ? typeof row.base==='number'&&Number.isSafeInteger(row.base)&&row.base>0
+    : row.mode==='custom'&&typeof row.amount==='string'&&row.amount.length<=16;
+}
 
 export function validPurchaseRequest(value:unknown):value is PurchaseRequest {
   if (!value || typeof value!=='object') return false;
@@ -35,7 +44,11 @@ export function validPurchaseRequest(value:unknown):value is PurchaseRequest {
   return typeof row.sku==='string' && row.sku.length>0 && row.sku.length<=120 &&
     ['chatCode','mediaId','photoPanelScene','animateMediaId','videoId','expectedScene'].every(key=>row[key]===undefined || typeof row[key]==='string') &&
     (row.subscriptionChange===undefined || row.subscriptionChange==='renew' || row.subscriptionChange==='upgrade') &&
-    (row.expectedVariant===undefined || row.expectedVariant==='standard' || row.expectedVariant==='scene_unlock_upgrade');
+    (row.expectedVariant===undefined || row.expectedVariant==='standard' || row.expectedVariant==='scene_unlock_upgrade') &&
+    (row.topupSelection===undefined||validTopupSelection(row.topupSelection)) &&
+    (row.topupProvider===undefined||typeof row.topupProvider==='string') &&
+    (row.returnTo===undefined||typeof row.returnTo==='object'&&row.returnTo!==null&&
+      !Object.hasOwn(row.returnTo,'returnTo')&&validPurchaseRequest(row.returnTo));
 }
 
 export function purchaseAttemptKeys(apiBaseUrl:string, owner:string, request:PurchaseRequest,
@@ -59,6 +72,7 @@ export function readAttempt(storage: Storage, key: string): PurchaseAttempt | nu
       if (value[field] !== undefined && typeof value[field] !== 'boolean') return null;
     }
     if (value.settlement!==undefined && value.settlement!=='credits' && value.settlement!=='external') return null;
+    if(value.topupSelection!==undefined&&!validTopupSelection(value.topupSelection))return null;
     if (value.topupCredits!==undefined && (!Number.isSafeInteger(value.topupCredits)||value.topupCredits<=0)) return null;
     if (value.expectedBonus!==undefined && (!Number.isSafeInteger(value.expectedBonus)||value.expectedBonus<0)) return null;
     if (value.expectedPrice!==undefined && (!value.expectedPrice || typeof value.expectedPrice.amount!=='string' || typeof value.expectedPrice.currency!=='string')) return null;
@@ -79,7 +93,7 @@ export function readTopupView(api:string,owner:string):PurchaseRequest|null {
     const marker=JSON.parse(sessionStorage.getItem(topupResumeKey(api,owner))??'null');
     if(!marker || marker.route!==location.hash || marker.key!==purchaseAttemptKeys(api,owner,{sku:'credit_topup'},{}).key)return null;
     const saved=readAttempt(localStorage,marker.key);
-    return saved?.submittedSku==='credit_topup' && saved.settlement==='external' ? {sku:saved.submittedSku}:null;
+    return saved?.submittedSku==='credit_topup' && saved.settlement==='external' ? {sku:saved.submittedSku,returnTo:saved.origin}:null;
   } catch {return null;}
 }
 export function forgetTopupView(api:string,owner:string){

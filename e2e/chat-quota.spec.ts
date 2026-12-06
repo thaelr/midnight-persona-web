@@ -21,7 +21,7 @@ test('a daily refusal keeps both drafts through reload and only a manual send is
   await composer.fill('This is a newer draft');
   release();
   const offer = page.getByRole('dialog');
-  await expect(offer.getByText('Subscription and payment')).toBeVisible();
+  await expect(offer.getByText('Access & Credits')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(offer).toHaveCount(0);
   await page.reload();

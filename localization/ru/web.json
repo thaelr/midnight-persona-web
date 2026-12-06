@@ -322,5 +322,12 @@
   "Switch account?": "Сменить аккаунт?",
   "Top up balance": "Пополнить баланс",
   "Credit balance": "Баланс кредитов",
-  "This offer has changed. Reopen it in the chat.": "Предложение изменилось. Открой его снова в диалоге."
+  "This offer has changed. Reopen it in the chat.": "Предложение изменилось. Открой его снова в диалоге.",
+  "Access & Credits": "Доступ и кредиты",
+  "Top up credits": "Пополнить кредиты",
+  "Create your account": "Создай аккаунт",
+  "An account keeps your credits, subscription and unlocked content saved.": "Аккаунт нужен, чтобы сохранить кредиты, подписку и приобретённый контент.",
+  "Welcome gift": "Приветственный подарок",
+  "{count} free messages every day.": "{count} бесплатных сообщений в день.",
+  "Unlock photo": "Открыть фото"
 }

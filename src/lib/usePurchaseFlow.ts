@@ -5,15 +5,15 @@ import {useCopy} from './localization';
 import {currentAttempt,purchaseAttemptKeys,readAttempt,rememberTopup,sameAttempt,updateAttempt,withPurchaseLock,type PurchaseAttempt,type PurchaseRequest} from './purchaseAttempt';
 import {publishPurchaseReceipt,queryClient,readPurchaseReceipt,ServerContext,serverKey,usePurchaseReceipt,useServerQuery} from './queries';
 import type {Catalog,Money,Product} from './types';
-import {creditQuote} from './creditQuote';
+import {creditQuote,topupMethods,type TopupSelection} from './creditQuote';
 import {watchFreePurchase} from './watchFreePurchase';
 
 type Options={
   gateway:Gateway; request:PurchaseRequest; isCurrent:()=>boolean; notify:(message:string)=>void;
-  onComplete:()=>void; language:string; minimum?:number; origin?:PurchaseRequest; wakeRecovery:()=>void;
+  onComplete:()=>void; language:string; registered?:boolean; origin?:PurchaseRequest; wakeRecovery:()=>void;
 };
 
-export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,language,wakeRecovery,minimum,origin}:Options){
+export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,language,wakeRecovery,registered,origin}:Options){
   const scope=useContext(ServerContext);
   const t=useCopy('commerce');
   const [product, setProduct] = useState<Product | null>(null);
@@ -21,7 +21,7 @@ export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,lan
   const [creditConfig,setCreditConfig]=useState<Catalog['credit_topup']>();
   const rights=useServerQuery('entitlements',signal=>gateway.entitlements(signal),{enabled:!!creditConfig,staleTime:0});
   const [settlement,setSettlement]=useState<'credits'|'external'>('credits');
-  const [amount,setAmount]=useState('');
+  const [selection,setSelection]=useState<TopupSelection|undefined>(request.topupSelection);
   const [reload,setReload]=useState(0);
   const [blocked,setBlocked]=useState(false);
   const [missing,setMissing]=useState<number|null>(null);
@@ -31,11 +31,19 @@ export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,lan
   const purchase=receipt.data??null;
   const mode=attempt?.settlement??settlement;
   const topup=product?.kind==='credit_topup';
-  const quote=creditConfig&&topup?creditQuote(creditConfig,attempt?.provider??provider,String(attempt?.topupCredits??amount)):null;
+  const topupSelection=attempt?.topupSelection??selection;
+  const quote=creditConfig&&topup&&topupSelection?creditQuote(creditConfig,attempt?.provider??provider,topupSelection):null;
+  const availableTopupMethods=creditConfig&&selection?topupMethods(creditConfig,selection.mode):[];
+  useEffect(()=>{
+    if(!topup||attempt||!creditConfig||!selection)return;
+    if(!topupMethods(creditConfig,selection.mode).some(([id])=>id===provider))
+      setProvider(topupMethods(creditConfig,selection.mode)[0]?.[0]??'');
+  },[topup,attempt,creditConfig,selection?.mode,provider]);
   const externalPrice=product?.external_prices?product.external_prices[provider]:request.subscriptionChange==='upgrade'?product?.upgrade?.price:product?.price;
+  const creditAmount=request.subscriptionChange==='upgrade'?product?.credit_upgrade?.price.amount:product?.credit_price;
   const shownPrice:Money|null|undefined=purchase?.price??attempt?.expectedPrice??(topup?quote?.price:
-    creditConfig&&mode==='credits'?(product?.credit_price?{amount:String(product.credit_price),currency:'CRD'}:null):externalPrice);
-  const shortfall=missing??(product?.credit_price!==undefined && rights.data?.credit_balance!==undefined?Math.max(0,product.credit_price-rights.data.credit_balance):0);
+    creditConfig&&mode==='credits'?(creditAmount?{amount:String(creditAmount),currency:'CRD'}:null):externalPrice);
+  const shortfall=missing??(creditAmount!==undefined && rights.data?.credit_balance!==undefined?Math.max(0,Number(creditAmount)-rights.data.credit_balance):0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -93,12 +101,8 @@ export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,lan
         if(saved && !saved.finished && !saved.pendingFeature)wakeRecovery();
         setAttempt(saved);
         const available=item.kind==='credit_topup'?item.providers.filter(id=>catalog.credit_topup?.quotes[id]):item.providers;
-        setProvider(previous=>saved?.provider??(reload&&available.includes(previous)?previous:available[0]??''));
+        setProvider(previous=>saved?.provider??(available.includes(previous)?previous:request.topupProvider&&available.includes(request.topupProvider)?request.topupProvider:available[0]??''));
         setSettlement(saved?.settlement??(item.settlement_methods?.includes('credits')?'credits':'external'));
-        if (item.kind==='credit_topup' && catalog.credit_topup) {
-          const {min_base,max_base}=catalog.credit_topup;
-          setAmount(previous=>String(saved?.topupCredits??(reload&&previous?previous:Math.min(max_base,Math.max(min_base,minimum??0)))));
-        }
         if (saved?.purchaseId) {
           const existing = await readPurchase(saved.purchaseId);
           if(!live||!currentAttempt(localStorage,attemptKey,saved,isCurrent))return;
@@ -134,10 +138,9 @@ export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,lan
   },[freeOperationPending,attempt?.operationId,request.chatCode,storageKey,gateway]);
   const submit = async (free=false) => {
     if (submitting.current || !product || !storageKey || purchase || finished || blocked) return;
-    const needsAccount=topup || mode==='credits';
+    if(!attempt && !free && !(registered || rights.data?.credit_eligible===true))return;
     if (!attempt && !free && creditConfig && (!shownPrice || !product.settlement_methods?.includes(mode) ||
-        (needsAccount && (rights.isError||rights.data?.credit_eligible!==true)) ||
-        (mode==='credits' && rights.data?.credit_hold))) return;
+        (mode==='credits' && (rights.isError||rights.data?.credit_eligible!==true||rights.data.credit_hold)))) return;
     submitting.current = true;
     setBusy(true); setError('');
     const submission:{attempt:PurchaseAttempt|null}={attempt:null};
@@ -157,7 +160,7 @@ export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,lan
         if (!current) {
           current = { clientMessageId: crypto.randomUUID(), provider:free||creditConfig&&mode==='credits'?'':provider,
             ...(!free&&creditConfig&&shownPrice?{settlement:mode,expectedPrice:shownPrice,
-              ...(topup&&quote?{topupCredits:quote.base,expectedBonus:quote.bonus,...(origin?{origin}:{})}:{}),
+              ...(topup&&quote&&selection?{topupSelection:selection,expectedBonus:quote.bonus,...(origin?{origin}:{})}:{}),
               ...(product.scene_session_id?{expectedScene:product.scene_session_id}:{}),
               ...(product.purchase_variant?{expectedVariant:product.purchase_variant}:{})}:{}),...(request.videoId?{videoId:request.videoId}:{}), ...(request.animateMediaId?{animateMediaId:request.animateMediaId,chatCode:request.chatCode}:{}) };
           if(!updateAttempt(localStorage,storageKey,null,current,isCurrent))return;
@@ -171,14 +174,20 @@ export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,lan
           setAttempt(current);
         }
         submission.attempt=current;
-        if(current.topupCredits)rememberTopup(config.apiBaseUrl,scope.owner,storageKey);
+        if(current.topupCredits||current.topupSelection)rememberTopup(config.apiBaseUrl,scope.owner,storageKey);
+        const frozen=current.expectedPrice;
+        const currency=frozen?.currency;
+        const payment:Parameters<Gateway['createPurchase']>[0]['topup_payment']=currency==='USD'||currency==='RUB'||currency==='USDT'?{amount:frozen!.amount,currency}:undefined;
+        const expected:Parameters<Gateway['createPurchase']>[0]['expected_price']=currency==='CRD'?{amount:frozen!.amount,currency}:payment;
         const result = await gateway.createPurchase({
           client_message_id: clientMessageId,
           ...(request.chatCode?{chat_code:request.chatCode}:{}),
           sku: request.sku,
           ...(current.provider?{provider:current.provider}:{}),
-          ...(current.settlement?{settlement:current.settlement,expected_price:current.expectedPrice,
-            ...(current.topupCredits?{topup_credits:current.topupCredits,expected_bonus_credits:current.expectedBonus}:{}),
+          ...(current.settlement?{settlement:current.settlement,expected_price:expected,
+            ...(current.topupSelection?.mode==='package'?{topup_mode:'package',topup_credits:current.topupSelection.base,expected_bonus_credits:current.expectedBonus}:
+              current.topupSelection?.mode==='custom'?{topup_mode:'custom',topup_payment:payment,expected_bonus_credits:current.expectedBonus}:
+              current.topupCredits?{topup_credits:current.topupCredits,expected_bonus_credits:current.expectedBonus}:{}),
             ...(current.expectedScene?{expected_scene_session_id:current.expectedScene}:{}),
             ...(current.expectedVariant?{expected_variant:current.expectedVariant}:{})}:{}),
           ...(request.subscriptionChange?{subscription_change:request.subscriptionChange}:{}),
@@ -273,7 +282,7 @@ export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,lan
     } catch { if(isCurrent())setError(t('Не удалось подготовить новую покупку.', 'Could not prepare a new purchase.')); }
     finally { submitting.current = false; setBusy(false); }
   };
-  return {product,provider,setProvider,creditConfig,rights,mode,setSettlement,amount,setAmount,quote,shownPrice,shortfall,blocked,attempt,purchase,loading,busy,finished,renewableReceipt,
+  return {product,provider,setProvider,creditConfig,rights,mode,setSettlement,selection,setSelection,availableTopupMethods,quote,shownPrice,shortfall,blocked,attempt,purchase,loading,busy,finished,renewableReceipt,
     sceneOffer:sceneProduct(product),freeOperationPending,submit,startNewAttempt,
     error:error||(receipt.isError?t('Не удалось обновить статус. Проверяем ещё раз…','Could not update the status. Checking again…'):'')};
 }

@@ -6,7 +6,7 @@ const clip='20000000-0000-4000-8000-000000000001';
 const picture=(id:string)=>'https://gateway.test/neutral.svg?photo='+id;
 type Rights='none'|'chatpass'|'midnight'|'videopass'|'full'|'midnight-pass'|'gift'|'exhausted';
 async function media(context:BrowserContext){
- await mockApp(context,{chats:1,photoSize:300});
+ await mockApp(context,{chats:1,photoSize:300,authMethods:['email']});
  let state:Rights='none',grants=0;
  const features=[['chat','scene_unlock','Scene access'],['one','video_unlock','One clip'],['pass','video_pass','Scene video access']];
  await context.route('**/web/commerce/catalog*',r=>r.fulfill({json:{products:[
@@ -291,7 +291,7 @@ for(const recovery of [false,true])test(recovery?'recovered CRD photo receipt re
  await mockApp(context,{chats:recovery?2:1,authMethods:['email'],photoSize:100});
  const id=photos[1],scene='scene1',time='2026-02-01T00:00:00Z',title='This reply owns the credit photo.';
  const detail={media_id:id,media_kind:'photo',scene_session_id:scene,panel_id:'52',panel_media_id:id,anchor_message_id:'t:3'};
- const locked={...detail,unlocked:false,sku:'paid-photo',conditions:{price:null,price_required:10},created_at:time};
+ const locked={...detail,unlocked:false,sku:'paid-photo',conditions:{price:{amount:'10',currency:'CRD'},price_required:10},created_at:time};
  const reply={id:'t:3',role:'assistant',source:'web',text:title,scene_session_id:scene,turn_no:3,created_at:time};
  const plan={...product,kind:'photo',sku:locked.sku,title:'Photo',price:{amount:'10',currency:'RUB'},providers:[],
   settlement_methods:['credits'],credit_price:10,requires_chat:true,scene_session_id:scene,free_available:false};
@@ -316,12 +316,13 @@ for(const recovery of [false,true])test(recovery?'recovered CRD photo receipt re
  });
  await page.goto('/#chats/chat1');
  const card=page.locator('article.chat-media').filter({hasText:title});
- await card.getByRole('button',{name:/View offer/}).click();expect(posts).toHaveLength(0);
+ const photoAction=card.getByRole('button',{name:/Unlock photo · 10 CRD/});
+ await expect(photoAction).toBeVisible();expect(posts).toHaveLength(0);
  const sheet=page.getByRole('dialog');
- await expect(sheet.getByText('Credits: 10')).toBeVisible();
- await sheet.getByRole('button',{name:'Confirm purchase'}).click();
+ await photoAction.click();
+ await expect.poll(()=>posts.length).toBe(1);
+ await expect(sheet).toHaveCount(0);
  if(recovery){
-   await expect(sheet.getByText('Completing your purchase…')).toBeVisible();
    await page.evaluate(()=>{location.hash='chats/chat2';});
    await expect(sheet).toHaveCount(0);
    await page.getByRole('button',{name:'Open actions menu'}).click();

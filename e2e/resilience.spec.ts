@@ -18,7 +18,7 @@ test('A11 imported mode notice is server-driven and appears once',async({context
  await mockApp(context);await page.goto('/#chats/chat1');await expect(page.getByText('The “Hotter” mode is selected')).toBeVisible();await page.reload();await expect(page.getByRole('log')).toBeVisible();await expect(page.getByText('The “Hotter” mode is selected')).toHaveCount(0);
 });
 test('A16/A17 zero-chat subscription remains available without Web Locks and sends no chat',async({context,page})=>{
- const f=await mockApp(context,{chats:0,locks:false});await page.goto('/#profile');await page.getByRole('button',{name:/Subscription/}).click();await page.getByRole('button',{name:/Base/}).click();await page.getByRole('button',{name:'Confirm purchase'}).click();await expect(page.getByText('You’re all set')).toBeVisible();expect(f.purchases).toBe(1);const request=f.writes.find(w=>w.path==='/web/commerce/purchases');expect(request?.body.chat_code).toBeUndefined();expect(request?.body.client_message_id).toBeTruthy();
+ const f=await mockApp(context,{chats:0,locks:false,authMethods:['email']});await page.goto('/#profile');await page.getByRole('button',{name:/^Access & Credits/}).click();await page.getByRole('dialog').getByRole('button',{name:/^Subscription/}).click();await page.getByRole('button',{name:/Base/}).click();await page.getByRole('button',{name:'Confirm purchase'}).click();await expect(page.getByText('You’re all set')).toBeVisible();expect(f.purchases).toBe(1);const request=f.writes.find(w=>w.path==='/web/commerce/purchases');expect(request?.body.chat_code).toBeUndefined();expect(request?.body.client_message_id).toBeTruthy();
 });
 test('A19 legal direct URL, RU/EN query, reload and Back require no Auth/Gateway',async({context,page})=>{
  const f=await mockApp(context,{session:false});await page.goto('/terms?lang=ru');await expect(page.getByRole('heading',{name:'Пользовательское соглашение'})).toBeVisible();await page.getByRole('button',{name:'EN',exact:true}).click();await expect(page).toHaveURL(/\/terms\?lang=en$/);await page.reload();await expect(page.getByRole('heading',{name:'Terms of Service'})).toBeVisible();await page.goBack();await expect(page.getByRole('heading',{name:'Пользовательское соглашение'})).toBeVisible();expect(f.counts).toEqual({});
@@ -133,7 +133,7 @@ for(const feature of ['scene_unlock','video_pass'])test(`an offered ${feature} c
      checkout_url:null,media_id:null,created_at:'2026-11-01T00:00:00Z',updated_at:'2026-11-01T00:00:00Z'}});
  });
  await page.goto('/#chats/chat1');
- await page.getByRole('button',{name:'Open actions menu'}).click(); await page.getByRole('button',{name:'Subscription and payment',exact:true}).click();
+ await page.getByRole('button',{name:'Open actions menu'}).click(); await page.getByRole('button',{name:'Access & Credits',exact:true}).click();
  await page.getByRole('button',{name:/Available scene purchase/}).click();
  await expect(page.getByRole('button',{name:'New purchase'})).toBeVisible();
  expect(posts).toEqual([]);

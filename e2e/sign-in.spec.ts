@@ -24,7 +24,7 @@ test('a late bootstrap cannot replace the new account after sign-out and sign-in
   await expect(page.getByRole('button',{name:'Continue as a guest'})).toBeVisible();
   await other.getByRole('button',{name:'Continue as a guest'}).click();
   await expect(page.getByText('New reader')).toBeVisible();await expect(other.getByText('New reader')).toBeVisible();
-  release();await page.getByRole('button',{name:'Subscription',exact:false}).first().click();
+  release();await page.getByRole('button',{name:'Access & Credits',exact:false}).first().click();
   await expect(page.getByText('New reader')).toBeVisible();await expect(page.getByText('Test reader')).toHaveCount(0);
  }finally{release();await other.close();}
 });

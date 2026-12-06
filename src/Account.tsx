@@ -1,11 +1,7 @@
-import {OfferButton,subscriptionOffers} from './components/OfferButton';
 import {Icon} from './components/Icons';
 import {OpenArrow} from './components/ArrowButton';
 import {AccountRow as Row} from './components/AccountRow';
 import {useServerQuery} from './lib/queries';
-import type {PurchaseRequest} from './lib/purchaseAttempt';
-import {PurchaseFlowSheet} from './components/PurchaseFlowSheet';
-import type {PurchaseServices} from './components/PurchaseContent';
 import {setActivity} from './lib/activity';
 import {auth} from './lib/auth';
 import type {AuthMethod} from './lib/authIntent';
@@ -23,18 +19,18 @@ type Language = string;
 type Notify = (message: string) => void;
 
 
-type ProfileSection = 'name'|'subscription'|'credits'|'benefits'|'telegram'|'language'|'support';
+type ProfileSection = 'name'|'benefits'|'telegram'|'language'|'support';
 
 
 function message(_error: unknown, fallback: string) { return fallback; }
 
-export function ProfileView({ gateway, profile, identity, methods, onProfile, notify, onAuthMethods, language, onLinked,onLogout,purchaseServices }: {
+export function ProfileView({ gateway, profile, identity, methods, onProfile, notify, onAuthMethods, language, onLinked,onLogout,onCommerce }: {
   gateway: Gateway;
   profile: Profile;
   identity: string | null;
   methods: Record<AuthMethod,boolean>;
   onProfile: (profile: Profile) => void;
-  purchaseServices: PurchaseServices;
+  onCommerce:()=>void;
   notify: Notify;
   onAuthMethods: (method:AuthMethod) => void;
   language: Language;
@@ -43,7 +39,6 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
 }) {
   const t=useCopy();const {languages}=useLocalization();
   const [section, setSection] = useState<ProfileSection|null>(null);
-  const [purchaseRequest,setPurchaseRequest]=useState<PurchaseRequest|null>(null);
   const [feedback,setFeedback]=useState<{text:string;error?:boolean}|null>(null);
   const popupGeneration=useRef(0);
   const [name, setName] = useState(profile.display_name ?? '');
@@ -64,7 +59,6 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
     return owned?address:null;
   },{context:identity??'',enabled:Boolean(identity)&&confirmedEmail,staleTime:0});
   const catalog=catalogQuery.data;const rights=rightsQuery.isError?undefined:rightsQuery.data;
-  const error=catalogQuery.isError?t('Не удалось загрузить возможности','Could not load your benefits'):'';
 
   useEffect(() => { setName(profile.display_name ?? '');setNote(profile.profile_text??''); }, [profile.display_name,profile.profile_text]);
   useEffect(()=>{setActivity('profile-draft',name!==(profile.display_name??'')||note!==(profile.profile_text??''));return()=>setActivity('profile-draft',false);},[name,note,profile.display_name,profile.profile_text]);
@@ -80,7 +74,7 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
     }
     finally { setBusy(false); }
   };
-  const closePopup=()=>{popupGeneration.current++;setFeedback(null);setPurchaseRequest(null);setSection(null);};
+  const closePopup=()=>{popupGeneration.current++;setFeedback(null);setSection(null);};
   const balanceNames: Record<string, string> = {
     fast_scene_skip: t('Пропуски сцен', 'Scene skips'),
     scene_skip: t('Пропуски сцен', 'Scene skips'),
@@ -94,7 +88,6 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
     free_video_passes: t('Подарочные VideoPass', 'Gift VideoPasses'),
   };
   const balances = Object.entries(rights?.balances ?? {}).filter(([, value]) => value > 0);
-  const plans=subscriptionOffers(catalog?.products??[],'profile');
   const currentPlan = catalog?.products.find(item => item.sku === profile.subscription_sku);
   const until = profile.subscription_until && !Number.isNaN(Date.parse(profile.subscription_until))
     ? new Intl.DateTimeFormat(language, { dateStyle: 'medium' }).format(new Date(profile.subscription_until)) : null;
@@ -104,14 +97,12 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
 
   const titles: Record<ProfileSection,string> = {
     name:t('О тебе','About you'),
-    subscription:t('Подписка','Subscription'),
-    credits:t('Пополнить баланс','Top up balance'),
     benefits:t('Мои возможности','My benefits'),
     telegram:t('Связать с Telegram','Link Telegram'),
     language:t('Язык','Language'),
     support:t('Мы рядом','We’re here'),
   };
-  const subscriptionStatus = [currentPlan?.title ?? (profile.subscription_sku ? titles.subscription : t('Без подписки','No subscription')),
+  const subscriptionStatus = [currentPlan?.title ?? (profile.subscription_sku ? t('Подписка','Subscription') : t('Без подписки','No subscription')),
     rights?.subscription_active ? t('Активна','Active') : rights&&profile.subscription_sku ? t('Истекла','Expired') : null,until].filter(Boolean).join(' · ');
   const balanceLabel=(key:string)=>balanceNames[key]??t('Дополнительная возможность','Additional benefit');
   const copyAddress=async(value:string)=>{
@@ -166,8 +157,8 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
     <div className="account-groups">
       <div className="account-card">
         <Row title={profile.display_name||t('Как тебя зовут?','What should we call you?')} subtitle={t('Имя и заметка','Name and note')} opensDialog onClick={()=>setSection('name')}/>
-        <Row title={titles.subscription} subtitle={subscriptionStatus} opensDialog onClick={()=>setSection('subscription')}/>
-        {catalog?.credit_topup&&rights?.credit_eligible&&rights.credit_balance!==undefined&&<Row title={t('Баланс кредитов','Credit balance')} subtitle={new Intl.NumberFormat(language).format(rights.credit_balance)} disabled={!Object.keys(catalog.credit_topup.quotes).length} opensDialog onClick={()=>{setPurchaseRequest({sku:catalog.credit_topup!.sku});setSection('credits');}}/>}
+        <Row title={t('Доступ и кредиты','Access & Credits')} subtitle={[subscriptionStatus,
+          rights?.credit_balance!=null?new Intl.NumberFormat(language).format(rights.credit_balance)+' CRD':null].filter(Boolean).join(' · ')} opensDialog onClick={onCommerce}/>
         {balances.length>0&&<Row title={titles.benefits} subtitle={balances.map(([key,count])=>`${balanceLabel(key)}: ${count}`).join(' · ')} opensDialog onClick={()=>setSection('benefits')}/>}
       </div>
       <div className="account-card">
@@ -201,18 +192,7 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
         <bdi dir="ltr" lang="en"><span>CREATED BY</span>{' '}<a href="https://thaelr.com/" target="_blank" rel="noopener noreferrer"><span>thaelr</span></a></bdi>
       </p>
     </div>
-    {section==='credits'&&purchaseRequest?<PurchaseFlowSheet {...purchaseServices} gateway={gateway} request={purchaseRequest} onClose={closePopup}/>:section==='subscription'?<PurchaseFlowSheet variant="profile" title={titles.subscription} gateway={gateway}
-      {...purchaseServices} request={purchaseRequest} onBack={()=>setPurchaseRequest(null)} onClose={closePopup}
-      offers={<>
-          {until&&<p className="account-hint">{t('Срок действия: ','Valid until: ')}{until}</p>}
-          {currentPlan?.description&&<p>{currentPlan.description}</p>}
-          {error&&<p className="account-error" role="alert">{error}</p>}
-          {!catalog&&!error&&<p className="account-hint" role="status">{t('Загружаем предложения…','Loading offers…')}</p>}
-          {!!plans.length&&<div className="popup-offer-list">{plans.map(item=><OfferButton key={item.sku} product={item} variant="popup" disabled={Boolean(item.requires_chat)}
-            actionLabel={item.subscription_action==='upgrade'?t('Улучшить подписку','Upgrade subscription'):item.subscription_action==='renew'?t('Продлить подписку','Renew subscription'):undefined}
-            onSelect={()=>setPurchaseRequest({sku:item.sku,subscriptionChange:item.subscription_action==='new'?undefined:item.subscription_action})}/>)}</div>}
-          {catalog&&!plans.length&&<p className="account-hint">{t('Сейчас нет доступных предложений подписки.','There are no subscription offers available right now.')}</p>}
-      </>}/>:section&&<Sheet variant="profile" title={titles[section]} onClose={closePopup}>{requestClose=><>
+    {section&&<Sheet variant="profile" title={titles[section]} onClose={closePopup}>{requestClose=><>
       {popupContent(requestClose)}
       {feedback&&<p className={feedback.error?'account-error':'account-hint'} role={feedback.error?'alert':'status'}>{feedback.text}</p>}
     </>}</Sheet>}

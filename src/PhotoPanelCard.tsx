@@ -5,7 +5,7 @@ import './panel-access.css';
 import {useNearViewport} from './lib/nearViewport';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import type {Gateway} from './lib/gateway';
-import type {Gallery,VideoAvailability,VideoDelivery} from './lib/types';
+import type {Gallery,Money,VideoAvailability,VideoDelivery} from './lib/types';
 import {safeUrl} from './lib/config';
 import {useCopy} from './lib/localization';
 import type {PhotoLightboxSource} from './PhotoLightbox';
@@ -15,7 +15,7 @@ import {OpenArrow} from './components/ArrowButton';
 import {usePhotoPanel} from './lib/usePhotoPanel';
 import {usePanelVideoDelivery,pendingDelivery} from './lib/usePanelVideoDelivery';
 
-type Props={gateway:Gateway;chatCode:string;sceneSessionId:string|null;mediaId:string;anchor?:string;photoUrl?:string;text?:string;timestamp:string;timeLabel:string;access?:Gallery['media'][number];gallery:Gallery['media'];deliveries:VideoDelivery[];storageScope:string|null;videoBusy:boolean;onVideoStatus:(message:string|null)=>void;onOpen:(id:string,url:string,source:PhotoLightboxSource)=>void;onUnlock:(id:string,sku:string)=>Promise<void>;onAnimate:(state:VideoAvailability)=>void;onPurchase:(request:PurchaseRequest)=>void;onOpenSubscriptions:OpenPanelSubscriptions;onChanged:()=>void};
+type Props={gateway:Gateway;chatCode:string;sceneSessionId:string|null;mediaId:string;anchor?:string;photoUrl?:string;text?:string;timestamp:string;timeLabel:string;access?:Gallery['media'][number];gallery:Gallery['media'];deliveries:VideoDelivery[];storageScope:string|null;videoBusy:boolean;onVideoStatus:(message:string|null)=>void;onOpen:(id:string,url:string,source:PhotoLightboxSource)=>void;directPurchase?:PurchaseRequest|null;onUnlock:(id:string,sku:string)=>Promise<void>;onAnimate:(state:VideoAvailability)=>void;onPurchase:(request:PurchaseRequest)=>void;onOpenSubscriptions:OpenPanelSubscriptions;onChanged:()=>void};
 
 export function PhotoPanelCard(p:Props){
  // Each panel owns its requests, timers, manual selection and media permissions.
@@ -46,7 +46,18 @@ function Panel(p:Props){
  };
  const lockedOffer=panel?.offer??(p.access&&!p.access.unlocked?p.access:undefined);
  const bonus=useServerQuery('entitlements',signal=>p.gateway.entitlements(signal),{enabled:near&&activePanel&&Boolean(lockedOffer),staleTime:15_000});
- const photoAction=(free:boolean)=>free?t('Получить фото','Get photo'):bonus.data?.credit_eligible===undefined && (bonus.data?.balances?.free_photo_unlocks??0)>0?t('Использовать бонус на фото','Use a photo benefit'):t('Посмотреть условия','View offer');
+ const photoButton=(offer:NonNullable<typeof lockedOffer>)=>{
+  const price=offer.conditions.price as Money|null|undefined;
+  const free=offer.conditions.price_required===0||(bonus.data?.balances?.free_photo_unlocks??0)>0;
+  const credit=!free&&price?.currency==='CRD'&&Number(price.amount)>0?price:undefined;
+  const label=free?t('Получить фото','Get photo'):credit?t('Открыть фото','Unlock photo')+' · '+credit.amount+' CRD':t('Посмотреть условия','View offer');
+  const opening=p.directPurchase?.mediaId===offer.media_id;
+  return <button disabled={busy||opening} aria-busy={opening} onClick={()=>{
+    if(credit)p.onPurchase({sku:offer.sku,mediaId:offer.media_id,chatCode:p.chatCode,
+      photoPanelScene:p.sceneSessionId??undefined,expectedScene:p.sceneSessionId??undefined,shownCreditPrice:credit});
+    else void p.onUnlock(offer.media_id,offer.sku);
+  }}>{opening?t('Подождём…','One moment…'):label+' ↗'}</button>;
+ };
  const before=slides.filter(s=>positions[s.delivery.requested_photo_uuid??'']<(panel?.position??0)).length;
  const position=panel?.position==null?null:panel.position+before+index+1,count=(panel?.count??0)+slides.length;
  const source=selected?.kind==='source-photo'?selected.delivery:null;
@@ -74,7 +85,7 @@ function Panel(p:Props){
   {canPrevious&&<button type="button" className="chat-media-nav-button chat-media-nav-prev" disabled={busy} onClick={()=>action('photo_prev')} aria-label={t('Предыдущий элемент','Previous item')}><OpenArrow className="chat-arrow" direction="back"/></button>}
   {canNext&&<button type="button" className="chat-media-nav-button chat-media-nav-next" disabled={busy} onClick={()=>action('photo_next')} aria-label={t('Следующий элемент','Next item')}><OpenArrow className="chat-arrow" direction="forward"/></button>}
  </nav>:null;
- const media=selected?.kind==='video'?<ChatVideo key={selected.delivery.delivery_id} gateway={p.gateway} deliveryId={selected.delivery.delivery_id}/>:photo?<button className="chat-photo-button" data-photo-id={photoId} onClick={event=>p.onOpen(photoId,photo,{id:photoId,url:photo,element:event.currentTarget,image:event.currentTarget.querySelector('img')})} aria-label={t('Открыть фотографию','Open photo')}><img key={source?.delivery_id??photoId} src={photo} alt={t('Фотография из диалога','Conversation photo')} loading={near&&activePanel?'eager':'lazy'} onLoad={()=>sourceLoaded(source?.delivery_id)} onError={()=>sourceLoaded(source?.delivery_id)}/></button>:<div className="chat-locked"><span aria-hidden="true">⌑</span><strong>{unlocked?t('Фотография загружается','Loading photo'):t('Фотография для тебя','A photo for you')}</strong>{lockedOffer&&activePanel&&<button disabled={busy} onClick={()=>void p.onUnlock(lockedOffer.media_id,lockedOffer.sku)}>{photoAction(lockedOffer.conditions.price_required===0)} ↗</button>}</div>;
+ const media=selected?.kind==='video'?<ChatVideo key={selected.delivery.delivery_id} gateway={p.gateway} deliveryId={selected.delivery.delivery_id}/>:photo?<button className="chat-photo-button" data-photo-id={photoId} onClick={event=>p.onOpen(photoId,photo,{id:photoId,url:photo,element:event.currentTarget,image:event.currentTarget.querySelector('img')})} aria-label={t('Открыть фотографию','Open photo')}><img key={source?.delivery_id??photoId} src={photo} alt={t('Фотография из диалога','Conversation photo')} loading={near&&activePanel?'eager':'lazy'} onLoad={()=>sourceLoaded(source?.delivery_id)} onError={()=>sourceLoaded(source?.delivery_id)}/></button>:<div className="chat-locked"><span aria-hidden="true">⌑</span><strong>{unlocked?t('Фотография загружается','Loading photo'):t('Фотография для тебя','A photo for you')}</strong>{lockedOffer&&activePanel&&photoButton(lockedOffer)}</div>;
  return <div ref={ref} className="chat-photo-panel">
   {hasVisual?<div className="chat-media-frame" ref={mediaFrame}>
    {media}
@@ -86,9 +97,9 @@ function Panel(p:Props){
   {p.text?.trim()&&<p className="chat-media-text" dir="auto">{p.text}</p>}
   <time dateTime={p.timestamp}>{p.timeLabel}</time>
   {!selected&&activePanel&&panel?.actions.more&&<button className="chat-photo-more" disabled={busy||Boolean(panel.offer)} onClick={()=>action('photo_regen')}>{t('Ещё фото','More photos')}</button>}
-  {!selected&&activePanel&&panel?.offer&&panel.offer.media_id!==selectedId&&<div className="chat-locked chat-next-photo-offer"><strong>{t('Следующая фотография','Next photo')}</strong><button disabled={busy} onClick={()=>void p.onUnlock(panel.offer!.media_id,panel.offer!.sku)}>{photoAction(panel.offer.conditions.price_required===0)} ↗</button></div>}
+  {!selected&&activePanel&&panel?.offer&&panel.offer.media_id!==selectedId&&<div className="chat-locked chat-next-photo-offer"><strong>{t('Следующая фотография','Next photo')}</strong>{photoButton(panel.offer)}</div>}
   {near&&!selected&&activePanel&&p.sceneSessionId&&<PanelAccess key={`${p.sceneSessionId}:${selectedId}`} gateway={p.gateway} chatCode={p.chatCode} sceneId={p.sceneSessionId}
-    availability={unlocked&&availability?.media_id===selectedId?availability:null} busy={p.videoBusy||busy} onAnimate={p.onAnimate} onPurchase={p.onPurchase} onOpenSubscriptions={p.onOpenSubscriptions}/>}
+    availability={unlocked&&availability?.media_id===selectedId?availability:null} busy={p.videoBusy||busy||Boolean(p.directPurchase&&p.directPurchase.chatCode===p.chatCode)} onAnimate={p.onAnimate} onPurchase={p.onPurchase} onOpenSubscriptions={p.onOpenSubscriptions}/>}
   {error&&<p className="chat-panel-error" role="alert">{error}<button onClick={()=>void reload()}>{t('Обновить','Refresh')}</button></p>}
  </div>;
 }

@@ -36,13 +36,22 @@ function creditConfig(v:unknown) {
   return record(v) && v.sku==='credit_topup' && integer(v.min_base) && v.min_base>0 &&
     integer(v.max_base) && v.max_base>=v.min_base && integer(v.registration_reward) && record(v.quotes) &&
     Object.values(v.quotes).every(rate=>record(rate)&&integer(rate.unit_minor)&&rate.unit_minor>0 &&
-      integer(rate.minor_digits)&&rate.minor_digits<=8 && integer(rate.bonus_percent)&&rate.bonus_percent<=2147483647 &&
-      typeof rate.currency==='string'&&/^[A-Z]{3}$/.test(rate.currency));
+      rate.minor_digits===2 && ['RUB','USD','USDT'].includes(String(rate.currency)) &&
+      (rate.custom_rounding==='none'||rate.custom_rounding==='ceil_major') &&
+      Array.isArray(rate.checkout_modes)&&rate.checkout_modes.every(mode=>mode==='package'||mode==='custom') &&
+      record(rate.min_payment)&&money(rate.min_payment)&&rate.min_payment.currency===rate.currency &&
+      record(rate.max_payment)&&money(rate.max_payment)&&rate.max_payment.currency===rate.currency &&
+      Array.isArray(rate.packages)&&rate.packages.every(pack=>record(pack)&&integer(pack.base_credits)&&
+        pack.base_credits>=Number(v.min_base)&&pack.base_credits<=Number(v.max_base)&&integer(pack.bonus_credits)&&
+        integer(pack.total_credits)&&pack.total_credits===pack.base_credits+pack.bonus_credits&&
+        record(pack.price)&&money(pack.price)&&pack.price.currency===rate.currency));
 }
 
 function catalog(v: Row) {
   return optional(v.credit_topup,creditConfig) && Array.isArray(v.products) && v.products.every(p => record(p) && string(p.sku) &&
     Array.isArray(p.providers) && p.providers.every(string) && optional(p.credit_price,x=>integer(x)&&x>0) &&
+    optional(p.credit_original_price,x=>x===null||integer(x)&&x>0) && optional(p.credit_promo_key,nullable) &&
+    optional(p.credit_upgrade,x=>x===null||record(x)&&string(x.base_sku)&&integer(x.days)&&record(x.price)&&money(x.price)&&x.price.currency==='CRD') &&
     optional(p.external_prices,x=>record(x)&&Object.values(x).every(money)) &&
     optional(p.settlement_methods,x=>Array.isArray(x)&&x.every(m=>m==='credits'||m==='external')) && boolean(p.show_in_panel) && optional(p.free_available, boolean) &&
     optional(p.subscription_action, a => a === 'new' || a === 'upgrade' || a === 'renew'));

@@ -20,6 +20,7 @@ type Props={
  quota?:TurnLimitDetails;
  bootstrapFailed:boolean;
  retryBootstrap:()=>void;
+ purchase?:{reward?:number};
 };
 
 export function useAuthErrorText(error:Flow['error']){
@@ -85,7 +86,7 @@ function EmailForm({flow,step,back}:{flow:Flow;step:'email'|'code';back?:()=>voi
  </motion.form>;
 }
 
-export function AuthFlow({flow,profile,methods,quota,bootstrapFailed,retryBootstrap}:Props){
+export function AuthFlow({flow,profile,methods,quota,bootstrapFailed,retryBootstrap,purchase}:Props){
  const t=useCopy(),{language}=useLocalization(),error=useAuthErrorText(flow.error),i=flow.intent;
  if(!i||i.phase==='consent'&&!flow.blocked)return null;
  const phase=i.phase,chat=i.operation==='link'&&i.target==='chat';
@@ -95,10 +96,13 @@ export function AuthFlow({flow,profile,methods,quota,bootstrapFailed,retryBootst
  let body;
  if(emailStep){
   title=emailStep==='code'?t('Подтверждение','Confirmation'):i.operation==='link'?t('Подтвердить Email','Confirm your email'):t('Вход по Email','Email sign-in');
-  body=<EmailForm flow={flow} step={emailStep} back={chat?flow.backToMethods:undefined}/>;
+  body=<EmailForm flow={flow} step={emailStep} back={chat||purchase?flow.backToMethods:undefined}/>;
  }else if(phase==='choose'){
   const remaining=quota&&new Intl.NumberFormat(language).format(Math.max(0,quota.registered_limit-quota.used));
-  body=<>{i.operation==='link'&&<p className="auth-lead">{chat&&remaining?t('Подтверди аккаунт, чтобы продолжить сегодня. Остаток бесплатных сообщений — {count}.','Confirm your account to use your remaining free messages today: {count}.').replace('{count}',remaining):
+  body=<>{purchase?<><p className="auth-lead">{t('Аккаунт нужен, чтобы сохранить кредиты, подписку и приобретённый контент.','An account keeps your credits, subscription and unlocked content saved.')}</p>
+   {!!purchase.reward&&<p className="credit-bonus">+{new Intl.NumberFormat(language).format(purchase.reward)} CRD · {t('Приветственный подарок','Welcome gift')}</p>}
+   {!!quota?.registered_limit&&<p className="auth-note">{t('{count} бесплатных сообщений в день.','{count} free messages every day.').replace('{count}',new Intl.NumberFormat(language).format(quota.registered_limit))}</p>}</>
+   :i.operation==='link'&&<p className="auth-lead">{chat&&remaining?t('Подтверди аккаунт, чтобы продолжить сегодня. Остаток бесплатных сообщений — {count}.','Confirm your account to use your remaining free messages today: {count}.').replace('{count}',remaining):
     t('Добавь способ входа к текущему аккаунту.','Add a sign-in method to this account.')}</p>}
    <div className="auth-methods">{(['google','telegram','email'] as const).map(m=>{
     const verified=profile?.auth_methods?.includes(m);
@@ -122,6 +126,9 @@ export function AuthFlow({flow,profile,methods,quota,bootstrapFailed,retryBootst
  }else{
   body=<div className="auth-status" role="status"><span className="loading-mark" aria-hidden="true"/>{t('Проверяем доступ…','Checking access…')}</div>;
  }
+ if(purchase)return <div className="auth-content">{typeof body==='function'?body(next=>next()):body}
+   {phase==='choose'&&<div className="auth-secondary-actions"><button type="button" className="auth-text-action" disabled={flow.busy} onClick={flow.cancel}>{t('Отмена','Cancel')}</button></div>}
+ </div>;
  return <Sheet variant="profile" blur={!chat} className="auth-sheet" title={title} onClose={flow.cancel}>
    {(_close,leaveBeforeNavigation)=><div className="auth-content">{typeof body==='function'?body(leaveBeforeNavigation):body}</div>}
  </Sheet>;

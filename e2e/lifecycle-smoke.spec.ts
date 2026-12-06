@@ -19,7 +19,7 @@ test('repeated profile, sheet and chat navigation releases polling and DOM liste
  page.on('requestfinished',r=>active.delete(r));page.on('requestfailed',r=>active.delete(r));
  page.on('pageerror',e=>failures.push(e.message));
  await page.goto('/#profile');
- const profile=page.getByRole('button',{name:/^Subscription/});
+ const profile=page.getByRole('button',{name:/^Access & Credits/});
  const events=()=>Object.entries(fixture.counts).reduce((n,[key,count])=>n+(key.endsWith('/events')?count:0),0);
  const cooldown=()=>page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
  const listeners=async(scope:string)=>{

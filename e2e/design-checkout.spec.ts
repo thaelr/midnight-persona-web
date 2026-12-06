@@ -2,7 +2,7 @@ import {expect,test} from '@playwright/test';
 import {mockApp,product,userId} from './fixtures';
 
 test('checkout shows server methods and receipts without duplicate payment actions',async({context,page})=>{
- await mockApp(context,{chats:0});
+ await mockApp(context,{chats:0,authMethods:['email']});
  let methods=['test-a'],nextStatus='pending',review=false,attempts=0,selected='';
  await context.route('**/web/commerce/catalog*',r=>r.fulfill({json:{products:[{...product,providers:methods}],providers:methods,pricing_requires_chat:true}}));
  await context.route('**/web/commerce/purchases**',r=>{
@@ -10,15 +10,15 @@ test('checkout shows server methods and receipts without duplicate payment actio
   return r.fulfill({json:{purchase_id:'10000000-0000-4000-8000-000000000003',status:nextStatus,sku:product.sku,kind:'subscription',provider:selected,price:{amount:'10',currency:'USD'},
    checkout_url:'https://provider.example.test/pay',media_id:null,review_required:review,created_at:'2026-01-01T00:00:00Z',updated_at:'2026-01-01T00:00:00Z'}});
  });
- const open=async()=>{await page.goto('/#profile');await page.getByRole('button',{name:/^Subscription/}).click();await page.getByRole('button',{name:/Base/}).click();};
+ const open=async()=>{await page.goto('/#profile');await page.getByRole('button',{name:/^Access & Credits/}).click();await page.getByRole('dialog').getByRole('button',{name:/^Subscription/}).click();await page.getByRole('button',{name:/Base/}).click();};
  await open();const sheet=page.getByRole('dialog');
- await expect(sheet.getByRole('radio',{name:'test-a'})).toBeChecked();await page.keyboard.press('Escape');await expect(sheet).toHaveCount(0);
+ await expect(sheet.getByRole('radio',{name:/^test-a/})).toBeChecked();await page.keyboard.press('Escape');await expect(sheet).toHaveCount(0);
  methods=[];await page.reload();await open();await expect(sheet.getByText(/no available payment method/)).toBeVisible();await expect(sheet.getByRole('button',{name:'Confirm purchase'})).toHaveCount(0);
  await page.keyboard.press('Escape');await expect(sheet).toHaveCount(0);methods=['test-a','test-b'];await page.reload();await open();
  await page.setViewportSize({width:390,height:640});
- await sheet.getByRole('radio',{name:'test-a'}).focus();
+ await sheet.getByRole('radio',{name:/^test-a/}).focus();
  await page.keyboard.press('ArrowRight');
- await expect(sheet.getByRole('radio',{name:'test-b'})).toBeChecked();
+ await expect(sheet.getByRole('radio',{name:/^test-b/})).toBeChecked();
  if(process.env.MP_DESIGN_EVIDENCE)await page.screenshot({path:process.env.MP_DESIGN_EVIDENCE+'/purchase-mobile.png'});
  await sheet.getByRole('button',{name:'Confirm purchase'}).click();
  await expect(sheet.getByText('Awaiting payment')).toBeVisible();expect(selected).toBe('test-b');expect(attempts).toBe(1);
@@ -39,7 +39,7 @@ test('checkout shows server methods and receipts without duplicate payment actio
 });
 
 test('profile displays the authorized Full renewal and keeps a lower tier hidden',async({context,page})=>{
- await mockApp(context,{chats:0});
+ await mockApp(context,{chats:0,authMethods:['email']});
  const full={...product,sku:'full',subscription_tier:'full',subscription_action:'renew',title:'Full plan',show_in_panel:false};
  await context.route('**/web/commerce/catalog*',r=>r.fulfill({json:{products:[{...product,subscription_action:undefined},full],providers:['test'],pricing_requires_chat:false}}));
  const posts:object[]=[];
@@ -47,7 +47,7 @@ test('profile displays the authorized Full renewal and keeps a lower tier hidden
   if(r.request().method()==='POST')posts.push(r.request().postDataJSON());
   return r.fulfill({json:{purchase_id:'renewal',status:'pending',sku:'full',provider:'test',kind:'subscription',price:product.price,checkout_url:null}});
  });
- await page.goto('/#profile');await page.getByRole('button',{name:/^Subscription/}).click();
+ await page.goto('/#profile');await page.getByRole('button',{name:/^Access & Credits/}).click();await page.getByRole('dialog').getByRole('button',{name:/^Subscription/}).click();
  await expect(page.getByRole('button',{name:/Base/})).toHaveCount(0);
  await page.getByRole('button',{name:/Renew subscription.*Full plan/}).click();
  await page.getByRole('button',{name:'Confirm purchase'}).click();
@@ -56,7 +56,7 @@ test('profile displays the authorized Full renewal and keeps a lower tier hidden
 });
 
 test('a saved payment method survives a change to visible methods and reuses the confirmed id',async({context,page})=>{
- await mockApp(context,{chats:0});
+ await mockApp(context,{chats:0,authMethods:['email']});
  const clientMessageId='12000000-0000-4000-8000-000000000001';
  const key=`mp:purchase:${encodeURIComponent('https://gateway.test')}:${userId}:account:${product.sku}::renew`;
  await context.addInitScript(({key,clientMessageId,sku})=>localStorage.setItem(key,JSON.stringify({clientMessageId,submittedSku:sku,provider:'sbp'})),{key,clientMessageId,sku:product.sku});
@@ -67,11 +67,11 @@ test('a saved payment method survives a change to visible methods and reuses the
   posts.push(r.request().postDataJSON());
   return r.fulfill({json:{purchase_id:'previous',status:'pending',sku:product.sku,provider:'sbp',kind:'subscription',price:product.price,checkout_url:null}});
  });
- await page.goto('/#profile');await page.getByRole('button',{name:/^Subscription/}).click();await page.getByRole('button',{name:/Base/}).click();
+ await page.goto('/#profile');await page.getByRole('button',{name:/^Access & Credits/}).click();await page.getByRole('dialog').getByRole('button',{name:/^Subscription/}).click();await page.getByRole('button',{name:/Base/}).click();
  const sheet=page.getByRole('dialog');
- const savedMethod=sheet.getByRole('radio',{name:'sbp'});
+ const savedMethod=sheet.getByRole('radio',{name:/^SBP/});
  await expect(savedMethod).toBeChecked();await expect(savedMethod).toBeDisabled();
- await expect(sheet.getByRole('radio',{name:'NOWPayments'})).toHaveCount(0);
+ await expect(sheet.getByRole('radio',{name:/^Crypto/})).toHaveCount(0);
  expect(posts).toHaveLength(0);
  await sheet.getByRole('button',{name:'Check again'}).click();await expect(sheet.getByText('Awaiting payment')).toBeVisible();
  expect(posts).toHaveLength(1);expect(posts[0]).toMatchObject({client_message_id:clientMessageId,provider:'sbp'});
@@ -81,14 +81,15 @@ for(const surface of ['profile','chat'] as const){
  test(surface+' changes checkout screens in the same modal and history entry',async({context,page})=>{
   const desktop=surface==='profile';
   await page.setViewportSize(desktop?{width:1440,height:900}:{width:390,height:720});
-  await mockApp(context,{chats:1});
+  await mockApp(context,{chats:1,authMethods:['email']});
   await page.goto(desktop?'/#profile':'/#chats/chat1');
   const openOffers=async()=>{
-   if(desktop)await page.getByRole('button',{name:/^Subscription/}).click();
+   if(desktop)await page.getByRole('button',{name:/^Access & Credits/}).click();
    else{
     await page.getByRole('button',{name:'Open actions menu'}).click();
-    await page.getByRole('button',{name:'Subscription and payment'}).click();
+    await page.getByRole('button',{name:'Access & Credits'}).click();
    }
+   await page.getByRole('dialog').getByRole('button',{name:/^Subscription/}).click();
   };
   const sheet=page.getByRole('dialog');
   const offer=sheet.getByRole('button',{name:/Base/});
@@ -150,22 +151,23 @@ for(const surface of ['profile','chat'] as const){
 
 for(const surface of ['profile','chat'] as const)test(surface+' focuses the offers heading when the SKU disappears',async({context,page})=>{
  await page.emulateMedia({reducedMotion:'reduce'});
- await mockApp(context,{chats:1});
+ await mockApp(context,{chats:1,authMethods:['email']});
  let offered=true;
  await context.route('**/web/commerce/catalog*',r=>r.fulfill({json:{products:offered?[product]:[],providers:['test'],pricing_requires_chat:false}}));
  await page.goto(surface==='profile'?'/#profile':'/#chats/chat1');
- if(surface==='profile')await page.getByRole('button',{name:/^Subscription/}).click();
+ if(surface==='profile')await page.getByRole('button',{name:/^Access & Credits/}).click();
  else{
   await page.getByRole('button',{name:'Open actions menu'}).click();
-  await page.getByRole('button',{name:'Subscription and payment'}).click();
+  await page.getByRole('button',{name:'Access & Credits'}).click();
  }
  const sheet=page.getByRole('dialog');
+ await sheet.getByRole('button',{name:/^Subscription/}).click();
  const offer=sheet.getByRole('button',{name:/Base/});
  await expect(offer).toBeVisible();
  offered=false;
  await offer.click();
  await expect(sheet.getByRole('alert')).toContainText('Could not load this offer');
  await sheet.getByRole('button',{name:'Back',exact:true}).click();
- await expect(sheet.getByRole('heading',{name:surface==='profile'?'Subscription':'Subscription and payment'})).toBeFocused();
+ await expect(sheet.getByRole('heading',{name:'Subscription'})).toBeFocused();
  await expect(offer).toHaveCount(0);
 });

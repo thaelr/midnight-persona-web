@@ -1,8 +1,7 @@
 import {setActivity} from './lib/activity';
 import {useConversation, readStorage, writeStorage} from './lib/useConversation';
 import type {TurnLimitDetails} from './lib/runtimeContract';
-import {queryClient,serverKey,ServerContext,useServerQuery} from './lib/queries';
-import {useContext} from 'react';
+import {useServerQuery} from './lib/queries';
 import {useCopy,useLocalization} from './lib/localization';
 import {config} from './lib/config';
 import {Icon} from './components/Icons';
@@ -11,14 +10,11 @@ import {useOverlayBack} from './lib/overlayBack';
 import {authorizedPhotos} from './lib/photoViewer';
 import {PhotoPanelCard} from './PhotoPanelCard';
 import type {OpenPanelSubscriptions,PanelSubscription} from './PanelAccess';
-import {OfferButton,subscriptionOffers} from './components/OfferButton';
 import {PhotoLightbox, type PhotoLightboxSource} from './PhotoLightbox';
 import {ChatVideo} from './ChatVideo';
 import {SystemFeed} from './Community';
 import {profileGallery} from './lib/characterPhotos';
 import {Sheet} from './components/Sheet';
-import {PurchaseFlowSheet} from './components/PurchaseFlowSheet';
-import type {PurchaseServices} from './components/PurchaseContent';
 import type {PurchaseRequest} from './lib/purchaseAttempt';
 import type {Publication} from './lib/gateway';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -42,7 +38,8 @@ export interface ChatViewProps {
   onVideoStatus: (message: string | null) => void;
   onPurchase: (request:PurchaseRequest) => void;
   onRefreshChats: () => void;
-  purchaseServices:PurchaseServices;
+  onCommerce:(chatCode?:string,panel?:PanelSubscription[],trigger?:HTMLElement)=>void;
+  directPurchase?:PurchaseRequest|null;
   resumedPosition?: {code:string;id:string;top:number}|null;
   onRegisterFromChat?: (code: string, quota: TurnLimitDetails, scrollTop?:number) => void;
   showOffersAfterRegistration?: string;
@@ -55,36 +52,22 @@ const safeImage = (url: string | null | undefined) => { if (!url) return undefin
 export function ChatView(props: ChatViewProps) {
   const { gateway, characters, chats, chatCode, onOpenChat, onClose, notify, onVideoStatus, onPurchase, onRefreshChats, language = 'ru', storageScope } = props;
   useEffect(()=>{onVideoStatus(null);return()=>onVideoStatus(null);},[chatCode,onVideoStatus]);
-  const scope=useContext(ServerContext);
   const tr = useCopy();
   const reportTitle=tr('Пожаловаться на контент','Report content');
   const isSystem = chatCode === 'system';
   const [videoBusy,setVideoBusy]=useState<string|null>(null);
-  const activeRef = useRef(chatCode); activeRef.current = chatCode;
   const {languages}=useLocalization();
-  const [commandSheet,setCommandSheet]=useState<'offers'|'language'|'report'|null>(null);
-  const [panelSubscriptions,setPanelSubscriptions]=useState<{chatCode:string;offers:PanelSubscription[];trigger:HTMLButtonElement}|null>(null);
-  const [purchaseRequest,setPurchaseRequest]=useState<PurchaseRequest|null>(null);
-  const panelOffers=panelSubscriptions?.chatCode===chatCode?panelSubscriptions:null;
-  const openPanelSubscriptions:OpenPanelSubscriptions=(offers,trigger)=>{
-    if(!chatCode)return;
-    setCommandSheet(null);setPurchaseRequest(null);
-    setPanelSubscriptions({chatCode,offers,trigger});
-  };
-  const closePanelSubscriptions=()=>{
-    setPanelSubscriptions(null);setPurchaseRequest(null);setCommandSheet(null);
-    if(panelOffers?.trigger.isConnected)panelOffers.trigger.focus({preventScroll:true});
-  };
+  const [commandSheet,setCommandSheet]=useState<'language'|'report'|null>(null);
   const [languageBusy,setLanguageBusy]=useState(false);
   const lastOpened=useRef<HTMLButtonElement|null>(null);
   const commandsButton=useRef<HTMLButtonElement>(null);
-  const closeCommandSheet=()=>{setCommandSheet(null);setPurchaseRequest(null);commandsButton.current?.focus({preventScroll:true});};
+  const closeCommandSheet=()=>{setCommandSheet(null);commandsButton.current?.focus({preventScroll:true});};
   const [commands, setCommands] = useState(false);
-  const [catalogLoading, setCatalogLoading] = useState(false);
-  const offerCatalog=useServerQuery('catalog',signal=>gateway.catalog(chatCode??undefined,signal),{context:chatCode??'',enabled:false});
-  const catalogProducts=offerCatalog.isError?[]:offerCatalog.data?.products??[];
-  const products=[...catalogProducts.filter(p=>p.kind==='feature'&&p.feature_key!=='video_unlock'),...subscriptionOffers(catalogProducts)];
-  const [subscriptionStatus,setSubscriptionStatus]=useState('');
+  const rights=useServerQuery('entitlements',signal=>gateway.entitlements(signal),{enabled:Boolean(chatCode&&!isSystem)});
+  const balance=rights.data?.credit_balance;
+  const openPanelSubscriptions:OpenPanelSubscriptions=(offers,trigger)=>{
+    if(chatCode)props.onCommerce(chatCode,offers,trigger);
+  };
   const [resetOpen, setResetOpen] = useState(false);
   const [lightbox, setLightbox] = useState<{id:string;chatCode:string;scene:string|null;source:PhotoLightboxSource} | null>(null);
   const [viewerExtras,setViewerExtras]=useState<Record<string,{id:string;url:string;createdAt:string;ownerMediaId:string;scene:string|null}>>({});
@@ -125,7 +108,7 @@ export function ChatView(props: ChatViewProps) {
     return()=>{if(ref.current===wake)ref.current=null;};
   },[props.onWakeRef,chatCode,wake]);
   useEffect(() => {
-    setCommands(false); setCommandSheet(null);setPanelSubscriptions(null);setPurchaseRequest(null);setResetOpen(false); setLightbox(null);setViewerExtras({}); setNewMessages(false);
+    setCommands(false); setCommandSheet(null);setResetOpen(false); setLightbox(null);setViewerExtras({}); setNewMessages(false);
   }, [chatCode, loadHistory, refreshGallery]);
   useEffect(() => {
     const dialog = resetRef.current;
@@ -226,28 +209,11 @@ export function ChatView(props: ChatViewProps) {
   }, [chatCode, totalItems, current.loaded, writer, props.resumedPosition]);
 
   function submit(e: FormEvent) { e.preventDefault(); send(draft); }
-  async function openOffers() {
-    if (!chatCode) return;
-    const code=chatCode;
+  function openOffers() {
+    if(!chatCode||isSystem)return;
     setCommands(false);
-    setCommandSheet('offers');
-    setSubscriptionStatus('');
-    setCatalogLoading(true);
-    try {
-      const [catalog,rights]=await Promise.all([
-        queryClient.fetchQuery({queryKey:serverKey(scope.owner,language,'catalog',code),queryFn:({signal})=>gateway.catalog(code,signal),staleTime:0}),
-        queryClient.fetchQuery({queryKey:serverKey(scope.owner,language,'entitlements'),queryFn:({signal})=>gateway.entitlements(signal),staleTime:0}).catch(()=>undefined),
-      ]);
-      if(activeRef.current!==code)return;
-      if(rights?.subscription_active){
-        const plan=catalog.products.find(p=>p.sku===rights.subscription_sku);
-        setSubscriptionStatus((plan?.title??tr('Подписка','Subscription'))+' · '+tr('Активна','Active'));
-      }
-    } catch {
-      if(activeRef.current===code) notify(tr('Не удалось загрузить доступные действия.', 'Could not load available actions.'));
-    } finally {
-      if(activeRef.current===code) setCatalogLoading(false);
-    }
+    setCommandSheet(null);
+    props.onCommerce(chatCode,undefined,commandsButton.current??undefined);
   }
   async function changeLanguage(locale:string) {
     setLanguageBusy(true);
@@ -278,7 +244,12 @@ export function ChatView(props: ChatViewProps) {
       else notify(tr('Не удалось открыть фотографию. Попробуй ещё раз.', 'Could not unlock the photo. Try again.'));
     } finally { mediaBusy.current.delete(mediaId); }
   }
-  function openPurchase(sku: string, mediaId?: string,subscriptionChange?:'upgrade'|'renew',animateMediaId?:string,videoId?:string) { if (chatCode) { setCommands(false); setResetOpen(false); onPurchase({sku,chatCode,mediaId,subscriptionChange,animateMediaId,videoId}); } }
+  function openPurchase(request:PurchaseRequest) {
+    if(!chatCode)return;
+    setCommands(false);
+    setResetOpen(false);
+    onPurchase(request.sku==='credit_topup'?request:{...request,chatCode});
+  }
   async function animatePhoto(state:VideoAvailability){
     if(!chatCode||videoBusy||!state.animation_available||!state.video_id)return;
     const mediaId=state.media_id,videoId=state.video_id;setVideoBusy(mediaId);try{
@@ -305,7 +276,7 @@ export function ChatView(props: ChatViewProps) {
         setLightbox({id,chatCode,scene,source});
       }}
       onUnlock={unlock} onAnimate={state=>void animatePhoto(state)}
-      onPurchase={r=>openPurchase(r.sku,r.mediaId,r.subscriptionChange,r.animateMediaId,r.videoId)}
+      onPurchase={openPurchase} directPurchase={props.directPurchase}
       onOpenSubscriptions={openPanelSubscriptions} onChanged={()=>void refreshGallery(chatCode)}/></article>;
   }
   const backButton=<button type="button" className="chat-icon chat-back" aria-label={tr('Закрыть диалог','Close conversation')} onClick={onClose}><Icon name="back"/></button>;
@@ -334,10 +305,12 @@ export function ChatView(props: ChatViewProps) {
           {chatBackButton}
           <span className="chat-avatar chat-avatar-small">{portrait ? <img src={portrait} alt="" /> : character?.name.slice(0, 1)}</span>
           <div className="chat-title"><strong>{character?.name || tr('Переписка', 'Conversation')}</strong>{(writer || chat?.scene_mode === 'fast' || chat?.scene_mode === 'roleplay') && <span>{writer ? tr('Печатает…', 'Typing…') : chat?.scene_mode === 'fast' ? tr('Fast','Fast') : tr('Roleplay','Roleplay')}</span>}</div>
+          {balance!=null&&<button type="button" className="chat-credit-balance" aria-label={tr('Пополнить кредиты','Top up credits')}
+            onClick={()=>openPurchase({sku:'credit_topup'})}><bdi>{new Intl.NumberFormat(language).format(balance)} CRD +</bdi></button>}
           <div className="chat-command-anchor" ref={menuRef}>
             {commands && <div id="chat-actions" className="chat-command-menu" role="group" aria-label={tr('Действия', 'Actions')}>
               <button type="button" onClick={()=>{setCommands(false);setResetOpen(true);}}>{tr('Новая сцена','New scene')}</button>
-              <button type="button" onClick={()=>void openOffers()}>{tr('Подписка и оплата','Subscription and payment')}</button>
+              <button type="button" onClick={()=>void openOffers()}>{tr('Доступ и кредиты','Access & Credits')}</button>
               <button type="button" onClick={()=>{setCommands(false);setCommandSheet('language');}}>{tr('Язык','Language')}</button>
               <button type="button" onClick={()=>{setCommands(false);setCommandSheet('report');}}>{reportTitle}</button>
             </div>}
@@ -392,23 +365,8 @@ export function ChatView(props: ChatViewProps) {
         </div>
       </>}
     </div>}
-    {panelOffers&&<PurchaseFlowSheet variant="profile" title={tr('Подписки','Subscriptions')}
-      {...props.purchaseServices} gateway={gateway} request={purchaseRequest?.chatCode===chatCode?purchaseRequest:null}
-      onClose={closePanelSubscriptions} onBack={()=>setPurchaseRequest(null)} offers={<div className="popup-offer-list">
-      {panelOffers.offers.map(({product,request})=>
-        <OfferButton key={product.sku} product={product} variant="popup" onSelect={()=>setPurchaseRequest(request)}/>)}
-    </div>}/>}
-    {!panelOffers&&commandSheet==='offers'&&chatCode&&<PurchaseFlowSheet title={tr('Подписка и оплата','Subscription and payment')}
-      {...props.purchaseServices} gateway={gateway} request={purchaseRequest?.chatCode===chatCode?purchaseRequest:null}
-      onClose={closeCommandSheet} onBack={()=>setPurchaseRequest(null)} offers={<>
-      {subscriptionStatus&&<p className="account-hint">{subscriptionStatus}</p>}
-      {catalogLoading?<p role="status">{tr('Загружаем…','Loading…')}</p>:products.length?<div className="popup-offer-list">{products.map(p=>
-        <OfferButton key={p.sku} product={p} variant="popup" actionLabel={p.subscription_action==='upgrade'?tr('Улучшить подписку','Upgrade subscription'):undefined}
-          onSelect={()=>setPurchaseRequest({sku:p.sku,chatCode,subscriptionChange:p.subscription_action==='upgrade'?'upgrade':undefined})}/>
-      )}</div>:!subscriptionStatus&&<p>{tr('Сейчас нет доступных предложений.','There are no available offers right now.')}</p>}
-    </>}/>}
-    {!panelOffers&&commandSheet==='language'&&<Sheet title={tr('Язык','Language')} onClose={closeCommandSheet}><div className="account-language">{languages.map(item=><button type="button" key={item.locale} disabled={languageBusy} className={item.locale===language?'selected':''} aria-pressed={item.locale===language} onClick={()=>void changeLanguage(item.locale)}>{item.display_name}{item.locale===language&&<Icon name="check" size={16}/>}</button>)}</div></Sheet>}
-    {!panelOffers&&commandSheet==='report'&&<Sheet variant="profile" title={reportTitle} onClose={closeCommandSheet}>
+    {commandSheet==='language'&&<Sheet title={tr('Язык','Language')} onClose={closeCommandSheet}><div className="account-language">{languages.map(item=><button type="button" key={item.locale} disabled={languageBusy} className={item.locale===language?'selected':''} aria-pressed={item.locale===language} onClick={()=>void changeLanguage(item.locale)}>{item.display_name}{item.locale===language&&<Icon name="check" size={16}/>}</button>)}</div></Sheet>}
+    {commandSheet==='report'&&<Sheet variant="profile" title={reportTitle} onClose={closeCommandSheet}>
       <div className="chat-report-content">
         <p>{tr('Опиши ситуацию и приложи соответствующие материалы, отправив письмо на нашу почту:','Please describe the situation and include any relevant materials in an email to:')}</p>
         {config.supportEmail&&<a href={`mailto:${config.supportEmail}`}><bdi dir="ltr">{config.supportEmail}</bdi></a>}

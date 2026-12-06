@@ -121,25 +121,32 @@ async function mockEmailConfirmation(context:BrowserContext,f:ReturnType<typeof 
   return authSteps;
 }
 
+async function openSubscription(page:import('@playwright/test').Page){
+ await page.getByRole('button',{name:/^Access & Credits/}).click();
+ const sheet=page.getByRole('dialog');
+ await sheet.getByRole('button',{name:/^Subscription/}).click();
+ await sheet.getByRole('button',{name:/Base/i}).first().click();
+ return sheet;
+}
+
 test('credit commerce: guest registration restores the selected offer without debiting the welcome grant',async({context,page,request})=>{
  test.skip(process.env.MP_LOCAL_CREDITS!=='on');
  const {f,headers}=await realApp(context);const flow=await mockEmailConfirmation(context,f);
  const before=await request.get(f.gateway+'/web/commerce/entitlements',{headers});
  expect((await before.json()).credit_balance).toBe(0);
  let posts=0;page.on('request',r=>{if(r.method()==='POST'&&r.url()===f.gateway+'/web/commerce/purchases')posts++;});
- await page.goto('/#profile');await page.getByRole('button',{name:/^Subscription/}).click();
- await page.getByRole('button',{name:/Base/i}).first().click();
- const sheet=page.getByRole('dialog');await sheet.getByRole('button',{name:'Register'}).click();
+ await page.goto('/#profile');
+ const sheet=await openSubscription(page);await sheet.getByRole('button',{name:'Pay 500 CRD'}).click();
  await sheet.getByRole('button',{name:'Email',exact:true}).click();await sheet.getByRole('textbox',{name:'Email'}).fill(f.fixtureEmail!);
  await sheet.getByRole('button',{name:'Send code'}).click();await sheet.getByRole('textbox',{name:'One-time code'}).fill('123456');
  await sheet.getByRole('button',{name:'Confirm code'}).click();
- await expect(sheet.getByText('Additional credits needed: 50.')).toBeVisible();expect(flow).toEqual(['updateUser','verifyOtp']);expect(posts).toBe(0);
+ await expect(sheet.getByText('Additional credits needed: 300.')).toBeVisible();expect(flow).toEqual(['updateUser','verifyOtp']);expect(posts).toBe(0);
  const verifiedHeaders={Authorization:'Bearer '+f.emailToken};
  await request.post(f.gateway+'/web/auth/bootstrap',{headers:verifiedHeaders,data:{}});
  const after=await (await request.get(f.gateway+'/web/commerce/entitlements',{headers:verifiedHeaders})).json();
  const movements=await (await request.get(f.gateway+'/fixture/credit-movements')).json();
- expect(after.credit_balance).toBe(50);expect(movements).toEqual([{reason:'registration',amount:50,events:1}]);
- writeFileSync(resolve(evidenceRoot,'credit-guest-origin.json'),JSON.stringify({before:0,after:50,required:100,shortfall:50,posts,steps:flow,movements},null,2));
+ expect(after.credit_balance).toBe(200);expect(movements).toEqual([{reason:'registration',amount:200,events:1}]);
+ writeFileSync(resolve(evidenceRoot,'credit-guest-origin.json'),JSON.stringify({before:0,after:200,required:500,shortfall:300,posts,steps:flow,movements},null,2));
 });
 
 test('local-integrated: verified email retains the account and ten shared admissions after an in-chat refusal', async ({context,page,request}) => {
@@ -189,7 +196,7 @@ test('local-integrated: verified email retains the account and ten shared admiss
   const final = await (await request.get(f.gateway+'/web/me',{headers:after})).json();
   expect(final.message_quota.used).toBe(11);
   const creditBalance=process.env.MP_LOCAL_CREDITS==='on'?(await (await request.get(f.gateway+'/web/commerce/entitlements',{headers:after})).json()).credit_balance:undefined;
-  if(process.env.MP_LOCAL_CREDITS==='on')expect(creditBalance).toBe(50);
+  if(process.env.MP_LOCAL_CREDITS==='on')expect(creditBalance).toBe(200);
   const owned = await (await request.get(f.gateway+'/web/chats/'+chat.chat_code,{headers:after})).json();
   expect(owned.chat_code).toBe(chat.chat_code);
   writeFileSync(resolve(evidenceRoot,'integrated-registration.json'),JSON.stringify({
@@ -201,7 +208,9 @@ test('local-integrated: verified email retains the account and ten shared admiss
 
 test('credit commerce: local signed top-up, explicit payment, browser reload and ledger',async({context,page,request})=>{
  test.skip(process.env.MP_LOCAL_CREDITS!=='on');
- const {f,headers}=await realApp(context,true);
+ const {f}=await realApp(context);
+ const authSteps=await mockEmailConfirmation(context,f);
+ const headers={Authorization:'Bearer '+f.emailToken};
  const funds=async()=>{
    const response=await request.get(f.gateway+'/web/commerce/entitlements',{headers});
    expect(response.ok()).toBe(true);return (await response.json()).credit_balance;
@@ -210,40 +219,50 @@ test('credit commerce: local signed top-up, explicit payment, browser reload and
  const submits:Record<string,unknown>[]=[];
  page.on('request',r=>{if(r.method()==='POST'&&r.url()===f.gateway+'/web/commerce/purchases')submits.push(r.postDataJSON());});
  await page.setViewportSize({width:390,height:720});await page.goto('/#profile');
- const balance=page.getByRole('button',{name:/Credit balance/});
- await expect(balance).toContainText('50');expect(await funds()).toBe(50);
- await page.getByRole('button',{name:/^Subscription/}).click();await page.getByRole('button',{name:/Base/i}).first().click();
- const sheet=page.getByRole('dialog');await sheet.getByRole('button',{name:'Top up balance'}).click();
- const amount=sheet.getByLabel('Base credits',{exact:true});await expect(amount).toHaveValue('100');await amount.fill('125');
- await expect(sheet.getByText('2.50 USD')).toBeVisible();
+ const balance=page.getByRole('button',{name:/^Access & Credits/});
+ const sheet=await openSubscription(page);
+ await sheet.getByRole('button',{name:'Pay 500 CRD'}).click();
+ await expect(sheet.getByRole('heading',{name:'Create your account'})).toBeVisible();
+ await sheet.getByRole('button',{name:'Email',exact:true}).click();
+ await sheet.getByRole('textbox',{name:'Email'}).fill(f.fixtureEmail!);
+ await sheet.getByRole('button',{name:'Send code'}).click();
+ await sheet.getByRole('textbox',{name:'One-time code'}).fill('123456');
+ await sheet.getByRole('button',{name:'Confirm code'}).click();
+ await expect(sheet.getByText('Additional credits needed: 300.')).toBeVisible();
+ expect(authSteps).toEqual(['updateUser','verifyOtp']);
+ expect(await funds()).toBe(200);
+ expect(submits).toHaveLength(0);
+ await sheet.getByRole('button',{name:'Top up credits'}).click();
+ await sheet.getByRole('button',{name:/550 CRD.*bonus credits/}).click();
+ await expect(sheet.getByText('4.99 USDT',{exact:true}).last()).toBeVisible();
  await page.screenshot({path:resolve(evidenceRoot,'credits-before-topup.png')});
  const next=()=>page.waitForResponse(r=>r.url()===f.gateway+'/web/commerce/purchases'&&r.request().method()==='POST');
- const checkout=next();await sheet.getByRole('button',{name:'Confirm purchase'}).click();
+ const checkout=next();await sheet.getByRole('button',{name:'Continue to payment'}).click();
  const checkoutResponse=await checkout,topup=await checkoutResponse.json();expect(checkoutResponse.ok(),JSON.stringify(topup)).toBe(true);
- expect(topup.kind).toBe('credit_topup');expect(topup.provider).toBe('nowpayments');expect(await funds()).toBe(50);
+ expect(topup.kind).toBe('credit_topup');expect(topup.provider).toBe('nowpayments');expect(await funds()).toBe(200);
  await expect(sheet.getByRole('link',{name:/Open checkout/})).toBeVisible();
  const stored=await (await request.get(f.gateway+'/fixture/commerce/'+topup.purchase_id)).json();
  const proof={payment_id:'9'+stored.external_invoice_id,invoice_id:stored.external_invoice_id,order_id:topup.purchase_id,payment_status:'finished',price_amount:topup.price.amount,price_currency:topup.price.currency.toLowerCase(),pay_amount:'0.001',actually_paid:'0.001',pay_currency:'btc'};
  const confirm=(signature:string)=>request.post(f.gateway+'/web/commerce/nowpayments/ipn',{headers:{'x-nowpayments-sig':signature},data:proof});
- expect((await confirm('0'.repeat(128))).status()).toBe(401);expect(await funds()).toBe(50);
+ expect((await confirm('0'.repeat(128))).status()).toBe(401);expect(await funds()).toBe(200);
  const signed=createHmac('sha512','offline-g4-notification').update(JSON.stringify(proof,Object.keys(proof).sort())).digest('hex');
  for(const result of await Promise.all([confirm(signed),confirm(signed)]))expect(result.ok(),await result.text()).toBe(true);
- await expect.poll(funds).toBe(187);
- await page.reload();await expect(sheet.getByText('Credits received.')).toBeVisible();
+ await expect.poll(funds).toBe(750);
+ await page.reload();await expect(sheet.getByRole('heading',{name:'Balance topped up'})).toBeVisible();
  await sheet.getByRole('button',{name:'Continue'}).click();
- await expect(sheet.getByText('Credits: 100')).toBeVisible();expect(submits).toHaveLength(1);expect(await funds()).toBe(187);
+ await expect(sheet.getByText('500 CRD',{exact:true})).toBeVisible();expect(submits).toHaveLength(1);expect(await funds()).toBe(750);
  await page.screenshot({path:resolve(evidenceRoot,'credits-reconfirmation.png')});
- const purchase=next();await sheet.getByRole('button',{name:'Confirm purchase'}).click();
+ const purchase=next();await sheet.getByRole('button',{name:'Pay 500 CRD'}).click();
  const paid=await purchase,receipt=await paid.json();expect(paid.ok(),JSON.stringify(receipt)).toBe(true);
  await expect(sheet.getByRole('heading',{name:'You’re all set'})).toBeVisible();
  expect(receipt.provider).toBe('credits');expect(receipt.checkout_url).toBeNull();expect(submits).toHaveLength(2);
  const replay=await request.post(f.gateway+'/web/commerce/purchases',{headers,data:submits[1]});
  expect((await replay.json()).purchase_id).toBe(receipt.purchase_id);
- await page.reload();await expect(balance).toContainText('87');expect(await funds()).toBe(87);
- const rows=await movements();expect(rows).toEqual([{reason:'bonus',amount:12,events:1},{reason:'registration',amount:50,events:1},{reason:'spend',amount:-100,events:1},{reason:'topup',amount:125,events:1}]);
+ await page.reload();await expect(balance).toContainText('250');expect(await funds()).toBe(250);
+ const rows=await movements();expect(rows).toEqual([{reason:'bonus',amount:50,events:1},{reason:'registration',amount:200,events:1},{reason:'spend',amount:-500,events:1},{reason:'topup',amount:500,events:1}]);
  const reads=await (await request.get(f.gateway+'/fixture/metrics')).json();expect(reads.providerCreates).toBe(1);
  await page.screenshot({path:resolve(evidenceRoot,'credits-settled.png')});
- writeFileSync(resolve(evidenceRoot,'credit-browser-integrated.json'),JSON.stringify({boundary:'Browser, Gateway and PostgreSQL. Auth lookup and external NOWPayments transport are synthetic.',topupId:topup.purchase_id,purchaseId:receipt.purchase_id,duplicateSettlementId:receipt.purchase_id,providerCreates:reads.providerCreates,checkoutPrice:topup.price,invalidSignatureStatus:401,signedCallbacks:2,creditBalance:[50,187,87],rows},null,2));
+ writeFileSync(resolve(evidenceRoot,'credit-browser-integrated.json'),JSON.stringify({boundary:'Browser, Gateway and PostgreSQL. Auth lookup and external NOWPayments transport are synthetic.',topupId:topup.purchase_id,purchaseId:receipt.purchase_id,duplicateSettlementId:receipt.purchase_id,providerCreates:reads.providerCreates,checkoutPrice:topup.price,invalidSignatureStatus:401,signedCallbacks:2,creditBalance:[200,750,250],rows},null,2));
 });
 
 test('credit commerce: disabled mode keeps legacy external subscription checkout',async({context,page,request})=>{

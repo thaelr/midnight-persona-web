@@ -322,5 +322,12 @@
   "Enter a valid email address.": "أدخل عنوان بريد إلكتروني صالحًا.",
   "Top up balance": "شحن الرصيد",
   "Credit balance": "رصيد النقاط",
-  "This offer has changed. Reopen it in the chat.": "تغيّر العرض. افتحه من جديد في المحادثة."
+  "This offer has changed. Reopen it in the chat.": "تغيّر العرض. افتحه من جديد في المحادثة.",
+  "Access & Credits": "الوصول والنقاط",
+  "Top up credits": "شحن النقاط",
+  "Create your account": "أنشئ حسابك",
+  "An account keeps your credits, subscription and unlocked content saved.": "يحفظ الحساب نقاطك واشتراكك والمحتوى الذي فتحته.",
+  "Welcome gift": "هدية ترحيبية",
+  "{count} free messages every day.": "{count} رسالة مجانية كل يوم.",
+  "Unlock photo": "افتح الصورة"
 }

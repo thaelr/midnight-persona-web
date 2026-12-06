@@ -66,7 +66,7 @@ test('provider conflict and occupied email keep the guest; an unconfirmed email 
 });
 test('a verified link with no remaining messages opens the existing offer once without a second send',async({context,page})=>{
  const f=await fixture(context,'guest',{exhausted:true});await page.goto('/#chats/'+code);await page.getByRole('textbox').fill('Saved');await page.getByRole('button',{name:'Send message'}).click();
- await page.getByRole('dialog').getByRole('button',{name:'Telegram',exact:true}).click();await expect(page.getByRole('dialog').getByText('Subscription and payment')).toBeVisible();
+ await page.getByRole('dialog').getByRole('button',{name:'Telegram',exact:true}).click();await expect(page.getByRole('dialog').getByText('Access & Credits')).toBeVisible();
  await page.keyboard.press('Escape');await expect(page.getByRole('textbox')).toHaveValue('Saved');expect(f.calls.sends).toBe(1);
 });
 const intentKey='mp.auth.intent:https://mp-test.supabase.co:https://gateway.test';

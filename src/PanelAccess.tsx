@@ -5,6 +5,7 @@ import {useServerQuery} from './lib/queries';
 import {useCopy} from './lib/localization';
 import {OfferButton,subscriptionOffers} from './components/OfferButton';
 import {Icon} from './components/Icons';
+import {creditSavings} from './components/OfferPrice';
 import type {PurchaseRequest} from './lib/purchaseAttempt';
 
 type Branch='chat'|'video';
@@ -45,6 +46,8 @@ export function PanelAccess({gateway,chatCode,sceneId,availability,busy,onAnimat
   const targeted=useClip&&(p.feature_key==='video_unlock'||p.feature_key==='video_pass');
   const animateAfter=useClip&&p.kind==='subscription'&&p.subscription_tier==='full';
   return {sku:p.sku,chatCode,subscriptionChange:p.subscription_action==='upgrade'?'upgrade':undefined,
+   ...(p.kind==='feature'?{redeem:p.free_available,expectedScene:sceneId,expectedVariant:p.purchase_variant,
+    shownCreditPrice:p.credit_price?{amount:String(p.credit_price),currency:'CRD'}:undefined}:{}),
    ...(targeted?{mediaId:video.media_id,videoId:video.video_id!}:{}),
    ...(animateAfter?{animateMediaId:video.media_id,videoId:video.video_id!}:{})};
  };
@@ -78,12 +81,13 @@ export function PanelAccess({gateway,chatCode,sceneId,availability,busy,onAnimat
   const expanded=activeBranch===kind;
   const choices=kind==='chat'?[scene,pass].filter((p):p is Product=>!!p):videoProducts;
   const hasSubscriptions=canSubscribe&&(kind==='chat'||!canChat);
+  const savings=Math.max(0,...choices.map(creditSavings));
   return <div className="panel-branch">
    <button type="button" className="panel-action" aria-expanded={expanded} id={id+'-'+kind+'-trigger'} aria-controls={id+'-'+kind} onClick={()=>open(kind)}>
-    {label}<span aria-hidden="true">{expanded?'−':'+'}</span>
+    {label}{savings>0&&<span className="credit-bonus">{' −'+savings+'%'}</span>}<span aria-hidden="true">{expanded?'−':'+'}</span>
    </button>
    <Disclosure id={id+'-'+kind} open={expanded}>
-    {choices.map(p=><OfferButton key={p.sku} product={p} variant="inline" onSelect={()=>onPurchase(requestForOffer(p))}/>)}
+    {choices.map(p=><OfferButton key={p.sku} product={p} variant="inline" disabled={busy} onSelect={()=>onPurchase(requestForOffer(p))}/>)}
     {hasSubscriptions&&<button type="button" className="panel-action panel-subscriptions" aria-haspopup="dialog" onClick={event=>
      onOpenSubscriptions(subscriptions.map(product=>({product,request:requestForOffer(product)})),event.currentTarget)}>
      {t('Подписки','Subscriptions')}<Icon name="upRight" size={18}/>

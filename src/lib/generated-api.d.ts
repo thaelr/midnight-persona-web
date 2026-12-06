@@ -949,10 +949,28 @@ export interface components {
             show_in_panel: boolean;
             /** @description Access currently offers a free redemption for this feature. */
             free_available?: boolean;
+            /** @description Effective CRD amount for the offered subscription action or item. */
             credit_price?: number;
             settlement_methods?: ("credits" | "external")[];
             external_prices?: {
                 [key: string]: components["schemas"]["Money"];
+            };
+            /** @description Regular CRD amount before the active CRD campaign. */
+            credit_original_price?: number | null;
+            /** @description Campaign applied to the CRD amount. promo_key refers to RUB. */
+            credit_promo_key?: string | null;
+            /** @description CRD Base to Full offer, independent of the RUB upgrade. */
+            credit_upgrade?: null | {
+                /** @constant */
+                subscription_change: "upgrade";
+                base_sku: string;
+                price: {
+                    amount: string;
+                    /** @constant */
+                    currency: "CRD";
+                };
+                /** @constant */
+                days: 30;
             };
         };
         Catalog: {
@@ -967,10 +985,26 @@ export interface components {
                 registration_reward: number;
                 quotes: {
                     [key: string]: {
-                        currency: string;
+                        /** @enum {string} */
+                        currency: "USD" | "RUB" | "USDT";
                         unit_minor: number;
-                        minor_digits: number;
-                        bonus_percent: number;
+                        /** @constant */
+                        minor_digits: 2;
+                        /**
+                         * @description For custom RUB amounts, round up to a whole ruble after multiplying by unit_minor.
+                         * @enum {unknown}
+                         */
+                        custom_rounding: "none" | "ceil_major";
+                        packages: {
+                            base_credits: number;
+                            bonus_credits: number;
+                            total_credits: number;
+                            price: components["schemas"]["Money"];
+                        }[];
+                        /** @description Enabled modes for new checkout. An empty list represents a legacy-only provider. */
+                        checkout_modes: ("package" | "custom")[];
+                        min_payment: components["schemas"]["Money"];
+                        max_payment: components["schemas"]["Money"];
                     };
                 };
             };
@@ -3064,13 +3098,25 @@ export interface operations {
                     /** @description Confirmed displayed price. Required for settlements when credit commerce is active. */
                     expected_price?: {
                         amount: string;
-                        currency: string;
+                        /** @enum {unknown} */
+                        currency: "CRD" | "RUB" | "USD" | "USDT";
                     };
                     topup_credits?: number;
                     expected_scene_session_id?: string;
                     expected_variant?: string;
                     /** @description Required for credit_topup, including zero. The server checks the displayed bonus before creating the checkout. */
                     expected_bonus_credits?: number;
+                    /**
+                     * @description Explicit top-up mode. Omission preserves historical base-credit semantics.
+                     * @enum {unknown}
+                     */
+                    topup_mode?: "package" | "custom";
+                    /** @description User-confirmed monetary amount for a custom top-up. */
+                    topup_payment?: {
+                        amount: string;
+                        /** @enum {unknown} */
+                        currency: "RUB" | "USD" | "USDT";
+                    };
                 };
             };
         };

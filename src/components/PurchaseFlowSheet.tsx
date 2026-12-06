@@ -1,5 +1,5 @@
 import {AnimatePresence,motion,usePresence,useReducedMotion} from 'motion/react';
-import {createContext,useContext,useLayoutEffect,useRef,type MouseEventHandler,type ReactNode,type RefObject} from 'react';
+import {createContext,useContext,useLayoutEffect,useRef,type ReactNode,type RefObject} from 'react';
 import type {Gateway} from '../lib/gateway';
 import {useCopy} from '../lib/localization';
 import {purchaseTransition} from '../lib/motion';
@@ -12,11 +12,10 @@ import {Sheet} from './Sheet';
 const PurchaseClosingContext=createContext(false);
 const easing=`cubic-bezier(${purchaseTransition.ease.join(',')})`;
 
-function PurchaseScreen({heightRef,reduced,onEnter,onClickCapture,children}:{
+function PurchaseScreen({heightRef,reduced,onEnter,children}:{
  heightRef:RefObject<HTMLDivElement|null>;
  reduced:boolean;
  onEnter?:(screen:HTMLDivElement)=>void;
- onClickCapture?:MouseEventHandler<HTMLDivElement>;
  children:ReactNode;
 }){
  const screenRef=useRef<HTMLDivElement>(null);
@@ -78,37 +77,43 @@ function PurchaseScreen({heightRef,reduced,onEnter,onClickCapture,children}:{
   };
  },[closing,present,reduced,heightRef]);
 
- return <motion.div ref={screenRef} className="purchase-flow-screen" inert={!present||closing} onClickCapture={onClickCapture}>{children}</motion.div>;
+ return <motion.div ref={screenRef} className="purchase-flow-screen" inert={!present||closing}>{children}</motion.div>;
 }
 
 type PurchaseFlowSheetProps=PurchaseServices&{
  gateway:Gateway;
  request:PurchaseRequest|null;
  onClose:()=>void;
-} & ({offers:ReactNode;title:string;onBack:()=>void;variant?:'profile'}|
-      {offers?:never;title?:never;onBack?:never;variant?:never});
+ offers?:ReactNode;
+ title?:string;
+ onBack?:()=>void;
+ onReturn?:()=>void;
+ authScreen?:ReactNode;
+ variant?:'profile';
+};
 
 function requestIdentity(request:PurchaseRequest){
  return JSON.stringify([request.chatCode,request.sku,request.mediaId,request.subscriptionChange??'renew',request.videoId,request.animateMediaId]);
 }
 
-export function PurchaseFlowSheet({gateway,request,onClose,offers,title,onBack,variant,...services}:PurchaseFlowSheetProps){
+export function PurchaseFlowSheet({gateway,request,onClose,offers,title,onBack,onReturn,authScreen,variant,...services}:PurchaseFlowSheetProps){
  const scope=useContext(ServerContext);
  const close=()=>{forgetTopupView(config.apiBaseUrl,scope.owner);onClose();};
- const purchaseTitle=useCopy('commerce')('Покупка','Purchase');
+ const t=useCopy('commerce');
+ const purchaseTitle=authScreen?t('Создай аккаунт','Create your account'):request?.sku==='credit_topup'?t('Пополнить кредиты','Top up credits'):t('Покупка','Purchase');
  const reduced=Boolean(useReducedMotion());
  const titleRef=useRef<HTMLHeadingElement>(null);
  const backRef=useRef<HTMLButtonElement>(null);
  const heightRef=useRef<HTMLDivElement>(null);
  const returningTo=useRef<string|null>(null);
- const back=onBack&&request?()=>{
+ const back=onBack?()=>{
   if(!heightRef.current?.querySelector('.purchase-flow-screen:not([inert])'))return;
-  returningTo.current=request.sku;
+  returningTo.current=request?.sku??null;
   onBack();
  }:undefined;
 
  const enter=(screen:HTMLDivElement)=>{
-  if(request){
+  if(request||authScreen){
    if(onBack){
     screen.closest('.sheet-content')?.scrollTo({top:0});
     backRef.current?.focus({preventScroll:true});
@@ -121,15 +126,14 @@ export function PurchaseFlowSheet({gateway,request,onClose,offers,title,onBack,v
   }
  };
 
- return <Sheet className="popup-offer-sheet" variant={variant} title={request?purchaseTitle:title??purchaseTitle}
-  onClose={close} titleRef={titleRef} checkoutHeader={request?{onBack:back,backRef}:undefined}>
+ return <Sheet className="popup-offer-sheet" variant={variant} title={request||authScreen?purchaseTitle:title??purchaseTitle}
+  onClose={close} titleRef={titleRef} checkoutHeader={request||onBack||authScreen?{onBack:back,backRef}:undefined}>
   {(requestClose,_leave,open)=>{
-   const content=request?<PurchaseContent key={requestIdentity(request)} {...services} gateway={gateway} request={request} onClose={requestClose}/>:offers;
-   if(!onBack)return content;
-   const screen=<PurchaseScreen key={request?'checkout':'offers'} heightRef={heightRef} reduced={reduced} onEnter={enter}
-    onClickCapture={!request?event=>{
-     if(heightRef.current?.style.height){event.preventDefault();event.stopPropagation();}
-    }:undefined}>
+   const content=authScreen??(request?<PurchaseContent key={requestIdentity(request)} {...services} gateway={gateway}
+     request={request} onClose={requestClose}
+     onResume={next=>{if(request.sku==='credit_topup')forgetTopupView(config.apiBaseUrl,scope.owner);services.onResume(next);}}
+     onReturn={onReturn&&(()=>{forgetTopupView(config.apiBaseUrl,scope.owner);onReturn();})}/>:offers);
+   const screen=<PurchaseScreen key={authScreen?'auth':request?requestIdentity(request):title??'offers'} heightRef={heightRef} reduced={reduced} onEnter={enter}>
     {content}
    </PurchaseScreen>;
    return <PurchaseClosingContext.Provider value={!open}>

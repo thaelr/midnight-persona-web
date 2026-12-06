@@ -345,7 +345,7 @@ test('motion: Drawer swipe, Back, focus and sequential purchase keep one history
  await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);await expect(trigger).toBeFocused();
  await trigger.click();await page.goBack();await expect(dialog).toHaveCount(0);await expect(page).toHaveURL(/#profile$/);
  await trigger.click();await swipe(page,'.sheet-grip',0,300);await expect(dialog).toHaveCount(0);
- await page.getByRole('button',{name:/Subscription/}).click();await page.getByRole('button',{name:/Base/}).click();await expect(page.getByRole('button',{name:'Confirm purchase'})).toBeVisible();
+ await page.getByRole('button',{name:/^Access & Credits/}).click();await page.getByRole('dialog').getByRole('button',{name:/^Subscription/}).click();await page.getByRole('button',{name:/Base/}).click();await expect(page.getByRole('button',{name:'Confirm purchase'})).toBeVisible();
  await expect(dialog).toHaveCount(1);
  expect(await page.evaluate(()=>history.state.mpOverlayPath.length)).toBe(1);
  await page.getByRole('button',{name:'Confirm purchase'}).click();await expect(page.getByText('You’re all set')).toBeVisible();expect(fixture.purchases).toBe(1);
