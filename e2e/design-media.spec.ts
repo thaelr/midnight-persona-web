@@ -167,9 +167,9 @@ test('chat pairs adjacent photos only with replies in the same turn',async({cont
  const longReply='A longer reply that wraps onto another line without horizontal scrolling. '.repeat(3).trim();
  await context.route('**/web/chats/chat1/messages?*',route=>route.fulfill({json:{
   messages:[
-   message(0,1,'My reply','user'),{...message(1,2,'Before the photo'),scene_session_id:'previous-scene'},
+   message(0,1,'My reply','user'),message(1,1,'*She looks up* Before the photo. *She smiles* Hello!\n\n*unfinished'),
    {...message(2,2,''),media_kind:'photo',media_id:photos[0],photo_url:picture(photos[0])},
-   message(3,2,'This belongs with the photo'),
+   message(3,2,'*She gestures* This belongs with the photo'),
    {...message(4,3,''),media_kind:'photo',media_id:photos[1],photo_url:picture(photos[1])},
    message(5,4,'This starts a different turn'),
   ],next_before:null,event_cursor:'1',quick_replies:{scene_session_id:'scene1',turn_no:4,options:['Short reply',longReply]},
@@ -178,15 +178,19 @@ test('chat pairs adjacent photos only with replies in the same turn',async({cont
  await page.goto('/#chats/chat1');
  const log=page.getByRole('log'),panel=log.locator('.chat-photo-panel').first();
  const caption=panel.getByText('This belongs with the photo');
- const user=log.getByText('My reply'),assistant=log.getByText('Before the photo');
+ const user=log.getByText('My reply'),assistant=log.locator('.chat-message-assistant p').filter({hasText:'Before the photo'});
  await expect(caption).toBeVisible();
+ await expect(panel.locator('.chat-dialogue-action')).toHaveText('She gestures');
+ await expect(assistant.locator('.chat-dialogue-action')).toHaveText(['She looks up','She smiles']);
+ expect(await assistant.textContent()).toBe('She looks up Before the photo. She smiles Hello!\n\n*unfinished');
+ await expect(assistant.locator('.chat-dialogue-action').first()).toHaveCSS('font-style','normal');
  await expect(log.locator('article').filter({hasText:'This starts a different turn'})).toHaveClass(/chat-message-assistant/);
  await expect(panel.locator('time')).toHaveAttribute('datetime',at(3));
  await expect(log.locator('.chat-photo-panel').last().locator('time')).toHaveAttribute('datetime',at(4));
  for(const body of [user,assistant,caption]){
   await expect(body).toHaveCSS('font-family',/^Manrope/);
-  await expect(body).toHaveCSS('font-size','16px');
-  await expect(body).toHaveCSS('line-height','24px');
+  await expect(body).toHaveCSS('font-size','14px');
+  await expect(body).toHaveCSS('line-height','20px');
   await expect(body).toHaveCSS('font-weight','400');
   await expect(body).toHaveCSS('color','rgb(240, 234, 244)');
  }
@@ -195,7 +199,7 @@ test('chat pairs adjacent photos only with replies in the same turn',async({cont
  expect((await user.boundingBox())!.x).toBeGreaterThan((await assistant.boundingBox())!.x);
  await expect.poll(()=>panel.evaluate(el=>{
   const rect=(selector:string)=>el.querySelector(selector)!.getBoundingClientRect();
-  const photo=rect('.chat-media-frame'),text=rect('p'),time=rect('time'),more=rect('.chat-photo-more');
+  const photo=rect('.chat-media-frame'),text=rect('p.chat-media-text'),time=rect('time'),more=rect('.chat-media-actions');
   return [Math.round(text.top-photo.bottom),Math.round(time.top-text.bottom),Math.round(more.top-time.bottom)];
  })).toEqual([12,4,8]);
  const replies=page.getByLabel('Quick replies');
@@ -287,7 +291,11 @@ test('sending from idle wakes events before the POST acknowledgement',async({con
  }finally{ack();}
 });
 
-for(const recovery of [false,true])test(recovery?'recovered CRD photo receipt returns only to its original chat':'confirmed CRD photo receipt wakes the same anchored panel without reloading its gallery',async({context,page})=>{
+for(const outcome of ['immediate','recovery','changed price'] as const)test(
+ outcome==='recovery'?'recovered CRD photo receipt returns only to its original chat':
+ outcome==='changed price'?'a changed CRD photo price requires a fresh confirmation':'confirmed CRD photo receipt wakes the same anchored panel without reloading its gallery',
+ async({context,page})=>{
+ const recovery=outcome==='recovery';
  await mockApp(context,{chats:recovery?2:1,authMethods:['email'],photoSize:100});
  const id=photos[1],scene='scene1',time='2026-02-01T00:00:00Z',title='This reply owns the credit photo.';
  const detail={media_id:id,media_kind:'photo',scene_session_id:scene,panel_id:'52',panel_media_id:id,anchor_message_id:'t:3'};
@@ -306,7 +314,8 @@ for(const recovery of [false,true])test(recovery?'recovered CRD photo receipt re
   const events=granted&&after==='0'?[{cursor:'1',type:'media_unlocked',created_at:time,data:{...detail,photo_url:picture(id)}}]:[];
   return r.fulfill({json:{events,operations:[],cursor:granted?'1':'0'}});
  });
- await context.route('**/web/commerce/catalog*',r=>r.fulfill({json:{products:[plan],credit_topup:{sku:'credit_topup',min_base:100,max_base:10000,registration_reward:50,quotes:{}},providers:[],pricing_requires_chat:false}}));
+ const sceneOffer={...plan,sku:'scene-fixture',title:'Scene access',kind:'feature',feature_key:'scene_unlock',credit_price:20,show_in_panel:true};
+ await context.route('**/web/commerce/catalog*',r=>r.fulfill({json:{products:[plan,sceneOffer],credit_topup:{sku:'credit_topup',min_base:100,max_base:10000,registration_reward:50,quotes:{}},providers:[],pricing_requires_chat:false}}));
  await context.route('**/web/commerce/entitlements',r=>r.fulfill({json:{subscription_sku:null,subscription_until:null,balances:{},
   credit_eligible:true,credit_balance:balance,credit_hold:false}}));
  await context.route('**/web/commerce/purchases**',r=>{
@@ -316,10 +325,32 @@ for(const recovery of [false,true])test(recovery?'recovered CRD photo receipt re
  });
  await page.goto('/#chats/chat1');
  const card=page.locator('article.chat-media').filter({hasText:title});
- const photoAction=card.getByRole('button',{name:/Unlock photo · 10 CRD/});
+ const photoAction=card.getByRole('button',{name:/Unlock photo.*10 CRD/});
  await expect(photoAction).toBeVisible();expect(posts).toHaveLength(0);
  const sheet=page.getByRole('dialog');
  await photoAction.click();
+ const pay=card.getByRole('button',{name:'Pay 10 CRD',exact:true});
+ await expect(pay).toBeVisible();
+ await expect(sheet).toHaveCount(0);
+ expect(posts).toHaveLength(0);
+ await card.getByRole('button',{name:'Cancel',exact:true}).click();
+ await expect(photoAction).toBeFocused();
+ await photoAction.click();
+ await pay.press('Escape');
+ await expect(photoAction).toBeFocused();
+ expect(posts).toHaveLength(0);
+ await photoAction.click();
+ await card.getByRole('button',{name:'Chat access'}).click();
+ await expect(pay).toHaveCount(0);
+ await expect(photoAction).toBeEnabled();
+ await photoAction.click();
+ if(outcome==='changed price')plan.credit_price=12;
+ await pay.click();
+ if(outcome==='changed price'){
+  await expect(sheet.getByText('12 CRD',{exact:true})).toBeVisible();
+  expect(posts).toHaveLength(0);
+  return;
+ }
  await expect.poll(()=>posts.length).toBe(1);
  await expect(sheet).toHaveCount(0);
  if(recovery){

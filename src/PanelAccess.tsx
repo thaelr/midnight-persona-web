@@ -1,4 +1,4 @@
-import {useId,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
+import {useContext,useId,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import type {Gateway} from './lib/gateway';
 import type {Product,VideoAvailability} from './lib/types';
 import {useServerQuery} from './lib/queries';
@@ -7,6 +7,7 @@ import {OfferButton,subscriptionOffers} from './components/OfferButton';
 import {Icon} from './components/Icons';
 import {creditSavings} from './components/OfferPrice';
 import type {PurchaseRequest} from './lib/purchaseAttempt';
+import {MediaConfirmationContext} from './components/InlineMediaAction';
 
 type Branch='chat'|'video';
 export type PanelSubscription={product:Product;request:PurchaseRequest};
@@ -23,6 +24,7 @@ function Disclosure({id,open,children}:{id?:string;open:boolean;children:ReactNo
 }
 export function PanelAccess({gateway,chatCode,sceneId,availability,busy,onAnimate,onPurchase,onOpenSubscriptions}:Props){
  const t=useCopy(),{language,copies}=useLocalization();
+ const confirmation=useContext(MediaConfirmationContext);
  const catalog=useServerQuery('catalog',signal=>gateway.catalog(chatCode,signal),{context:chatCode,staleTime:15_000});
  const products=catalog.data?.products??[];
  const sceneProducts=products.filter(p=>p.show_in_panel && (!p.scene_session_id||p.scene_session_id===sceneId));
@@ -45,9 +47,11 @@ export function PanelAccess({gateway,chatCode,sceneId,availability,busy,onAnimat
   const useClip=activeBranch==='video'&&video;
   const targeted=useClip&&(p.feature_key==='video_unlock'||p.feature_key==='video_pass');
   const animateAfter=useClip&&p.kind==='subscription'&&p.subscription_tier==='full';
+  const credit=!p.free_available&&p.credit_price!=null&&p.credit_price>0&&(!p.settlement_methods||p.settlement_methods.includes('credits'))
+   ?{amount:String(p.credit_price),currency:'CRD'}:undefined;
   return {sku:p.sku,chatCode,subscriptionChange:p.subscription_action==='upgrade'?'upgrade':undefined,
    ...(p.kind==='feature'?{redeem:p.free_available,expectedScene:sceneId,expectedVariant:p.purchase_variant,
-    shownCreditPrice:p.credit_price?{amount:String(p.credit_price),currency:'CRD'}:undefined}:{}),
+    shownCreditPrice:credit}:{}),
    ...(targeted?{mediaId:video.media_id,videoId:video.video_id!}:{}),
    ...(animateAfter?{animateMediaId:video.media_id,videoId:video.video_id!}:{})};
  };
@@ -75,14 +79,14 @@ export function PanelAccess({gateway,chatCode,sceneId,availability,busy,onAnimat
   return contextual&&days!=null?fillDays(contextual,days)??product.title:product.title;
  };
  return <div className="panel-access" ref={root} onKeyDown={event=>{
-   if(event.key!=='Escape'||!activeBranch)return;
+   if(event.key!=='Escape'||!activeBranch||confirmation?.selected)return;
    event.preventDefault();event.stopPropagation();
    setBranch(null);focus(activeBranch+'-trigger');
   }}>
   {canChat&&renderBranch('chat',t('Разблокировать этот чат','Unlock this chat'))}
   {video&&(direct?<button type="button" className="panel-action" disabled={busy} onClick={()=>onAnimate(video)}>{t('Оживить фото','Animate photo')}</button>
    :(videoProducts.length>0||(!canChat&&canSubscribe))&&renderBranch('video',t('Оживить фото','Animate photo')))}
-  {catalog.isError&&<button type="button" className="panel-action" onClick={()=>void catalog.refetch()}>{t('Обновить предложения','Refresh offers')} <span aria-hidden="true">↻</span></button>}
+  {catalog.isError&&<button type="button" className="panel-action" onClick={()=>void catalog.refetch()}>{t('Обновить предложения','Refresh offers')}</button>}
  </div>;
  function renderBranch(kind:Branch,label:string){
   const expanded=activeBranch===kind;
@@ -91,10 +95,15 @@ export function PanelAccess({gateway,chatCode,sceneId,availability,busy,onAnimat
   const savings=Math.max(0,...choices.map(creditSavings));
   return <div className="panel-branch">
    <button type="button" className="panel-action" aria-expanded={expanded} id={id+'-'+kind+'-trigger'} aria-controls={id+'-'+kind} onClick={()=>open(kind)}>
-    {label}{savings>0&&<span className="credit-bonus">{' −'+savings+'%'}</span>}<span aria-hidden="true">{expanded?'−':'+'}</span>
+    <span>{label}{savings>0&&<span className="credit-bonus">{' −'+savings+'%'}</span>}</span><Icon name={expanded?'minus':'plus'} size={18}/>
    </button>
    <Disclosure id={id+'-'+kind} open={expanded}>
-    {choices.map(p=><OfferButton key={p.sku} product={{...p,title:panelTitle(p,kind)}} variant="inline" disabled={busy} onSelect={()=>onPurchase(requestForOffer(p))}/>)}
+    {choices.map(p=>{
+     const request=requestForOffer(p);
+     return <OfferButton key={p.sku} product={{...p,title:panelTitle(p,kind)}} variant="inline" disabled={busy}
+      inline={{identity:JSON.stringify([expanded,request,p]),price:request.shownCreditPrice}}
+      onSelect={()=>onPurchase(request)}/>;
+    })}
     {hasSubscriptions&&<button type="button" className="panel-action panel-subscriptions" aria-haspopup="dialog" onClick={event=>
      onOpenSubscriptions(subscriptions.map(product=>({product,request:requestForOffer(product)})),event.currentTarget)}>
      {t('Подписки','Subscriptions')}<Icon name="upRight" size={18}/>

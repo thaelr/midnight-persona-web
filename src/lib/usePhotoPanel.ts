@@ -14,7 +14,10 @@ export function usePhotoPanel(p:Props,near:boolean){
  const scene=panel?.scene_session_id??p.access?.scene_session_id??(p.openingPhoto?p.sceneSessionId:undefined);
  const offerId=panel?.offer?.media_id;
  const confirmedOffer=offerId?p.gallery.find(item=>item.scene_session_id===scene&&item.media_id===offerId&&item.unlocked):undefined;
- const selectedId=confirmedOffer?.media_id??panel?.media_id??p.mediaId;
+ // Keep the authorized frame visible while the server advertises a different locked photo.
+ const retained=panel?.offer&&!panel.unlocked&&authorized.current!==offerId
+  ?p.gallery.find(item=>item.scene_session_id===scene&&item.media_id===authorized.current&&item.unlocked):undefined;
+ const selectedId=confirmedOffer?.media_id??retained?.media_id??panel?.media_id??p.mediaId;
  const selectedAccess=p.gallery.find(item=>item.media_id===selectedId&&item.scene_session_id===scene);
  const unlocked=selectedAccess?.unlocked??panel?.unlocked??Boolean(p.photoUrl);
  const panelUrl=panel?.media_id===selectedId&&panel.unlocked?panel.photo_url:undefined;

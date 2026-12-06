@@ -214,7 +214,7 @@ function AppContent(){
   title={commerce?.view==='subscriptions'?(commerce.panel?t('Подписки','Subscriptions'):t('Подписка','Subscription')):t('Доступ и кредиты','Access & Credits')}
   offers={commerce&&<CommerceHub gateway={gateway} chatCode={commerce.chatCode} panel={commerce.panel} view={commerce.view}
     onSelect={request=>openPurchase(request,request.sku!=='credit_topup')} onSubscriptions={()=>setCommerce({...commerce,view:'subscriptions'})}/>}/>}
- {ready&&directPurchase&&<DirectPurchase {...purchaseServices} request={directPurchase} gateway={gateway}
+ {ready&&directPurchase&&<DirectPurchase {...purchaseServices} request={directPurchase} gateway={gateway} activeChat={route.chat??undefined}
   onDone={()=>finishDirect()} onFallback={message=>finishDirect(true,message)}/>}
  </Suspense></ErrorBoundary>{videoStatus&&!sheet&&!purchase&&!otherDialog&&<div className="notification-dialog" role="status"><p>{videoStatus}</p></div>}{!videoStatus&&notifications.length>0&&!sheet&&!purchase&&!otherDialog&&<div className="notification-dialog" role="status"><p>{notifications[0]}</p><button className="icon-button" aria-label={t("Закрыть уведомление","Dismiss notification")} onClick={()=>setNotifications(q=>q.slice(1))}><Icon name="close"/></button></div>}</Suspense>;
  return <ServerContext.Provider value={{owner,locale:language,enabled:ready}}><MotionConfig reducedMotion="user">
