@@ -77,7 +77,7 @@ test('motion: selected image survives Grid/Swipe, detail and return',async({cont
  await page.getByRole('button',{name:'Open catalog'}).click();await expect(card).toHaveAttribute('data-identity-probe','retained');
  await card.click();await expect(page.locator('.catalog-detail[data-catalog-present=true]')).toBeVisible();
  await expect(page.locator('.catalog-detail .character-gallery .portrait').first()).toBeVisible();
- const back=page.getByRole('button',{name:'Back to characters'});
+ const back=page.getByRole('button',{name:'Back to girls'});
  await expect(back).toHaveCSS('width','48px');
  await expect(back.locator('.detail-return-cutout > [data-icon]')).toHaveAttribute('width','26');
  const mobileBack=await back.boundingBox(),mobilePhoto=await page.locator('.character-gallery').boundingBox();
@@ -85,7 +85,7 @@ test('motion: selected image survives Grid/Swipe, detail and return',async({cont
  await back.click();await expect(page.locator('.catalog-motion-root')).toHaveAttribute('data-catalog-mode','grid');
  await expect(card).toBeFocused();await page.getByRole('button',{name:'Open carousel'}).click();await settled(page);
  await expect(page.locator('.catalog-motion-root')).toHaveAttribute('data-catalog-active',id!);
- await page.getByRole('button',{name:'Profile',exact:true}).click();await page.getByRole('button',{name:'Characters',exact:true}).click();
+ await page.getByRole('button',{name:'Profile',exact:true}).click();await page.getByRole('button',{name:'Girls',exact:true}).click();
  await expect(page.locator('.catalog-motion-root')).toHaveAttribute('data-catalog-active',id!);
  await card.click();
  const continueRow=page.getByRole('button',{name:'Continue conversation'});
@@ -150,7 +150,7 @@ test('character detail leaves the ambient visible and keeps the scene anchored w
  expect(await page.evaluate(()=>document.scrollingElement!.scrollTop)).toBe(0);
  await detail.evaluate(node=>{node.scrollTop=0;});
 
- const back=detail.getByRole('button',{name:'Back to characters'});
+ const back=detail.getByRole('button',{name:'Back to girls'});
  const backArrow=back.locator('.detail-return-arrow');
  const backContrast=page.locator('#ambient-backdrop > .detail-return-contrast');
  await expect(back).toHaveCSS('width','48px');
@@ -549,8 +549,8 @@ test('motion: throttled spatial movement and rapid reversal',async({browser},tes
    page.getByRole('button',{name:'Open catalog'}).click()
   ]);
   expect(new Set(widths.map(n=>Math.round(n))).size).toBeGreaterThan(3);
-  await page.locator('[data-catalog-source="1"]').click();await expect(page.getByRole('button',{name:'Back to characters'})).toBeVisible();
-  await page.getByRole('button',{name:'Back to characters'}).click();await expect(page.locator('[data-catalog-source="1"]')).toBeFocused();
+  await page.locator('[data-catalog-source="1"]').click();await expect(page.getByRole('button',{name:'Back to girls'})).toBeVisible();
+  await page.getByRole('button',{name:'Back to girls'}).click();await expect(page.locator('[data-catalog-source="1"]')).toBeFocused();
   await page.getByRole('button',{name:'Open carousel'}).click();await settled(page);
   await page.getByRole('button',{name:'Profile',exact:true}).click();await page.getByRole('button',{name:'Support',exact:true}).click();await expect(page.getByRole('dialog')).toBeVisible();
   await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);

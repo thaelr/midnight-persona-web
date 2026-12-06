@@ -19,6 +19,7 @@ test('every visible literal translation pair exists in matching RU/EN/AR server 
  }
  assert.ok(count>250);
  for(const namespace of ['web','commerce'])for(const locale of ['ru','ar'])assert.deepEqual(Object.keys(dictionaries[namespace][locale]).sort(),Object.keys(dictionaries[namespace].en).sort());
- for(const text of Object.values(dictionaries.web.ar))assert.match(String(text),/\p{Script=Arabic}/u);
+ const arabicLeaves=(value:unknown):string[]=>typeof value==='object'&&value!==null?Object.values(value).flatMap(arabicLeaves):[String(value)];
+ for(const text of arabicLeaves(dictionaries.web.ar))assert.match(text,/\p{Script=Arabic}/u);
  for(const locale of ['ru','en','ar'])for(const key of ['base','full','photo','scene_unlock','fast_scene_skip','video_unlock','video_pass','scene_unlock_upgrade']){const types=dictionaries.commerce[locale].product_types as Record<string,{title:string;description:string}>;assert.ok(types[key].title);assert.ok(types[key].description);}
 });

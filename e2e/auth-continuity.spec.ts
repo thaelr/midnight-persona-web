@@ -26,7 +26,7 @@ for(const method of ['telegram','google','email'] as Method[])test(method+' regi
  if(method==='email'){await page.getByRole('button',{name:'Sign in with email'}).click();await requestCode(page);await confirmCode(page);}
  else await page.getByRole('button',{name:'Continue with '+(method==='google'?'Google':'Telegram')}).click();
  await expect.poll(()=>f.calls.boot.at(-1)?.used).toBe(11);
- await expect(page.getByRole('button',{name:'Sign out',exact:true}).or(page.getByRole('button',{name:'Characters',exact:true})).first()).toBeVisible();
+ await expect(page.getByRole('button',{name:'Sign out',exact:true}).or(page.getByRole('button',{name:'Girls',exact:true})).first()).toBeVisible();
  await page.goto('/#chats/'+code);await showChat(page);
  expect(f.calls.boot.at(-1)).toEqual({auth:authId,owner,used:11,limit:20,methods:[method],balance:3});
  expect(f.calls.guest).toBe(0);expect(f.calls.logout).toBe(1);

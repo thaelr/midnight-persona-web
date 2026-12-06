@@ -99,7 +99,7 @@ function requestIdentity(request:PurchaseRequest){
 export function PurchaseFlowSheet({gateway,request,onClose,offers,title,onBack,onReturn,authScreen,variant,...services}:PurchaseFlowSheetProps){
  const scope=useContext(ServerContext);
  const close=()=>{forgetTopupView(config.apiBaseUrl,scope.owner);onClose();};
- const t=useCopy('commerce');
+ const t=useCopy();
  const purchaseTitle=authScreen?t('Создай аккаунт','Create your account'):request?.sku==='credit_topup'?t('Пополнить кредиты','Top up credits'):t('Покупка','Purchase');
  const reduced=Boolean(useReducedMotion());
  const titleRef=useRef<HTMLHeadingElement>(null);

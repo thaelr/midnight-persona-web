@@ -49,9 +49,9 @@ test('top-up keeps the origin separate, recovers after reload, and requires a se
   const {state,posts}=await setup(context,10);
   await page.setViewportSize({width:390,height:720});
   const sheet=await openPlan(page);
-  await expect(sheet.getByText('Additional credits needed: 150.')).toBeVisible();
-  await sheet.getByRole('button',{name:'Top up credits'}).click();
-  await expect(sheet.getByRole('button',{name:/550 CRD.*bonus credits/})).toBeVisible();
+  await expect(sheet.getByText('You need 150 more CRD')).toBeVisible();
+  await sheet.getByRole('button',{name:'Top up'}).click();
+  await expect(sheet.getByRole('button',{name:/550 CRD.*Bonus/})).toBeVisible();
   await sheet.getByRole('button',{name:'Custom amount'}).click();
   await sheet.getByText('Bank card',{exact:true}).click();
   await expect(sheet.getByRole('radio',{name:/Bank card/})).toBeChecked();
@@ -85,7 +85,7 @@ test('a server shortfall and a new quote both require new confirmation',async({c
   await sheet.getByRole('button',{name:'Pay 160 CRD'}).click();
   await expect(sheet.getByText('165 CRD',{exact:true})).toBeVisible();expect(posts).toHaveLength(1);
   state.shortfall=true;await sheet.getByRole('button',{name:'Pay 165 CRD'}).click();
-  await expect(sheet.getByRole('button',{name:'Top up credits'})).toBeVisible();expect(posts).toHaveLength(2);
+  await expect(sheet.getByRole('button',{name:'Top up'})).toBeVisible();expect(posts).toHaveLength(2);
   expect(posts[0].client_message_id).not.toBe(posts[1].client_message_id);
 });
 
@@ -93,9 +93,9 @@ for(const locale of ['ar','ru'] as const)test(locale+' top-up uses the current l
   await setup(context,50,true,false,locale);
   await page.setViewportSize(locale==='ar'?{width:390,height:720}:{width:1280,height:900});
   await page.goto('/#profile');
-  await page.getByRole('button',{name:locale==='ar'?/الوصول والنقاط/:/Доступ и кредиты/}).click();
+  await page.getByRole('button',{name:locale==='ar'?/المزايا والرصيد/:/Доступ и баланс/}).click();
   const sheet=page.getByRole('dialog');
-  await sheet.getByRole('button',{name:locale==='ar'?/شحن النقاط/:/Пополнить кредиты/}).click();
+  await sheet.getByRole('button',{name:locale==='ar'?/شحن الرصيد/:/Пополнить баланс/}).click();
   await expect(sheet.getByRole('button',{name:/CRD/}).first()).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('dir',locale==='ar'?'rtl':'ltr');
   expect(await sheet.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);

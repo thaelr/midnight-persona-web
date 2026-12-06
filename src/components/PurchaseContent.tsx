@@ -26,7 +26,7 @@ type PurchaseProps=PurchaseServices&{gateway:Gateway;request:PurchaseRequest;onC
 
 export function PurchaseContent({gateway,request,isCurrent,isPhotoPanelCurrent,onClose,onReturn,notify,onComplete,
   language='ru',wakeRecovery,onRegister,onResume,registered}:PurchaseProps) {
-  const t=useCopy('commerce');
+  const t=useCopy();
   const {product,provider,setProvider,attempt,purchase,loading,busy,error,finished,renewableReceipt,sceneOffer,
     creditConfig,rights,mode,setSettlement,selection,setSelection,availableTopupMethods,quote,shownPrice,shortfall,blocked,
     freeOperationPending,submit,startNewAttempt}=usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,
@@ -130,7 +130,6 @@ export function PurchaseContent({gateway,request,isCurrent,isPhotoPanelCurrent,o
   else body = <>
     {(product||purchase||attempt?.expectedPrice)&&<div className="purchase-details">
       {!isTopup&&product?.description&&<p className="purchase-description">{product.description}</p>}
-      {product?.kind==='subscription'&&(creditMode?product.credit_upgrade?.days??product.subscription_days:product.upgrade?.days??product.subscription_days)!=null&&<div className="purchase-fact"><span>{t('Срок в днях','Duration in days')}</span><strong>{creditMode?product.credit_upgrade?.days??product.subscription_days:product.upgrade?.days??product.subscription_days}</strong></div>}
       <div className="purchase-fact"><span>{t('Стоимость','Price')}</span>
         <strong>{freeOffer||attempt?.provider===''&&!attempt.settlement&&!purchase?t('Бесплатно','Free'):shownPrice?<OfferPrice product={purchase??product??{price:shownPrice}} price={shownPrice} variant="checkout"/>:t('Цена недоступна','Price unavailable')}</strong>
       </div>

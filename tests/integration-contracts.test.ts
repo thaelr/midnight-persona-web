@@ -19,7 +19,7 @@ test('copy prefers the server, then the matching bundled namespace, then inline 
  const consent="I'm 18 or older and agree to the Terms of Service.";
  assert.equal(translatePair('en',{[consent]:'Server copy'},'Встроенный текст',consent),'Server copy');
  assert.equal(translatePair('en-US',{[consent]:'  '},'Встроенный текст',consent),"I'm 18 or older and agree to the terms.");
- assert.equal(translatePair('ru',{},'Встроенный текст','Characters'),'Персонажи');
+ assert.equal(translatePair('ru',{},'Встроенный текст','Characters'),'Девушки');
  assert.equal(translatePair('ar-EG',{},'Встроенный текст','Confirm purchase','commerce'),'تأكيد الشراء');
  assert.equal(translatePair('ru',{},'Встроенный текст','Uncatalogued key'),'Встроенный текст');
 });

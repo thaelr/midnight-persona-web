@@ -11,7 +11,7 @@ export function CommerceHub({gateway,chatCode,view,panel,onSubscriptions,onSelec
   gateway:Gateway;chatCode?:string;view:'access'|'subscriptions';panel?:PanelSubscription[];
   onSubscriptions:()=>void;onSelect:(request:PurchaseRequest)=>void;
 }){
-  const t=useCopy('commerce'),{language}=useLocalization();
+  const t=useCopy(),{language}=useLocalization();
   const catalog=useServerQuery('catalog',signal=>gateway.catalog(chatCode,signal),{context:chatCode??'account'});
   const rights=useServerQuery('entitlements',signal=>gateway.entitlements(signal));
   const products=catalog.data?.products??[];

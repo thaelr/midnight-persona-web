@@ -140,7 +140,7 @@ test('credit commerce: guest registration restores the selected offer without de
  await sheet.getByRole('button',{name:'Email',exact:true}).click();await sheet.getByRole('textbox',{name:'Email'}).fill(f.fixtureEmail!);
  await sheet.getByRole('button',{name:'Send code'}).click();await sheet.getByRole('textbox',{name:'One-time code'}).fill('123456');
  await sheet.getByRole('button',{name:'Confirm code'}).click();
- await expect(sheet.getByText('Additional credits needed: 300.')).toBeVisible();expect(flow).toEqual(['updateUser','verifyOtp']);expect(posts).toBe(0);
+ await expect(sheet.getByText('You need 300 more CRD')).toBeVisible();expect(flow).toEqual(['updateUser','verifyOtp']);expect(posts).toBe(0);
  const verifiedHeaders={Authorization:'Bearer '+f.emailToken};
  await request.post(f.gateway+'/web/auth/bootstrap',{headers:verifiedHeaders,data:{}});
  const after=await (await request.get(f.gateway+'/web/commerce/entitlements',{headers:verifiedHeaders})).json();
@@ -228,12 +228,12 @@ test('credit commerce: local signed top-up, explicit payment, browser reload and
  await sheet.getByRole('button',{name:'Send code'}).click();
  await sheet.getByRole('textbox',{name:'One-time code'}).fill('123456');
  await sheet.getByRole('button',{name:'Confirm code'}).click();
- await expect(sheet.getByText('Additional credits needed: 300.')).toBeVisible();
+ await expect(sheet.getByText('You need 300 more CRD')).toBeVisible();
  expect(authSteps).toEqual(['updateUser','verifyOtp']);
  expect(await funds()).toBe(200);
  expect(submits).toHaveLength(0);
- await sheet.getByRole('button',{name:'Top up credits'}).click();
- await sheet.getByRole('button',{name:/550 CRD.*bonus credits/}).click();
+ await sheet.getByRole('button',{name:'Top up'}).click();
+ await sheet.getByRole('button',{name:/550 CRD.*Bonus/}).click();
  await expect(sheet.getByText('4.99 USDT',{exact:true}).last()).toBeVisible();
  await page.screenshot({path:resolve(evidenceRoot,'credits-before-topup.png')});
  const next=()=>page.waitForResponse(r=>r.url()===f.gateway+'/web/commerce/purchases'&&r.request().method()==='POST');

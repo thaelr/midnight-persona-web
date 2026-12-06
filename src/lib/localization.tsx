@@ -48,6 +48,22 @@ export function LocalizationProvider({gateway,children}:{gateway:Gateway;childre
  return <LocaleContext.Provider value={{language,setLanguage,manual,languages,languagesReady:true,languageError:list.isError,retryLanguages:()=>void list.refetch(),copies}}>{children}</LocaleContext.Provider>;
 }
 export const useLocalization=()=>useContext(LocaleContext);
+type ProductTypeCopy=Record<string,unknown>&{panel?:Record<string,string>;title?:string;compact_title?:string;description?:string};
+const objectCopy=(value:unknown):Dictionary|undefined=>value&&typeof value==='object'&&!Array.isArray(value)?value as Dictionary:undefined;
+/** Server Web product copy overrides the bundled fallback, including contextual panel titles. */
+export function productTypeCopy(language:string,copy:Dictionary,type:string):ProductTypeCopy|undefined{
+ const languageKey=language.toLowerCase().split(/[-_]/)[0];
+ const server=objectCopy(objectCopy(copy.product_types)?.[type]);
+ const bundled=objectCopy(objectCopy(bundledCopy[languageKey]?.web?.product_types)?.[type]);
+ if(!server&&!bundled)return undefined;
+ const merged:ProductTypeCopy={...bundled,...server} as ProductTypeCopy;
+ const panel={...objectCopy(bundled?.panel),...objectCopy(server?.panel)};
+ if(Object.keys(panel).length)merged.panel=panel as Record<string,string>;
+ return merged;
+}
+export function fillDays(value:string|undefined,days:number|string|null|undefined):string|undefined{
+ return value?.replaceAll('{days}',String(days??''));
+}
 /** Reads a nested string from a server copy tree; missing or blank values stay absent. */
 export function copyText(copy:Dictionary,path:readonly string[]):string|undefined{
  let value:unknown=copy;

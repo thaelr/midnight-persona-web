@@ -25,7 +25,7 @@ test('Arabic selection survives a dictionary outage, legal navigation and login 
  await expect(page.getByText('فيديوهات مجانية',{exact:true})).toBeVisible();await expect(page.getByText('بطاقات VideoPass هدية',{exact:true})).toBeVisible();
  await page.keyboard.press('Escape');
  await expect(page.getByRole('dialog')).toHaveCount(0);
- await page.getByRole('button',{name:'الشخصيات',exact:true}).click();
+ await page.getByRole('button',{name:'الفتيات',exact:true}).click();
  await page.getByRole('button',{name:'تغيير اللغة'}).click();
  await page.getByRole('button',{name:'Русский',exact:true}).click();
  await expect(page.locator('html')).toHaveAttribute('dir','ltr');

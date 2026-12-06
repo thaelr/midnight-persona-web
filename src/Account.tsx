@@ -78,10 +78,10 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
   const balanceNames: Record<string, string> = {
     fast_scene_skip: t('Пропуски сцен', 'Scene skips'),
     scene_skip: t('Пропуски сцен', 'Scene skips'),
-    scene_unlock: t('Разблокировки сцен', 'Scene unlocks'),
+    scene_unlock: t('Доступы к чатам', 'Scene unlocks'),
     photo: t('Фотографии', 'Photos'),
     photo_unlock: t('Разблокировки фото', 'Photo unlocks'),
-    free_scene_unlocks: t('Бесплатные разблокировки сцен', 'Free scene unlocks'),
+    free_scene_unlocks: t('Бесплатные доступы к чатам', 'Free scene unlocks'),
     free_photo_unlocks: t('Бесплатные фотографии', 'Free photos'),
     free_fast_scene_skips: t('Бесплатные пропуски сцен', 'Free scene skips'),
     free_video_unlocks: t('Бесплатные видео', 'Free videos'),
@@ -89,8 +89,10 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
   };
   const balances = Object.entries(rights?.balances ?? {}).filter(([, value]) => value > 0);
   const currentPlan = catalog?.products.find(item => item.sku === profile.subscription_sku);
-  const until = profile.subscription_until && !Number.isNaN(Date.parse(profile.subscription_until))
-    ? new Intl.DateTimeFormat(language, { dateStyle: 'medium' }).format(new Date(profile.subscription_until)) : null;
+  // The compact profile row names the plan without repeating its duration; the
+  // full title with days remains in the commerce popup.
+  const compactPlan = currentPlan ? currentPlan.title.split(' · ')[0] : t('Подписка','Subscription');
+  const subscriptionStatus = rights?.subscription_active ? compactPlan : t('Без подписки','No subscription');
   const telegram = safeExternalHttpsUrl(config.supportTelegram);
   const faq = safeExternalHttpsUrl(config.faqUrl);
   const email = config.supportEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(config.supportEmail) ? config.supportEmail : null;
@@ -102,8 +104,6 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
     language:t('Язык','Language'),
     support:t('Мы рядом','We’re here'),
   };
-  const subscriptionStatus = [currentPlan?.title ?? (profile.subscription_sku ? t('Подписка','Subscription') : t('Без подписки','No subscription')),
-    rights?.subscription_active ? t('Активна','Active') : rights&&profile.subscription_sku ? t('Истекла','Expired') : null,until].filter(Boolean).join(' · ');
   const balanceLabel=(key:string)=>balanceNames[key]??t('Дополнительная возможность','Additional benefit');
   const copyAddress=async(value:string)=>{
     const generation=popupGeneration.current;
@@ -157,7 +157,7 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
     <div className="account-groups">
       <div className="account-card">
         <Row title={profile.display_name||t('Как тебя зовут?','What should we call you?')} subtitle={t('Имя и заметка','Name and note')} opensDialog onClick={()=>setSection('name')}/>
-        <Row title={t('Доступ и кредиты','Access & Credits')} subtitle={[subscriptionStatus,
+        <Row title={t('Доступ и баланс','Access & Credits')} subtitle={[subscriptionStatus,
           rights?.credit_balance!=null?new Intl.NumberFormat(language).format(rights.credit_balance)+' CRD':null].filter(Boolean).join(' · ')} opensDialog onClick={onCommerce}/>
         {balances.length>0&&<Row title={titles.benefits} subtitle={balances.map(([key,count])=>`${balanceLabel(key)}: ${count}`).join(' · ')} opensDialog onClick={()=>setSection('benefits')}/>}
       </div>

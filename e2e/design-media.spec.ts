@@ -38,7 +38,7 @@ for(const [label,width,height] of [['desktop',1180,800],['mobile',390,720],['sho
   await expect(panels).toHaveCount(2);const panel=panels.last();
   const drafts=page.getByRole('textbox');await drafts.fill('Saved draft');await drafts.blur();
   await panel.scrollIntoViewIfNeeded();
-  const chat=panel.getByRole('button',{name:'Unlock this chat'}),video=panel.getByRole('button',{name:'Animate photo'});
+  const chat=panel.getByRole('button',{name:'Chat access'}),video=panel.getByRole('button',{name:'Animate photo'});
   await chat.click();await expect(panels.first().getByRole('button',{expanded:true})).toHaveCount(0);
   const subscriptions=panel.getByRole('button',{name:'Subscriptions'});
   await subscriptions.click();
@@ -67,7 +67,7 @@ for(const [label,width,height] of [['desktop',1180,800],['mobile',390,720],['sho
 }
 test('inline offer height moves through intermediate frames and Escape restores keyboard focus',async({context,page})=>{
  await media(context);await page.goto('/#chats/chat1');const panel=page.locator('.chat-photo-panel').last();
- const trigger=panel.getByRole('button',{name:'Unlock this chat'});await trigger.focus();
+ const trigger=panel.getByRole('button',{name:'Chat access'});await trigger.focus();
  for(const reduced of [false,true]){
   await page.emulateMedia({reducedMotion:reduced?'reduce':'no-preference'});
   for(const key of ['Enter','Escape']){

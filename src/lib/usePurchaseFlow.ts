@@ -15,7 +15,7 @@ type Options={
 
 export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,language,wakeRecovery,registered,origin}:Options){
   const scope=useContext(ServerContext);
-  const t=useCopy('commerce');
+  const t=useCopy();
   const [product, setProduct] = useState<Product | null>(null);
   const [provider, setProvider] = useState('');
   const [creditConfig,setCreditConfig]=useState<Catalog['credit_topup']>();

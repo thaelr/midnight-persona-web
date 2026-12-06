@@ -4,7 +4,7 @@ import type {Product} from '../lib/types';
 /** The Gateway supplies both amounts and the discount for the selected variant. */
 type PriceDetails=Pick<Product,'price'>&Partial<Pick<Product,'original_price'|'purchase_variant'|'discount_percent'|'upgrade'|'credit_price'|'credit_original_price'|'credit_promo_key'>>;
 export function OfferPrice({product,price=product.credit_price?{amount:String(product.credit_price),currency:'CRD'}:product.upgrade?.price??product.price,variant}:{product:PriceDetails;price?:Product['price'];variant?:'popup'|'checkout'}){
-  const t=useCopy('commerce');
+  const t=useCopy();
   const {language}=useLocalization();
   const format=(value:NonNullable<Product['price']>)=>value.currency==='CRD'
     ?new Intl.NumberFormat(language).format(Number(value.amount))+' CRD'

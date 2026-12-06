@@ -52,7 +52,7 @@ for(const provider of ['google','custom:telegram'])test(provider+' sign-in retur
    return r.fulfill({json:session(provider)});
  });
  await page.goto('/');await page.getByRole('button',{name:'Continue with '+(provider==='google'?'Google':'Telegram')}).click();
- await expect(page.getByRole('button',{name:'Characters',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Girls',exact:true})).toBeVisible();
  expect(exchanges).toBe(1);expect(guestCalls).toBe(0);expect(fixture.counts['/web/auth/bootstrap']).toBe(1);
 });
 test('guest enters once while disabled Google and missing Telegram stay out of the sign-in choices',async({context,page})=>{
@@ -62,6 +62,6 @@ test('guest enters once while disabled Google and missing Telegram stay out of t
  await context.route('**/auth/v1/signup',r=>{guests++;return r.fulfill({json:session('anonymous')});});
  const settings=page.waitForResponse(r=>r.url().endsWith('/auth/v1/settings'));await page.goto('/');await settings;
  await expect(page.getByRole('button',{name:'Continue with Google'})).toHaveCount(0);await expect(page.getByRole('button',{name:'Continue with Telegram'})).toHaveCount(0);
- await page.getByRole('button',{name:/Continue as a guest/}).click();await expect(page.getByRole('button',{name:'Characters',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:/Continue as a guest/}).click();await expect(page.getByRole('button',{name:'Girls',exact:true})).toBeVisible();
  expect(guests).toBe(1);expect(fixture.counts['/web/auth/bootstrap']).toBe(1);
 });
