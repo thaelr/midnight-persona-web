@@ -74,7 +74,7 @@ for(const [device,viewport] of Object.entries({desktop,mobile}))for(const langua
         expect(m.sheet.width).toBeCloseTo(isMobile?viewport.width:480,0);
         expect(m.sheet.height).toBeLessThanOrEqual(m.viewport[1]*(isMobile?.9:.85)+1);
         expect(m.close?.width).toBeCloseTo(32,0);expect(m.grip).toBe(isMobile);
-        expect(m.title?.font).toBe('26px');expect(m.sheet.background).toBe('rgb(19, 16, 25)');
+        expect(m.title?.font).toBe('24px');expect(m.sheet.background).toBe('rgb(9, 7, 13)');
       }
       return m;
     };

@@ -1,5 +1,4 @@
 import {Icon} from './components/Icons';
-import {OpenArrow} from './components/ArrowButton';
 import {AccountRow as Row} from './components/AccountRow';
 import {useServerQuery} from './lib/queries';
 import {setActivity} from './lib/activity';
@@ -118,37 +117,36 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
   const popupContent=(requestClose:(afterClose?:()=>void)=>void)=>{
     switch(section){
       case 'name':
-        return <form className="account-profile-form" onSubmit={event=>{
+        return <form className="modal-stack" onSubmit={event=>{
           event.preventDefault();
           if(name.trim())void patch({display_name:name.trim(),profile_text:note},requestClose);
         }}>
-          <label>{t('Твоё имя','Your name')}<input value={name} onChange={event=>setName(event.target.value)} maxLength={120} autoComplete="nickname" required/></label>
-          <label>{t('Чего ты хочешь?','What are you looking for?')}<textarea value={note} onChange={event=>setNote(event.target.value)} maxLength={2000}/></label>
-          <button className="account-popup-action" disabled={busy||!name.trim()}>
+          <div className="modal-fields"><label>{t('Твоё имя','Your name')}<input value={name} onChange={event=>setName(event.target.value)} maxLength={120} autoComplete="nickname" required/></label>
+          <label>{t('Чего ты хочешь?','What are you looking for?')}<textarea value={note} onChange={event=>setNote(event.target.value)} maxLength={2000}/></label></div>
+          <button className="account-primary" disabled={busy||!name.trim()}>
             <span>{busy?t('Сохраняем…','Saving…'):t('Сохранить','Save')}</span>
-            <span className="account-popup-square"><Icon name="check" size={18}/></span>
           </button>
         </form>;
       case 'benefits':
-        return <div className="account-balances">{balances.map(([key,count])=><div key={key}><span>{balanceLabel(key)}</span><strong>{count}</strong></div>)}</div>;
+        return <div className="modal-group profile-benefits">{balances.map(([key,count])=><p className="modal-info" key={key}><span>{balanceLabel(key)}</span><strong>{count}</strong></p>)}</div>;
       case 'telegram':
         return <TelegramLink gateway={gateway} onLinked={()=>{void productLink.refetch();onLinked();}}/>;
       case 'language':
-        return <div className="account-language profile-language" role="group" aria-label={t('Язык интерфейса','Interface language')}>
-          {languages.map(({locale:value,display_name})=><button type="button" key={value} aria-pressed={language===value} disabled={busy} onClick={()=>void patch({language:value},requestClose)}>
+        return <div className="command-list" role="group" aria-label={t('Язык интерфейса','Interface language')}>
+          {languages.map(({locale:value,display_name})=><button type="button" key={value} className="command-row" aria-pressed={language===value} disabled={busy} onClick={()=>void patch({language:value},requestClose)}>
             <span>{display_name}</span>{language===value&&<Icon name="check" size={18}/>}
           </button>)}
         </div>;
       case 'support':
-        return <>
-          <p className="account-hint">{t('Если что-то пошло не так, напиши нам.','If something went wrong, get in touch.')}</p>
-          <div className="profile-support">
-            {telegram&&<div><a href={telegram} target="_blank" rel="noopener noreferrer"><span>Telegram</span><OpenArrow className="profile-open-arrow"/></a><button type="button" className="account-popup-square" aria-label={t('Скопировать ссылку','Copy link')} onClick={()=>void copyAddress(telegram)}>⧉</button></div>}
-            {email&&<div><a href={`mailto:${email}`}>{email}</a><button type="button" className="account-popup-square" aria-label={t('Скопировать email','Copy email')} onClick={()=>void copyAddress(email)}>⧉</button></div>}
-            {faq&&<div><a href={faq} target="_blank" rel="noopener noreferrer"><span>{t('FAQ','FAQ')}</span><OpenArrow className="profile-open-arrow"/></a></div>}
-            {!telegram&&!email&&!faq&&<p className="account-hint">{t('Контакты поддержки ещё не добавлены.','Support contact details have not been added yet.')}</p>}
+        return <div className="modal-stack">
+          <p className="modal-copy">{t('Если что-то пошло не так, напиши нам.','If something went wrong, get in touch.')}</p>
+          <div className="command-list profile-support">
+            {telegram&&<div><a className="command-row" href={telegram} target="_blank" rel="noopener noreferrer"><span>Telegram</span><span className="command-row-arrow"><Icon name="upRight" size={18}/></span></a><button type="button" className="account-secondary support-copy" aria-label={t('Скопировать ссылку','Copy link')} onClick={()=>void copyAddress(telegram)}>⧉</button></div>}
+            {email&&<div><a className="command-row" href={`mailto:${email}`}><bdi dir="ltr">{email}</bdi></a><button type="button" className="account-secondary support-copy" aria-label={t('Скопировать email','Copy email')} onClick={()=>void copyAddress(email)}>⧉</button></div>}
+            {faq&&<a className="command-row" href={faq} target="_blank" rel="noopener noreferrer"><span>{t('FAQ','FAQ')}</span><span className="command-row-arrow"><Icon name="upRight" size={18}/></span></a>}
+            {!telegram&&!email&&!faq&&<p className="modal-copy">{t('Контакты поддержки ещё не добавлены.','Support contact details have not been added yet.')}</p>}
           </div>
-        </>;
+        </div>;
     }
   };
 
@@ -192,9 +190,9 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
         <bdi dir="ltr" lang="en"><span>CREATED BY</span>{' '}<a href="https://thaelr.com/" target="_blank" rel="noopener noreferrer"><span>thaelr</span></a></bdi>
       </p>
     </div>
-    {section&&<Sheet variant="profile" title={titles[section]} onClose={closePopup}>{requestClose=><>
+    {section&&<Sheet title={titles[section]} onClose={closePopup}>{requestClose=><div className="modal-stack">
       {popupContent(requestClose)}
       {feedback&&<p className={feedback.error?'account-error':'account-hint'} role={feedback.error?'alert':'status'}>{feedback.text}</p>}
-    </>}</Sheet>}
+    </div>}</Sheet>}
   </div>;
 }

@@ -4,8 +4,8 @@ import publicConfig from '../public/config.json' with {type:'json'};
 
 const origin=webOrigin;
 const neutral='<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800"><rect width="600" height="800" fill="#352348"/><circle cx="300" cy="300" r="110" fill="#765994"/><path d="M0 800L300 440L600 800" fill="#4d3466"/></svg>';
-async function visualFixture(context:BrowserContext){
- const requests=await mockApp(context);
+async function visualFixture(context:BrowserContext,options?:Parameters<typeof mockApp>[1]){
+ const requests=await mockApp(context,options);
  await context.route('**/neutral.svg*',r=>r.fulfill({contentType:'image/svg+xml',body:neutral}));
  await context.route('**/menu_gallery/*',r=>r.fulfill({contentType:'image/svg+xml',body:neutral}));
  return requests;
@@ -334,12 +334,12 @@ test('profile popups keep the desktop layout and close after successful edits',a
 });
 
 test('motion: Drawer swipe, Back, focus and sequential purchase keep one history owner',async({context,page})=>{
- const fixture=await visualFixture(context);await page.setViewportSize({width:390,height:844});await page.goto('/#profile');
+ const fixture=await visualFixture(context,{authMethods:['email']});await page.setViewportSize({width:390,height:844});await page.goto('/#profile');
  const trigger=page.getByRole('button',{name:'Support',exact:true});await trigger.click();
  const dialog=page.getByRole('dialog');await expect(dialog).toBeVisible();
  await expect(dialog).toHaveCSS('width','390px');
  await expect(dialog.locator('.sheet-grip')).toBeVisible();
- await expect(page.locator('.profile-sheet-backdrop')).toHaveCSS('backdrop-filter','blur(7px)');
+ await expect(page.locator('.drawer-sheet-backdrop')).toHaveCSS('backdrop-filter','blur(20px)');
  await page.keyboard.press('Tab');
  expect(await dialog.evaluate(node=>node.contains(document.activeElement))).toBe(true);
  await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);await expect(trigger).toBeFocused();

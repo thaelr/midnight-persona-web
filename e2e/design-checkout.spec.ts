@@ -49,7 +49,7 @@ test('profile displays the authorized Full renewal and keeps a lower tier hidden
  });
  await page.goto('/#profile');await page.getByRole('button',{name:/^Access & Credits/}).click();await page.getByRole('dialog').getByRole('button',{name:/^Subscription/}).click();
  await expect(page.getByRole('button',{name:/Base/})).toHaveCount(0);
- await page.getByRole('button',{name:/Renew subscription.*Full plan/}).click();
+ await page.getByRole('dialog').getByRole('button',{name:/^Renew Full plan/}).click();
  await page.getByRole('button',{name:'Confirm purchase'}).click();
  await expect(page.getByText('Awaiting payment')).toBeVisible();
  expect(posts).toHaveLength(1);expect(posts[0]).toMatchObject({sku:'full',subscription_change:'renew'});

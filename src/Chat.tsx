@@ -6,7 +6,6 @@ import {useCopy,useLocalization} from './lib/localization';
 import {config} from './lib/config';
 import {Icon} from './components/Icons';
 import {OpenArrow} from './components/ArrowButton';
-import {useOverlayBack} from './lib/overlayBack';
 import {authorizedPhotos} from './lib/photoViewer';
 import {PhotoPanelCard} from './PhotoPanelCard';
 import type {OpenPanelSubscriptions,PanelSubscription} from './PanelAccess';
@@ -49,10 +48,17 @@ export interface ChatViewProps {
   storageScope?: string;
 }
 const safeImage = (url: string | null | undefined) => { if (!url) return undefined; try { const u = new URL(url, location.origin); return ['https:', 'http:'].includes(u.protocol) ? u.href : undefined; } catch { return undefined; } };
+const sceneModeLabels={
+  ru:{fast:'Сделать погорячее',roleplay:'Прожить историю'},
+  en:{fast:'Turn up the heat',roleplay:'Let the story unfold'},
+  ar:{fast:'خلّها أسخن',roleplay:'عش القصة'},
+};
 export function ChatView(props: ChatViewProps) {
   const { gateway, characters, chats, chatCode, onOpenChat, onClose, notify, onVideoStatus, onPurchase, onRefreshChats, language = 'ru', storageScope } = props;
   useEffect(()=>{onVideoStatus(null);return()=>onVideoStatus(null);},[chatCode,onVideoStatus]);
   const tr = useCopy();
+  const locale=language.toLowerCase().split(/[-_]/)[0];
+  const modeLabels=locale==='ru'?sceneModeLabels.ru:locale==='ar'?sceneModeLabels.ar:sceneModeLabels.en;
   const reportTitle=tr('Пожаловаться на контент','Report content');
   const isSystem = chatCode === 'system';
   const [videoBusy,setVideoBusy]=useState<string|null>(null);
@@ -72,11 +78,10 @@ export function ChatView(props: ChatViewProps) {
   const [lightbox, setLightbox] = useState<{id:string;chatCode:string;scene:string|null;source:PhotoLightboxSource} | null>(null);
   const [viewerExtras,setViewerExtras]=useState<Record<string,{id:string;url:string;createdAt:string;ownerMediaId:string;scene:string|null}>>({});
   const [newMessages, setNewMessages] = useState(false);
-  useOverlayBack(resetOpen,()=>setResetOpen(false));
   const historyRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const resetRef = useRef<HTMLDialogElement>(null);
+  const requestResetClose=useRef<(()=>void)|null>(null);
   const nearBottom = useRef(true);
   const positions = useRef<Record<string, number>>({});
   const appliedResume = useRef<string|null>(null);
@@ -96,7 +101,7 @@ export function ChatView(props: ChatViewProps) {
       atBottom: () => nearBottom.current,
       onNewMessage: () => setNewMessages(true),
       onSend: () => {nearBottom.current = true; setNewMessages(false);},
-      closeReset: () => setResetOpen(false),
+      closeReset:()=>requestResetClose.current?.(),
       onTurnLimit: (code, quota) => {
         if (quota?.registration_available && props.onRegisterFromChat) props.onRegisterFromChat(code, quota, historyRef.current ? Math.max(0,Math.round(historyRef.current.scrollTop)) : undefined);
         else void openOffers();
@@ -108,13 +113,8 @@ export function ChatView(props: ChatViewProps) {
     return()=>{if(ref.current===wake)ref.current=null;};
   },[props.onWakeRef,chatCode,wake]);
   useEffect(() => {
-    setCommands(false); setCommandSheet(null);setResetOpen(false); setLightbox(null);setViewerExtras({}); setNewMessages(false);
+    setCommands(false); setCommandSheet(null);requestResetClose.current=null;setResetOpen(false); setLightbox(null);setViewerExtras({}); setNewMessages(false);
   }, [chatCode, loadHistory, refreshGallery]);
-  useEffect(() => {
-    const dialog = resetRef.current;
-    if (resetOpen && dialog && !dialog.open) dialog.showModal();
-    if (!resetOpen && dialog?.open) dialog.close();
-  }, [resetOpen]);
   useEffect(() => {
     if (!commands) return;
     const dismiss = (e: PointerEvent) => { if (!menuRef.current?.contains(e.target as Node)) setCommands(false); };
@@ -304,7 +304,7 @@ export function ChatView(props: ChatViewProps) {
         <header className="chat-header chat-header-dialogue">
           {chatBackButton}
           <span className="chat-avatar chat-avatar-small">{portrait ? <img src={portrait} alt="" /> : character?.name.slice(0, 1)}</span>
-          <div className="chat-title"><strong>{character?.name || tr('Переписка', 'Conversation')}</strong>{(writer || chat?.scene_mode === 'fast' || chat?.scene_mode === 'roleplay') && <span>{writer ? tr('Печатает…', 'Typing…') : chat?.scene_mode === 'fast' ? tr('Fast','Fast') : tr('Roleplay','Roleplay')}</span>}</div>
+          <div className="chat-title"><strong>{character?.name || tr('Переписка', 'Conversation')}</strong>{(writer || chat?.scene_mode === 'fast' || chat?.scene_mode === 'roleplay') && <span>{writer ? tr('Печатает…', 'Typing…') : modeLabels[chat?.scene_mode==='fast'?'fast':'roleplay']}</span>}</div>
           {balance!=null&&<button type="button" className="chat-credit-balance" aria-label={tr('Пополнить кредиты','Top up credits')}
             onClick={()=>openPurchase({sku:'credit_topup'})}><bdi>{new Intl.NumberFormat(language).format(balance)} CRD +</bdi></button>}
           <div className="chat-command-anchor" ref={menuRef}>
@@ -365,16 +365,23 @@ export function ChatView(props: ChatViewProps) {
         </div>
       </>}
     </div>}
-    {commandSheet==='language'&&<Sheet title={tr('Язык','Language')} onClose={closeCommandSheet}><div className="account-language">{languages.map(item=><button type="button" key={item.locale} disabled={languageBusy} className={item.locale===language?'selected':''} aria-pressed={item.locale===language} onClick={()=>void changeLanguage(item.locale)}>{item.display_name}{item.locale===language&&<Icon name="check" size={16}/>}</button>)}</div></Sheet>}
-    {commandSheet==='report'&&<Sheet variant="profile" title={reportTitle} onClose={closeCommandSheet}>
+    {commandSheet==='language'&&<Sheet title={tr('Язык','Language')} onClose={closeCommandSheet}><div className="command-list">{languages.map(item=><button type="button" key={item.locale} disabled={languageBusy} className="command-row" aria-pressed={item.locale===language} onClick={()=>void changeLanguage(item.locale)}>{item.display_name}{item.locale===language&&<Icon name="check" size={18}/>}</button>)}</div></Sheet>}
+    {commandSheet==='report'&&<Sheet title={reportTitle} onClose={closeCommandSheet}>
       <div className="chat-report-content">
-        <p>{tr('Опиши ситуацию и приложи соответствующие материалы, отправив письмо на нашу почту:','Please describe the situation and include any relevant materials in an email to:')}</p>
-        {config.supportEmail&&<a href={`mailto:${config.supportEmail}`}><bdi dir="ltr">{config.supportEmail}</bdi></a>}
+        <p className="modal-copy">{tr('Опиши ситуацию и приложи соответствующие материалы, отправив письмо на нашу почту:','Please describe the situation and include any relevant materials in an email to:')}</p>
+        {config.supportEmail&&<a className="modal-label" href={`mailto:${config.supportEmail}`}><bdi dir="ltr">{config.supportEmail}</bdi></a>}
       </div>
     </Sheet>}
-    <dialog className="chat-dialog" aria-labelledby="reset-scene-title" onClose={()=>commandsButton.current?.focus({preventScroll:true})} ref={resetRef} onCancel={() => setResetOpen(false)} onClick={e => { if (e.target === e.currentTarget) setResetOpen(false); }}>
-      <div className="chat-dialog-content"><div className="chat-dialog-title"><h2 id="reset-scene-title">{tr('Новая сцена', 'A new scene')}</h2><button className="chat-icon" onClick={() => setResetOpen(false)} aria-label={tr('Закрыть', 'Close')}>×</button></div><p>{tr('Начни заново с тем же персонажем. Переписка останется в истории.', 'Start again with the same character. Your messages stay in history.')}</p><div className="chat-reset-modes">{(['fast', 'roleplay'] as const).map(mode => <button key={mode} disabled={resetBusy} onClick={() => void resetScene(mode)}>{mode === 'fast' ? tr('Fast','Fast') : tr('Roleplay','Roleplay')}<span>{tr('Начать новую сцену', 'Start a new scene')}</span></button>)}</div><button className="chat-continue" onClick={() => setResetOpen(false)}>{tr('Хочу продолжить текущий диалог', 'Continue this conversation')}</button></div>
-    </dialog>
+    {resetOpen&&<Sheet title={tr('Новая сцена','A new scene')} onClose={()=>{
+      requestResetClose.current=null;setResetOpen(false);commandsButton.current?.focus({preventScroll:true});
+    }}>{requestClose=><div className="modal-stack">
+      <p className="modal-copy">{tr('Начни заново с тем же персонажем. Переписка останется в истории.','Start again with the same character. Your messages stay in history.')}</p>
+      <div className="command-list">{(['fast','roleplay'] as const).map(mode=>
+       <button key={mode} className="command-row" type="button" disabled={resetBusy} onClick={()=>{
+        requestResetClose.current=requestClose;void resetScene(mode);
+       }}>{modeLabels[mode]}</button>)}</div>
+      <button className="account-primary" type="button" onClick={()=>requestClose()}>{tr('Хочу продолжить текущий диалог','Continue this conversation')}</button>
+    </div>}</Sheet>}
     {lightbox&&presentInViewer&&lightbox.chatCode===chatCode&&<PhotoLightbox photos={lightboxPhotos} selectedId={lightbox.id} source={lightbox.source} onSelect={id=>{const scene=current.gallery.find(row=>row.media_id===id&&row.unlocked)?.scene_session_id??viewerExtras[id]?.scene??null;setLightbox(item=>item?{...item,id,scene}:null);}} onClose={()=>setLightbox(null)}/>}
   </section>;
 }

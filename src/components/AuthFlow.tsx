@@ -6,10 +6,8 @@ import type {AuthMethod} from '../lib/authIntent';
 import type {useAuthContinuity} from '../lib/useAuthContinuity';
 import type {TurnLimitDetails} from '../lib/runtimeContract';
 import type {WebProfile} from '../lib/types';
-import {AccountRow} from './AccountRow';
 import {Icon} from './Icons';
 import {Sheet} from './Sheet';
-import '../account.css';
 import './auth-flow.css';
 
 type Flow=ReturnType<typeof useAuthContinuity>;
@@ -38,10 +36,9 @@ export function useAuthErrorText(error:Flow['error']){
 
 function ConfirmAction({label,busy,disabled,onClick}:{label:string;busy:boolean;disabled?:boolean;onClick?:()=>void}){
  const t=useCopy();
- return <button type={onClick?'button':'submit'} className="account-popup-action auth-confirm" onClick={onClick}
+ return <button type={onClick?'button':'submit'} className="account-primary" onClick={onClick}
    disabled={busy||disabled} aria-busy={busy}>
   <span>{busy?t('Загружаем…','Loading…'):label}</span>
-  <span className="account-popup-square" aria-hidden="true"><Icon name="check" size={18}/></span>
  </button>;
 }
 
@@ -55,7 +52,7 @@ function EmailForm({flow,step,back}:{flow:Flow;step:'email'|'code';back?:()=>voi
  const fieldError=otp&&flow.error==='code'?error:!otp&&badAddress?t('Введи корректный адрес Email.','Enter a valid email address.'):'';
  const operationError=flow.error==='code'?(otp?'':t('Не удалось завершить вход. Попробуй ещё раз.','Could not complete sign-in. Please try again.')):error;
  useEffect(()=>{if(step==='email')setCode('');input.current?.focus({preventScroll:true});},[step]);
- return <motion.form key={step} noValidate className="auth-form"
+ return <motion.form key={step} noValidate className="auth-form modal-stack"
    initial={{opacity:0}} animate={{opacity:1}} transition={reduceMotion?reducedTransition:shortTransition}
    onSubmit={e=>{
     e.preventDefault();if(busy)return;
@@ -63,26 +60,27 @@ function EmailForm({flow,step,back}:{flow:Flow;step:'email'|'code';back?:()=>voi
     if(!input.current?.validity.valid){setBadAddress(true);input.current?.focus();return;}
     flow.requestEmail(address);
    }}>
-  <p className="auth-explanation">{otp?t('Введи код, который мы отправили на','Enter the code sent to'):t('Мы отправим одноразовый код на твою почту.','We will send a one-time code to your email address.')}
+  <p className="modal-copy">{otp?t('Введи код, который мы отправили на','Enter the code sent to'):t('Мы отправим одноразовый код на твою почту.','We will send a one-time code to your email address.')}
    {otp&&<bdi className="auth-recipient" dir="ltr">{at<0?flow.email:<>{flow.email.slice(0,at)}<wbr/><span className="auth-email-domain">{flow.email.slice(at)}</span></>}</bdi>}
   </p>
-  <div className="account-profile-form auth-field">
-   <label htmlFor={fieldId}>{otp?t('Одноразовый код','One-time code'):t('Email','Email')}</label>
+  <div className="modal-fields">
+   <div className="modal-field"><label htmlFor={fieldId}>{otp?t('Одноразовый код','One-time code'):t('Email','Email')}</label>
    {otp?<input ref={input} id={fieldId} className="auth-otp" type="text" inputMode="numeric" autoComplete="one-time-code"
      dir="ltr" required value={code} readOnly={busy} aria-invalid={Boolean(fieldError)} aria-describedby={fieldError?fieldId+'-error':undefined}
      onChange={e=>setCode(e.target.value)}/>:
     <input ref={input} id={fieldId} type="email" inputMode="email" autoComplete="email" autoCapitalize="none" spellCheck={false}
       dir="ltr" required value={address} readOnly={busy} aria-invalid={Boolean(fieldError)} aria-describedby={fieldError?fieldId+'-error':undefined}
       onChange={e=>{setAddress(e.target.value);setBadAddress(false);}}/>}
-   {fieldError&&<p id={fieldId+'-error'} className="auth-error" role="alert">{fieldError}</p>}
+   </div>
+   {fieldError&&<p id={fieldId+'-error'} className="account-error" role="alert">{fieldError}</p>}
   </div>
   <ConfirmAction label={otp?t('Подтвердить','Confirm code'):t('Получить код','Send code')} busy={busy}
     disabled={otp?!code.trim():!address.trim()||flow.error==='rate'&&flow.resendAt>Date.now()}/>
-  {operationError&&<p className="auth-error" role="alert">{operationError}</p>}
+  {operationError&&<p className="account-error" role="alert">{operationError}</p>}
   {otp?<div className="auth-secondary-actions">
-    <button className="auth-text-action" disabled={busy||flow.resendAt>Date.now()} type="button" onClick={()=>flow.requestEmail(flow.email,true)}>{t('Отправить код повторно','Resend code')}</button>
-    <button className="auth-text-action" disabled={busy} type="button" onClick={()=>{setBadAddress(false);flow.changeEmail();}}>{t('Изменить Email','Change email address')}</button>
-   </div>:back&&<div className="auth-secondary-actions"><button className="auth-text-action" type="button" disabled={busy} onClick={back}>{t('Назад','Back')}</button></div>}
+    <button className="account-secondary" disabled={busy||flow.resendAt>Date.now()} type="button" onClick={()=>flow.requestEmail(flow.email,true)}>{t('Отправить код повторно','Resend code')}</button>
+    <button className="account-secondary" disabled={busy} type="button" onClick={()=>{setBadAddress(false);flow.changeEmail();}}>{t('Изменить Email','Change email address')}</button>
+   </div>:back&&<div className="auth-secondary-actions"><button className="account-secondary" type="button" disabled={busy} onClick={back}>{t('Назад','Back')}</button></div>}
  </motion.form>;
 }
 
@@ -99,37 +97,43 @@ export function AuthFlow({flow,profile,methods,quota,bootstrapFailed,retryBootst
   body=<EmailForm flow={flow} step={emailStep} back={chat||purchase?flow.backToMethods:undefined}/>;
  }else if(phase==='choose'){
   const remaining=quota&&new Intl.NumberFormat(language).format(Math.max(0,quota.registered_limit-quota.used));
-  body=<>{purchase?<><p className="auth-lead">{t('Аккаунт нужен, чтобы сохранить кредиты, подписку и приобретённый контент.','An account keeps your credits, subscription and unlocked content saved.')}</p>
-   {!!purchase.reward&&<p className="credit-bonus">+{new Intl.NumberFormat(language).format(purchase.reward)} CRD · {t('Приветственный подарок','Welcome gift')}</p>}
-   {!!quota?.registered_limit&&<p className="auth-note">{t('{count} бесплатных сообщений в день.','{count} free messages every day.').replace('{count}',new Intl.NumberFormat(language).format(quota.registered_limit))}</p>}</>
-   :i.operation==='link'&&<p className="auth-lead">{chat&&remaining?t('Подтверди аккаунт, чтобы продолжить сегодня. Остаток бесплатных сообщений — {count}.','Confirm your account to use your remaining free messages today: {count}.').replace('{count}',remaining):
+  body=<>{purchase?<><p className="modal-copy">{t('Аккаунт нужен, чтобы сохранить кредиты, подписку и приобретённый контент.','An account keeps your credits, subscription and unlocked content saved.')}</p>
+   {!!purchase.reward&&<p className="modal-label credit-bonus">+{new Intl.NumberFormat(language).format(purchase.reward)} CRD · {t('Приветственный подарок','Welcome gift')}</p>}
+   {!!quota?.registered_limit&&<p className="modal-supporting">{t('{count} бесплатных сообщений в день.','{count} free messages every day.').replace('{count}',new Intl.NumberFormat(language).format(quota.registered_limit))}</p>}</>
+   :i.operation==='link'&&<p className="modal-copy">{chat&&remaining?t('Подтверди аккаунт, чтобы продолжить сегодня. Остаток бесплатных сообщений — {count}.','Confirm your account to use your remaining free messages today: {count}.').replace('{count}',remaining):
     t('Добавь способ входа к текущему аккаунту.','Add a sign-in method to this account.')}</p>}
-   <div className="auth-methods">{(['google','telegram','email'] as const).map(m=>{
+   <div className="command-list auth-methods">{(['google','telegram','email'] as const).map(m=>{
     const verified=profile?.auth_methods?.includes(m);
     if(!methods[m]&&!verified||chat&&verified)return null;
-    return <AccountRow key={m} method={m} title={labels[m]} subtitle={verified?t('Подтверждено','Verified'):undefined}
-      disabled={flow.busy||verified} onClick={()=>flow.choose(m)}/>;
+    return <button key={m} type="button" data-auth-method={m} className="command-row" disabled={flow.busy||verified} onClick={()=>flow.choose(m)}>
+      <span className="command-row-copy"><strong>{labels[m]}</strong>{verified&&<small>{t('Подтверждено','Verified')}</small>}</span>
+      {verified?<Icon name="check" size={18}/>:<span className="command-row-arrow"><Icon name="upRight" size={18}/></span>}
+    </button>;
    })}</div>
-   {chat&&<p className="auth-note">{t('Твоя история и доступы сохранятся.','Your story and access will be saved.')}</p>}</>;
+   {chat&&<p className="modal-supporting">{t('Твоя история и доступы сохранятся.','Your story and access will be saved.')}</p>}</>;
  }else if(phase==='switch'){
   title=t('Сменить аккаунт?','Switch account?');
-  body=(leaveBeforeNavigation:(next:()=>void)=>void)=><><p className="auth-lead">{t('Для этого диалога нужен другой аккаунт. Выйти из текущего и войти через Telegram?','This conversation needs another account. Sign out and continue with Telegram?')}</p>
-   <div className="auth-methods"><AccountRow title={t('Войти через Telegram','Sign in with Telegram')} onClick={()=>leaveBeforeNavigation(flow.switchAccount)} disabled={flow.busy}/></div>
-   <div className="auth-secondary-actions"><button type="button" className="auth-text-action" disabled={flow.busy} onClick={flow.cancel}>{t('Отмена','Cancel')}</button></div></>;
+  body=(leaveBeforeNavigation:(next:()=>void)=>void)=><><p className="modal-copy">{t('Для этого диалога нужен другой аккаунт. Выйти из текущего и войти через Telegram?','This conversation needs another account. Sign out and continue with Telegram?')}</p>
+   <div className="command-list auth-methods"><button type="button" className="command-row" onClick={()=>leaveBeforeNavigation(flow.switchAccount)} disabled={flow.busy}>
+     {t('Войти через Telegram','Sign in with Telegram')}<span className="command-row-arrow"><Icon name="upRight" size={18}/></span>
+   </button></div>
+   <div className="auth-secondary-actions"><button type="button" className="account-secondary" disabled={flow.busy} onClick={flow.cancel}>{t('Отмена','Cancel')}</button></div></>;
  }else if(phase==='unavailable'){
   title=t('Продолжить историю','Continue your story');
-  body=<><p className="auth-explanation" role="status">{t('Этот диалог недоступен. Можно вернуться к списку чатов.','This conversation is unavailable. You can return to your chats.')}</p>
-    <div className="auth-methods"><AccountRow title={t('К списку чатов','Go to chats')} onClick={flow.cancel}/></div></>;
+  body=<><p className="modal-copy" role="status">{t('Этот диалог недоступен. Можно вернуться к списку чатов.','This conversation is unavailable. You can return to your chats.')}</p>
+    <div className="command-list auth-methods"><button type="button" className="command-row" onClick={flow.cancel}>
+     {t('К списку чатов','Go to chats')}<span className="command-row-arrow"><Icon name="upRight" size={18}/></span>
+   </button></div></>;
  }else if(phase==='failed'||bootstrapFailed){
   body=<><ConfirmAction busy={flow.busy} label={t('Повторить','Retry')} onClick={phase==='failed'?flow.retry:retryBootstrap}/>
-   {error&&<p className="auth-error" role="alert">{error}</p>}</>;
+   {error&&<p className="account-error" role="alert">{error}</p>}</>;
  }else{
-  body=<div className="auth-status" role="status"><span className="loading-mark" aria-hidden="true"/>{t('Проверяем доступ…','Checking access…')}</div>;
+  body=<div className="auth-status modal-supporting" role="status"><span className="loading-mark" aria-hidden="true"/>{t('Проверяем доступ…','Checking access…')}</div>;
  }
- if(purchase)return <div className="auth-content">{typeof body==='function'?body(next=>next()):body}
-   {phase==='choose'&&<div className="auth-secondary-actions"><button type="button" className="auth-text-action" disabled={flow.busy} onClick={flow.cancel}>{t('Отмена','Cancel')}</button></div>}
+ if(purchase)return <div className="auth-content modal-stack">{typeof body==='function'?body(next=>next()):body}
+   {phase==='choose'&&<div className="auth-secondary-actions"><button type="button" className="account-secondary" disabled={flow.busy} onClick={flow.cancel}>{t('Отмена','Cancel')}</button></div>}
  </div>;
- return <Sheet variant="profile" blur={!chat} className="auth-sheet" title={title} onClose={flow.cancel}>
-   {(_close,leaveBeforeNavigation)=><div className="auth-content">{typeof body==='function'?body(leaveBeforeNavigation):body}</div>}
+ return <Sheet blur={!chat} title={title} onClose={flow.cancel}>
+   {(_close,leaveBeforeNavigation)=><div className="auth-content modal-stack">{typeof body==='function'?body(leaveBeforeNavigation):body}</div>}
  </Sheet>;
 }

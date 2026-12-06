@@ -17,10 +17,10 @@ export function OfferButton({product,onSelect,disabled=false,actionLabel,variant
  const remainingTitle=brandPrefix&&product.title.startsWith(brandPrefix)?product.title.slice(brandPrefix.length):null;
  const title=<>{actionLabel?(remainingTitle?`${actionLabel} · ${remainingTitle}`:`${actionLabel} ${product.title}`):product.title}</>;
  const price=product.free_available?t('Бесплатно','Free'):(product.settlement_methods&&product.kind!=='subscription'?product.credit_price:product.credit_price||product.price||product.upgrade?.price)?<OfferPrice product={product} variant="popup"/>:null;
- return <button type="button" className={variant==='inline'?'popup-offer popup-offer--inline':'popup-offer'} data-offer-sku={product.sku} disabled={disabled} onClick={onSelect}>
+ return <button type="button" className={variant==='inline'?'command-row popup-offer popup-offer--inline':'command-row popup-offer'} data-offer-sku={product.sku} disabled={disabled} onClick={onSelect}>
   <strong className="popup-offer-title">{title}</strong>
   <span className="popup-offer-price">{price}</span>
-  <span className="popup-offer-arrow" aria-hidden="true"><Icon name="upRight" size={18}/></span>
+  <span className="command-row-arrow popup-offer-arrow" aria-hidden="true"><Icon name="upRight" size={18}/></span>
   {product.description&&<small className="popup-offer-description">{product.description}</small>}
  </button>;
 }

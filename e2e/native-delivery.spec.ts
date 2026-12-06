@@ -105,7 +105,7 @@ test('native release: Fast opening choices, processed reply, scene reset and rep
  await page.getByRole('button',{name:'Open actions menu'}).click();
  await page.getByRole('button',{name:'New scene',exact:true}).click();
  const resetResponse=page.waitForResponse(r=>r.url()===oldUrl+'/reset'&&r.request().method()==='POST');
- await page.getByRole('dialog').getByRole('button',{name:/Fast/}).click();
+ await page.getByRole('dialog').getByRole('button',{name:'Turn up the heat',exact:true}).click();
  const reset=await resetResponse;expect(reset.status()).toBe(202);
  const resetOperation=await reset.json();
  await waitForCompletion(request,oldUrl,headers,resetOperation.operation_id);

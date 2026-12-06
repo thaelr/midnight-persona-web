@@ -89,14 +89,13 @@ type PurchaseFlowSheetProps=PurchaseServices&{
  onBack?:()=>void;
  onReturn?:()=>void;
  authScreen?:ReactNode;
- variant?:'profile';
 };
 
 function requestIdentity(request:PurchaseRequest){
  return JSON.stringify([request.chatCode,request.sku,request.mediaId,request.subscriptionChange??'renew',request.videoId,request.animateMediaId]);
 }
 
-export function PurchaseFlowSheet({gateway,request,onClose,offers,title,onBack,onReturn,authScreen,variant,...services}:PurchaseFlowSheetProps){
+export function PurchaseFlowSheet({gateway,request,onClose,offers,title,onBack,onReturn,authScreen,...services}:PurchaseFlowSheetProps){
  const scope=useContext(ServerContext);
  const close=()=>{forgetTopupView(config.apiBaseUrl,scope.owner);onClose();};
  const t=useCopy();
@@ -126,8 +125,9 @@ export function PurchaseFlowSheet({gateway,request,onClose,offers,title,onBack,o
   }
  };
 
- return <Sheet className="popup-offer-sheet" variant={variant} title={request||authScreen?purchaseTitle:title??purchaseTitle}
-  onClose={close} titleRef={titleRef} checkoutHeader={request||onBack||authScreen?{onBack:back,backRef}:undefined}>
+ return <Sheet title={request||authScreen?purchaseTitle:title??purchaseTitle}
+  onClose={close} titleRef={titleRef} checkoutHeader={request||onBack||authScreen?
+   {onBack:back,backRef,hideTitle:!!request&&request.sku!=='credit_topup'&&!authScreen}:undefined}>
   {(requestClose,_leave,open)=>{
    const content=authScreen??(request?<PurchaseContent key={requestIdentity(request)} {...services} gateway={gateway}
      request={request} onClose={requestClose}

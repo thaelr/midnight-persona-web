@@ -33,7 +33,7 @@ test('a receipt returning after a scene reset cannot select a clip or restore it
  await expect(page.getByText('Preparing a photo for animation',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Open actions menu'}).click();
  await page.getByRole('button',{name:'New scene',exact:true}).click();
- await page.getByRole('button',{name:/Fast.*Start a new scene/}).click();
+ await page.getByRole('dialog',{name:'A new scene'}).getByRole('button',{name:'Turn up the heat',exact:true}).click();
  await expect.poll(()=>scene).toBe('next-scene');
  await expect(page.getByRole('dialog',{name:'A new scene'})).toHaveCount(0);
  await expect(page.getByText('Preparing a photo for animation',{exact:true})).toHaveCount(0);

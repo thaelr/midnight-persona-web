@@ -4,7 +4,7 @@ import {useCopy,useLocalization} from '../lib/localization';
 import type {PurchaseRequest} from '../lib/purchaseAttempt';
 import {useServerQuery} from '../lib/queries';
 import type {PanelSubscription} from '../PanelAccess';
-import {AccountRow} from './AccountRow';
+import {Icon} from './Icons';
 import {OfferButton,subscriptionOffers} from './OfferButton';
 
 export function CommerceHub({gateway,chatCode,view,panel,onSubscriptions,onSelect}:{
@@ -25,29 +25,38 @@ export function CommerceHub({gateway,chatCode,view,panel,onSubscriptions,onSelec
     expectedScene:product.scene_session_id??undefined,expectedVariant:product.purchase_variant,
     ...(product.kind==='feature'?{redeem:product.free_available,
       shownCreditPrice:product.credit_price?{amount:String(product.credit_price),currency:'CRD'}:undefined}:{})});
-  if(catalog.isError&&!panel)return <p role="alert"><button className="account-secondary" onClick={()=>void catalog.refetch()}>{t('Повторить','Retry')}</button></p>;
-  if(!catalog.data&&!panel)return <p role="status">{t('Загружаем предложения…','Loading offers…')}</p>;
+  if(catalog.isError&&!panel)return <p className="account-error" role="alert"><button className="account-secondary" onClick={()=>void catalog.refetch()}>{t('Повторить','Retry')}</button></p>;
+  if(!catalog.data&&!panel)return <p className="account-hint" role="status">{t('Загружаем предложения…','Loading offers…')}</p>;
   if(view==='subscriptions'){
     const offers=panel??subscriptionOffers(products,'profile').map(product=>({product,request:null}));
-    return <>
-      {until&&<p className="account-hint">{plan} · {until}</p>}
+    return <div className="modal-stack">
+      {until&&<p className="modal-metadata">{plan} · {until}</p>}
       {offers.length?<div className="popup-offer-list">{offers.map(({product,request})=><OfferButton key={product.sku} product={product} variant="popup"
         actionLabel={product.subscription_action==='upgrade'?t('Улучшить подписку','Upgrade subscription'):product.subscription_action==='renew'?t('Продлить подписку','Renew subscription'):undefined}
-        onSelect={()=>request?onSelect(request):select(product)}/>)}</div>:<p>{t('Сейчас нет доступных предложений подписки.','There are no available subscription offers right now.')}</p>}
-    </>;
+        onSelect={()=>request?onSelect(request):select(product)}/>)}</div>:<p className="modal-copy">{t('Сейчас нет доступных предложений подписки.','There are no available subscription offers right now.')}</p>}
+    </div>;
   }
   const balance=rights.data?.credit_balance;
   const features=chatCode?products.filter(product=>['scene_unlock','video_pass','fast_scene_skip'].includes(product.feature_key??'')&&
     (product.free_available||product.credit_price||product.providers.length)):[];
-  return <>
-    {topup&&<><p className="purchase-fact"><span>{t('Баланс кредитов','Credit balance')}</span>
-      <strong>{balance==null?'—':new Intl.NumberFormat(language).format(balance)+' CRD'}</strong></p>
-      {(topupMethods(topup,'package').length>0||topupMethods(topup,'custom').length>0)&&
-        <AccountRow title={t('Пополнить кредиты','Top up credits')} onClick={()=>onSelect({sku:topup.sku})}/>}</>}
-    <AccountRow title={t('Подписка','Subscription')} subtitle={[plan,until].filter(Boolean).join(' · ')} onClick={onSubscriptions}/>
-    {features.length>0&&<section className="popup-offer-list">
-      <h3>{t('Текущая сцена','Current scene')}</h3>
-      {features.map(product=><OfferButton key={product.sku} product={product} variant="popup" onSelect={()=>select(product)}/>)}
+  return <div className="modal-stack">
+    {topup&&<p className="modal-info"><span>{t('Баланс кредитов','Credit balance')}</span>
+      <strong className="modal-amount">{balance==null?'—':new Intl.NumberFormat(language).format(balance)+' CRD'}</strong></p>}
+    <div className="command-list">
+      {topup&&(topupMethods(topup,'package').length>0||topupMethods(topup,'custom').length>0)&&
+        <button type="button" className="command-row" onClick={()=>onSelect({sku:topup.sku})}>
+          {t('Пополнить кредиты','Top up credits')}<span className="command-row-arrow"><Icon name="upRight" size={18}/></span>
+        </button>}
+      <button type="button" className="command-row" onClick={onSubscriptions}>
+        <span className="command-row-copy"><strong>{t('Подписка','Subscription')}</strong><small>{[plan,until].filter(Boolean).join(' · ')}</small></span>
+        <span className="command-row-arrow"><Icon name="upRight" size={18}/></span>
+      </button>
+    </div>
+    {features.length>0&&<section className="modal-group">
+      <h3 className="modal-supporting">{t('Текущая сцена','Current scene')}</h3>
+      <div className="popup-offer-list">
+        {features.map(product=><OfferButton key={product.sku} product={product} variant="popup" onSelect={()=>select(product)}/>)}
+      </div>
     </section>}
-  </>;
+  </div>;
 }

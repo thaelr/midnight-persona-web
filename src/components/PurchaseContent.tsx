@@ -64,18 +64,18 @@ export function PurchaseContent({gateway,request,isCurrent,isPhotoPanelCurrent,o
   const register=()=>onRegister({...request,topupSelection:selection,topupProvider:provider,
     expectedScene:product?.scene_session_id??undefined,expectedVariant:product?.purchase_variant});
   const confirm=()=>verified?void submit():register();
-  const radioMethods=<fieldset className="purchase-methods" disabled={!!attempt||busy}>
-    <legend>{t('Способ оплаты','Payment method')}</legend>
+  const radioMethods=<fieldset className="purchase-methods command-list" disabled={!!attempt||busy}>
+    <legend className="modal-supporting">{t('Способ оплаты','Payment method')}</legend>
     {methods.map(value=>{
       const rate=creditConfig?.quotes[value];
       const amount=isTopup && selection?.mode==='package'
         ?rate?.packages.find(pack=>pack.base_credits===selection.base)?.price
         :isTopup && selection?.mode==='custom'?rate?.min_payment:product?.external_prices?.[value]??shownPrice;
-      return <label className="purchase-method-row" key={value}>
+      return <label className="command-row purchase-method-row" key={value}>
         <input type="radio" name="payment-method" value={value} checked={(attempt?.provider??provider)===value} onChange={event=>setProvider(event.target.value)}/>
         <span>{providerLabel(value)}</span>
-        {amount&&<span>{isTopup&&selection?.mode==='custom'?t('От','From')+' ':''}{priceLabel(amount)}</span>}
-        <span className="purchase-method-indicator" aria-hidden="true"/>
+        {amount&&<span className="purchase-method-price">{isTopup&&selection?.mode==='custom'?t('От','From')+' ':''}<bdi className="modal-amount">{priceLabel(amount)}</bdi></span>}
+        <span className="purchase-method-check" aria-hidden="true"><Icon name="check" size={18}/></span>
       </label>;
     })}
   </fieldset>;
@@ -89,77 +89,85 @@ export function PurchaseContent({gateway,request,isCurrent,isPhotoPanelCurrent,o
   const actionableCheckout = purchase && !purchase.review_required && ['created', 'pending'].includes(purchase.status) && checkout;
   let body: ReactNode;
   if (loading) body = <p role="status" className="account-hint">{t('Загружаем условия…', 'Loading the offer…')}</p>;
-  else if (finished) body = <div className="account-purchase-result"><span aria-hidden="true">✓</span>
-    <h3>{isTopup?t('Баланс пополнен','Balance topped up'):t('Всё готово','You’re all set')}</h3>
-    {isTopup?<><p>+{numeral((purchase?.base_credits??0)+(purchase?.bonus_credits??0))} CRD</p>
-      {currentBalance!=null&&<p>{t('Твой баланс: {amount} CRD','Your balance: {amount} CRD').replace('{amount}',numeral(currentBalance))}</p>}</>
-      :<p>{t('Возможности обновлены.', 'Your benefits have been updated.')}</p>}
+  else if (finished) body = <div className="account-purchase-result modal-stack">
+    <div className="modal-group">
+    <h3 className="modal-heading">{isTopup?t('Баланс пополнен','Balance topped up'):t('Всё готово','You’re all set')}</h3>
+    {isTopup?<><p className="modal-label credit-bonus">+{numeral((purchase?.base_credits??0)+(purchase?.bonus_credits??0))} CRD</p>
+      {currentBalance!=null&&<p className="modal-copy">{t('Твой баланс: {amount} CRD','Your balance: {amount} CRD').replace('{amount}',numeral(currentBalance))}</p>}</>
+      :<p className="modal-copy">{t('Возможности обновлены.', 'Your benefits have been updated.')}</p>}</div>
     <button type="button" className="account-primary" onClick={continueAfterPurchase}>{t('Продолжить', 'Continue')}</button>
     {product?.kind !== 'photo' && product?.feature_key!=='video_unlock' && !request.animateMediaId && !request.mediaId && (!sceneOffer||renewableReceipt) &&
       <button type="button" disabled={busy} className="account-secondary" onClick={() => void startNewAttempt()}>{t('Новая покупка', 'New purchase')}</button>}
   </div>;
   else if(isTopup&&creditConfig&&!attempt&&!purchase) body=<>
-    {currentBalance!=null&&<p className="purchase-fact"><span>{t('Баланс кредитов','Credit balance')}</span><strong>{numeral(currentBalance)} CRD</strong></p>}
-    {!selection?<div className="credit-packages">
-      {currencies.includes('RUB')&&currencies.includes('USD')&&<div className="purchase-fact">
-        <span>{t('Валюта','Currency')}</span><span>{(['USD','RUB'] as const).map(value=>
-          <button key={value} type="button" className="account-secondary" aria-pressed={value===shownCurrency} onClick={()=>setCurrency(value)}>{value}</button>)}</span>
+    {currentBalance!=null&&<p className="modal-info"><span>{t('Баланс кредитов','Credit balance')}</span><strong className="modal-amount">{numeral(currentBalance)} CRD</strong></p>}
+    {!selection?<div className="modal-group">
+      {currencies.includes('RUB')&&currencies.includes('USD')&&<div className="modal-group">
+        <h3 className="modal-supporting">{t('Валюта','Currency')}</h3>
+        <div className="command-list">{(['USD','RUB'] as const).map(value=>
+          <button key={value} type="button" className="command-row" aria-pressed={value===shownCurrency} onClick={()=>setCurrency(value)}>
+            {value}{value===shownCurrency&&<Icon name="check" size={18}/>}
+          </button>)}</div>
       </div>}
-      {packTariff?.packages.map(pack=><button key={pack.base_credits} className="account-row credit-pack" type="button" onClick={()=>setSelection({mode:'package',base:pack.base_credits})}>
-        <span className="account-row-copy"><strong>{numeral(pack.total_credits)} CRD</strong><small className="credit-bonus">+{numeral(pack.bonus_credits)} {t('кредитов бонусом','bonus credits')}</small></span>
-        <span>{priceLabel(pack.price)}</span><Icon name="upRight" size={16}/>
-      </button>)}
+      <div className="command-list">{packTariff?.packages.map(pack=><button key={pack.base_credits} className="command-row popup-offer" type="button" onClick={()=>setSelection({mode:'package',base:pack.base_credits})}>
+        <strong className="popup-offer-title modal-amount">{numeral(pack.total_credits)} CRD</strong>
+        <span className="popup-offer-price modal-amount">{priceLabel(pack.price)}</span>
+        <span className="popup-offer-arrow command-row-arrow"><Icon name="upRight" size={18}/></span>
+        <small className="popup-offer-description credit-bonus">+{numeral(pack.bonus_credits)} {t('кредитов бонусом','bonus credits')}</small>
+      </button>)}</div>
       {topupMethods(creditConfig,'custom').length>0&&<button type="button" className="account-secondary" onClick={()=>setSelection({mode:'custom',amount:''})}>{t('Своя сумма','Custom amount')}</button>}
       {!packs.length&&!topupMethods(creditConfig,'custom').length&&<p className="account-hint">{t('Для этого предложения пока нет доступного способа оплаты.', 'There is no available payment method for this offer yet.')}</p>}
     </div>:<>
       <button type="button" className="account-secondary" onClick={()=>setSelection(undefined)}>{t('К пакетам','Back to packages')}</button>
-      {selection.mode==='package'&&quote&&<div className="purchase-details"><h3>{numeral(quote.total)} CRD</h3>
-        <p>{numeral(quote.base)} CRD · <span className="credit-bonus">+{numeral(quote.bonus)} {t('кредитов бонусом','bonus credits')}</span></p></div>}
+      {selection.mode==='package'&&quote&&<div className="modal-group"><h3 className="modal-heading">{numeral(quote.total)} CRD</h3>
+        <p className="modal-metadata">{numeral(quote.base)} CRD · <span className="credit-bonus">+{numeral(quote.bonus)} {t('кредитов бонусом','bonus credits')}</span></p></div>}
       {radioMethods}
-      {selection.mode==='custom'&&<div className="account-profile-form">
+      {selection.mode==='custom'&&<div className="modal-fields">
         <label>{t('Сумма платежа','Payment amount')} {creditConfig.quotes[provider]?.currency}
           <input inputMode={creditConfig.quotes[provider]?.currency==='RUB'?'numeric':'decimal'} type="text" value={selection.amount}
             aria-invalid={Boolean(selection.amount&&!quote)} disabled={busy} onChange={event=>setSelection({mode:'custom',amount:event.target.value})}/>
         </label>
-        {quote&&<p className="purchase-fact"><span>{t('Будет начислено','Credits to receive')}</span><strong>{numeral(quote.total)} CRD</strong></p>}
+        {quote&&<p className="modal-info"><span>{t('Будет начислено','Credits to receive')}</span><strong className="modal-amount">{numeral(quote.total)} CRD</strong></p>}
       </div>}
-      {quote&&<p className="purchase-fact"><span>{t('Итого','Total')}</span><strong>{priceLabel(quote.price)}</strong></p>}
+      {quote&&<p className="modal-info"><span>{t('Итого','Total')}</span><strong className="modal-display modal-amount">{priceLabel(quote.price)}</strong></p>}
       <button type="button" className="account-primary" disabled={!quote||busy} onClick={confirm}>{t('Перейти к оплате','Continue to payment')}</button>
     </>}
   </>;
   else body = <>
-    {(product||purchase||attempt?.expectedPrice)&&<div className="purchase-details">
-      {!isTopup&&product?.description&&<p className="purchase-description">{product.description}</p>}
-      <div className="purchase-fact"><span>{t('Стоимость','Price')}</span>
-        <strong>{freeOffer||attempt?.provider===''&&!attempt.settlement&&!purchase?t('Бесплатно','Free'):shownPrice?<OfferPrice product={purchase??product??{price:shownPrice}} price={shownPrice} variant="checkout"/>:t('Цена недоступна','Price unavailable')}</strong>
+    {(product||purchase||attempt?.expectedPrice)&&<div className="modal-group">
+      {!isTopup&&product?.description&&<p className="modal-copy">{product.description}</p>}
+      <div className="modal-info"><span>{t('Стоимость','Price')}</span>
+        <strong className="modal-display">{freeOffer||attempt?.provider===''&&!attempt.settlement&&!purchase?t('Бесплатно','Free'):shownPrice?<OfferPrice product={purchase??product??{price:shownPrice}} price={shownPrice} variant="checkout"/>:t('Цена недоступна','Price unavailable')}</strong>
       </div>
     </div>}
-    {creditConfig&&verified&&!rights.isError&&rights.data?.credit_balance!==undefined&&<p className="purchase-fact"><span>{t('Баланс кредитов','Credit balance')}</span><strong>{numeral(rights.data.credit_balance)}</strong></p>}
+    {creditConfig&&verified&&!rights.isError&&rights.data?.credit_balance!==undefined&&<p className="modal-info"><span>{t('Баланс кредитов','Credit balance')}</span><strong className="modal-amount">{numeral(rights.data.credit_balance)}</strong></p>}
     {purchase ? <>
-      <p className="account-status" role="status"><span aria-hidden="true">◉</span>{purchase.review_required?t('Оплата требует проверки поддержки.','This payment needs support review.'):status[purchase.status]}</p>
-      {actionableCheckout && <a className="account-primary account-pay-link" href={checkout} target="_blank" rel="noopener noreferrer">{t('Перейти к оплате', 'Open checkout')} ↗</a>}
+      <p className="account-status" role="status">{purchase.review_required?t('Оплата требует проверки поддержки.','This payment needs support review.'):status[purchase.status]}</p>
+      {actionableCheckout && <a className="account-primary account-pay-link" href={checkout} target="_blank" rel="noopener noreferrer">{t('Перейти к оплате', 'Open checkout')}</a>}
       {!purchase.review_required&&['failed', 'expired'].includes(purchase.status) && <button type="button" disabled={busy} className="account-secondary" onClick={() => void startNewAttempt()}>{t('Попробовать новую покупку', 'Start a new purchase')}</button>}
       {!['failed', 'expired'].includes(purchase.status) && <p className="account-hint">{t('Можно закрыть это окно. Статус покупки сохранится.', 'You can close this window. Your purchase status will be saved.')}</p>}
     </> : freeOperationPending ? <p className="account-status" role="status">{t('Действие принято. Результат появится в диалоге.', 'Action accepted. The result will appear in your conversation.')}</p> : product && <>
       {freeOffer&&<button type="button" className="account-primary" disabled={busy} onClick={()=>void submit(true)}>{t('Использовать доступный бонус','Use an available benefit')}</button>}
-      {!freeOffer&&!attempt&&creditConfig&&product.settlement_methods?.includes('credits')&&product.settlement_methods.includes('external')&&<fieldset className="purchase-methods" disabled={busy}>
-        <legend>{t('Способ оплаты','Payment method')}</legend>
-        <label className="purchase-method-row"><input type="radio" name="settlement" checked={creditMode} onChange={()=>setSettlement('credits')}/>{t('Кредитами','Pay with credits')}</label>
-        <label className="purchase-method-row"><input type="radio" name="settlement" checked={!creditMode} onChange={()=>setSettlement('external')}/>{t('Прямая оплата','Pay directly')}</label>
+      {!freeOffer&&!attempt&&creditConfig&&product.settlement_methods?.includes('credits')&&product.settlement_methods.includes('external')&&<fieldset className="purchase-methods command-list" disabled={busy}>
+        <legend className="modal-supporting">{t('Способ оплаты','Payment method')}</legend>
+        <label className="command-row purchase-method-row"><input type="radio" name="settlement" checked={creditMode} onChange={()=>setSettlement('credits')}/>{t('Кредитами','Pay with credits')}<span className="purchase-method-check" aria-hidden="true"><Icon name="check" size={18}/></span></label>
+        <label className="command-row purchase-method-row"><input type="radio" name="settlement" checked={!creditMode} onChange={()=>setSettlement('external')}/>{t('Прямая оплата','Pay directly')}<span className="purchase-method-check" aria-hidden="true"><Icon name="check" size={18}/></span></label>
       </fieldset>}
       {!freeOffer&&creditMode&&held&&!attempt?<p className="account-error" role="alert">{t('Операции с кредитами приостановлены. Обратись в поддержку.','Credit transactions are on hold. Contact support.')}</p>:!freeOffer&&!blocked&&<>
       {!creditMode&&methods.length>0&&radioMethods}
       {!attempt&&!creditMode&&(!methods.length||(!isTopup&&!shownPrice))&&<p className="account-hint">{t('Для этого предложения пока нет доступного способа оплаты.', 'There is no available payment method for this offer yet.')}</p>}
       {attempt && <p className="account-hint">{t('Незавершённый запрос сохранён. Повторная проверка не создаёт вторую покупку.', 'Your unfinished request is saved. Checking again does not create a second purchase.')}</p>}
-      {creditMode&&verified&&shortfall>0&&!attempt&&creditConfig?<div><p className="account-hint">{t('Не хватает кредитов: {amount}.','Additional credits needed: {amount}.').replace('{amount}',numeral(shortfall))}</p>
+      {creditMode&&verified&&shortfall>0&&!attempt&&creditConfig?<div className="modal-stack"><p className="account-hint">{t('Не хватает кредитов: {amount}.','Additional credits needed: {amount}.').replace('{amount}',numeral(shortfall))}</p>
         {topupMethods(creditConfig,'package').length>0||topupMethods(creditConfig,'custom').length>0?<button type="button" className="account-primary" onClick={()=>onResume({sku:creditConfig.sku,returnTo:{...request,expectedScene:product.scene_session_id??undefined,expectedVariant:product.purchase_variant}})}>{t('Пополнить кредиты','Top up credits')}</button>:<p className="account-hint">{t('Для этого предложения пока нет доступного способа оплаты.', 'There is no available payment method for this offer yet.')}</p>}</div>:
       (attempt||((creditMode||provider)&&shownPrice&&(!creditConfig||product.settlement_methods?.includes(mode))))&&<button type="button" className="account-primary" disabled={busy} onClick={attempt?()=>void submit():confirm}>{busy ? t('Подождём…','One moment…') : attempt ? t('Повторить проверку','Check again') : creditMode&&shownPrice?t('Оплатить {amount} CRD','Pay {amount} CRD').replace('{amount}',numeral(Number(shownPrice.amount))):t('Подтвердить покупку','Confirm purchase')}</button>}
       </>}
     </>}
   </>;
-  return <div className="account-purchase">
-    {product&&!isTopup&&<h2 className="purchase-title">{product.title}</h2>}
-    {body}
-    {error&&<p className="account-error" role="alert">{error}</p>}
+  return <div className="modal-group account-purchase">
+    {product&&!isTopup&&<h2 className="modal-heading">{product.title}</h2>}
+    <div className="modal-stack">
+      {body}
+      {error&&<p className="account-error" role="alert">{error}</p>}
+    </div>
   </div>;
 }

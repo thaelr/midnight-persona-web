@@ -4,6 +4,7 @@ import {useCopy} from '../lib/localization';
 import {useOverlayBack} from '../lib/overlayBack';
 import {Icon} from './Icons';
 import './sheet.css';
+import './popup-offer.css';
 
 // Apply the library's exclusion before it considers a touch/pen gesture. This also
 // covers controls rendered later by purchase/profile content without changing it.
@@ -18,14 +19,13 @@ type SheetProps = {
  title:string;
  onClose:()=>void;
  children:ReactNode|((requestClose:RequestClose,leaveBeforeNavigation:(next:()=>void)=>void,open:boolean)=>ReactNode);
- variant?:'profile';
- className?:string;
+ layout?:'voting';
  blur?:boolean;
  titleRef?:Ref<HTMLHeadingElement>;
- checkoutHeader?:{onBack?:()=>void;backRef?:Ref<HTMLButtonElement>};
+ checkoutHeader?:{onBack?:()=>void;backRef?:Ref<HTMLButtonElement>;hideTitle?:boolean};
 };
 
-export function Sheet({title,onClose,children,variant,className,blur=true,titleRef,checkoutHeader}:SheetProps){
+export function Sheet({title,onClose,children,layout,blur=true,titleRef,checkoutHeader}:SheetProps){
  const t=useCopy();
  const [open,setOpen]=useState(true);
  const closing=useRef(false),closed=useRef(false),close=useRef(onClose),afterClose=useRef<(()=>void)|undefined>(undefined);
@@ -36,9 +36,9 @@ export function Sheet({title,onClose,children,variant,className,blur=true,titleR
   afterClose.current=callback;
   setOpen(false);
  };
- const profile=variant==='profile';
+ const voting=layout==='voting';
  const guardSwipe=(event:SyntheticEvent<HTMLDivElement>)=>{
-  if(profile)event.currentTarget.toggleAttribute('data-base-ui-swipe-ignore',matchMedia('(min-width:601px)').matches);
+  if(!voting)event.currentTarget.toggleAttribute('data-base-ui-swipe-ignore',matchMedia('(min-width:601px)').matches);
   ignoreControlSwipe(event);
  };
  // History remains owned by this hook through the exit. Base UI owns focus,
@@ -48,14 +48,14 @@ export function Sheet({title,onClose,children,variant,className,blur=true,titleR
    if(!next&&!closed.current){closed.current=true;close.current();afterClose.current?.();}
   }}>
   <Drawer.VirtualKeyboardProvider><Drawer.Portal>
-   <Drawer.Backdrop className={`drawer-sheet-backdrop${profile?' profile-sheet-backdrop':''}`} data-no-blur={blur?undefined:''}/>
-   <Drawer.Viewport className={`drawer-sheet-viewport${profile?' profile-sheet-viewport':''}`}>
-    <Drawer.Popup className={`sheet drawer-sheet${profile?' profile-sheet':''}${className?' '+className:''}`} onPointerDownCapture={guardSwipe} onTouchStartCapture={guardSwipe}>
+   <Drawer.Backdrop className="drawer-sheet-backdrop" data-layout={layout} data-no-blur={blur?undefined:''}/>
+   <Drawer.Viewport className="drawer-sheet-viewport" data-layout={layout}>
+    <Drawer.Popup className="modal-sheet" data-layout={layout} onPointerDownCapture={guardSwipe} onTouchStartCapture={guardSwipe}>
      <div className="sheet-grip" aria-hidden="true"/>
      <header className={checkoutHeader?'sheet-checkout-header':undefined}>
-      <Drawer.Title render={<h2 ref={titleRef} tabIndex={titleRef?-1:undefined} className={checkoutHeader?'sheet-checkout-name':undefined}/>}>{title}</Drawer.Title>
       {checkoutHeader?.onBack&&<button type="button" ref={checkoutHeader.backRef} className="icon-button sheet-checkout-back" aria-label={t('Назад','Back')} onClick={checkoutHeader.onBack} data-base-ui-swipe-ignore><Icon name="back" size={18}/></button>}
-      <Drawer.Close className="icon-button" aria-label={t('Закрыть','Close')} data-base-ui-swipe-ignore><Icon name="close" size={profile||checkoutHeader?18:22}/></Drawer.Close>
+      <Drawer.Title render={<h2 ref={titleRef} tabIndex={titleRef?-1:undefined} className={checkoutHeader?.hideTitle?'sheet-checkout-name':undefined}/>}>{title}</Drawer.Title>
+      <Drawer.Close className="icon-button" aria-label={t('Закрыть','Close')} data-base-ui-swipe-ignore><Icon name="close" size={voting?22:18}/></Drawer.Close>
      </header>
      <Drawer.Content className="sheet-content" data-base-ui-swipe-ignore="x">{typeof children==='function'?children(requestClose,leaveBeforeNavigation,open):children}</Drawer.Content>
     </Drawer.Popup>
