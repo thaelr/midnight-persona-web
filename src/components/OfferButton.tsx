@@ -11,7 +11,7 @@ export function subscriptionOffers(products:Product[],surface:'chat'|'profile'='
 export function OfferButton({product,onSelect,disabled=false,actionLabel,variant}:{product:Product;onSelect:()=>void;disabled?:boolean;actionLabel?:string;variant?:'popup'|'inline'}){
  const t=useCopy();
  const title=<>{actionLabel&&`${actionLabel} · `}{product.title}</>;
- const price=product.free_available?t('Бесплатно','Free'):product.price||product.upgrade?.price?<OfferPrice product={product} variant="popup"/>:null;
+ const price=product.free_available?t('Бесплатно','Free'):(product.settlement_methods&&product.kind!=='subscription'?product.credit_price:product.credit_price||product.price||product.upgrade?.price)?<OfferPrice product={product} variant="popup"/>:null;
  return <button type="button" className={variant==='inline'?'popup-offer popup-offer--inline':'popup-offer'} data-offer-sku={product.sku} disabled={disabled} onClick={onSelect}>
   <strong className="popup-offer-title">{title}</strong>
   <span className="popup-offer-price">{price}</span>

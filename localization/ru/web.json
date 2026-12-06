@@ -319,5 +319,8 @@
   "Enter a valid email address.": "Введи корректный адрес Email.",
   "Continue the conversation": "Продолжить диалог",
   "Email sign-in": "Вход по Email",
-  "Switch account?": "Сменить аккаунт?"
+  "Switch account?": "Сменить аккаунт?",
+  "Top up balance": "Пополнить баланс",
+  "Credit balance": "Баланс кредитов",
+  "This offer has changed. Reopen it in the chat.": "Предложение изменилось. Открой его снова в диалоге."
 }

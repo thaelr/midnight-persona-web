@@ -30,9 +30,21 @@ function delivery(v: unknown) {
     optional(v.video_url, x => v.status === 'delivered' && string(x)) && optional(v.expires_at, string);
 }
 
+const integer=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
+const money=(v:unknown)=>record(v)&&typeof v.amount==='string'&&/^\d+(?:\.\d+)?$/.test(v.amount)&&typeof v.currency==='string';
+function creditConfig(v:unknown) {
+  return record(v) && v.sku==='credit_topup' && integer(v.min_base) && v.min_base>0 &&
+    integer(v.max_base) && v.max_base>=v.min_base && integer(v.registration_reward) && record(v.quotes) &&
+    Object.values(v.quotes).every(rate=>record(rate)&&integer(rate.unit_minor)&&rate.unit_minor>0 &&
+      integer(rate.minor_digits)&&rate.minor_digits<=8 && integer(rate.bonus_percent)&&rate.bonus_percent<=2147483647 &&
+      typeof rate.currency==='string'&&/^[A-Z]{3}$/.test(rate.currency));
+}
+
 function catalog(v: Row) {
-  return Array.isArray(v.products) && v.products.every(p => record(p) && string(p.sku) &&
-    Array.isArray(p.providers) && boolean(p.show_in_panel) && optional(p.free_available, boolean) &&
+  return optional(v.credit_topup,creditConfig) && Array.isArray(v.products) && v.products.every(p => record(p) && string(p.sku) &&
+    Array.isArray(p.providers) && p.providers.every(string) && optional(p.credit_price,x=>integer(x)&&x>0) &&
+    optional(p.external_prices,x=>record(x)&&Object.values(x).every(money)) &&
+    optional(p.settlement_methods,x=>Array.isArray(x)&&x.every(m=>m==='credits'||m==='external')) && boolean(p.show_in_panel) && optional(p.free_available, boolean) &&
     optional(p.subscription_action, a => a === 'new' || a === 'upgrade' || a === 'renew'));
 }
 
@@ -53,9 +65,13 @@ function panel(v: Row) {
       record(o.conditions) && typeof o.conditions.price_required === 'number' && o.photo_url == null);
 }
 
+function panelIdentity(v:Row) {
+  return ['panel_id','panel_media_id','anchor_message_id'].every(key=>optional(v[key],nullable));
+}
+
 function gallery(v: Row) {
   return Array.isArray(v.media) && v.media.every(m => record(m) && string(m.media_id) &&
-    boolean(m.unlocked) && (m.unlocked || m.photo_url == null)) &&
+    panelIdentity(m) && boolean(m.unlocked) && (m.unlocked ? optional(m.photo_url,nullable) : m.photo_url == null)) &&
     optional(v.video_deliveries, rows => Array.isArray(rows) && rows.every(delivery));
 }
 
@@ -73,7 +89,8 @@ function profile(v: Row) {
 }
 
 function entitlements(v: Row) {
-  return nullable(v.subscription_sku) && nullable(v.subscription_until) && record(v.balances) &&
+  return optional(v.credit_balance,integer) && optional(v.credit_eligible,boolean) && optional(v.credit_hold,boolean) &&
+    nullable(v.subscription_sku) && nullable(v.subscription_until) && record(v.balances) &&
     Object.values(v.balances).every(n => typeof n === 'number' && Number.isFinite(n) && n >= 0);
 }
 
@@ -82,7 +99,8 @@ function purchase(v: Row) {
     const statuses = ['created', 'creating', 'creation_uncertain', 'pending', 'paid', 'fulfillment_pending', 'fulfilled', 'failed', 'expired'];
     return string(v.purchase_id) && statuses.includes(String(v.status)) && record(v.price) &&
       string(v.price.amount) && string(v.price.currency) && nullable(v.checkout_url) &&
-      optional(v.review_required, boolean) && optional(v.video_delivery_id, nullable);
+      optional(v.base_credits,integer) && optional(v.bonus_credits,integer) &&
+      optional(v.settlement,x=>x==='credits'||x==='external') && optional(v.review_required, boolean) && optional(v.video_delivery_id, nullable);
   }
   return (v.unlocked === true && string(v.media_id)) || (v.available === true && boolean(v.fulfilled) &&
     ['scene_unlock', 'fast_scene_skip', 'video_pass', 'video_unlock'].includes(String(v.feature_key)) &&
@@ -93,6 +111,8 @@ function event(v: unknown) {
   if (!record(v) || !cursor(v.cursor) || !string(v.created_at) || !record(v.data)) return false;
   if (!['message', 'scene', 'operation_status', 'quick_replies', 'media_offer', 'media_unlocked', 'video_delivered'].includes(String(v.type))) return false;
   if (v.type === 'message') return string(v.data.id) && string(v.data.text) && role(v.data.role);
+  if(v.type==='media_offer'||v.type==='media_unlocked')return string(v.data.media_id)&&panelIdentity(v.data)&&
+    (v.type==='media_offer'?v.data.photo_url==null:optional(v.data.photo_url,nullable));
   if (v.type === 'operation_status') return string(v.data.operation_id) && string(v.data.status);
   return true;
 }
@@ -102,6 +122,7 @@ export function validCriticalResponse(path: string, value: unknown, method = 'GE
   if (path === '/web/commerce/catalog') return catalog(value);
   if (path.endsWith('/video')) return method === 'POST' ? delivery(value) : availability(value);
   if (path.startsWith('/web/commerce/video-deliveries/')) return delivery(value);
+  if(path.endsWith('/unlock')&&value.unlocked===true)return string(value.media_id)&&panelIdentity(value)&&optional(value.photo_url,nullable);
   if (path.endsWith('/panel')) return !!panel(value);
   if (path.endsWith('/media')) return gallery(value);
   if (path.endsWith('/messages') && method === 'GET') return history(value);

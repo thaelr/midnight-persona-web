@@ -10,7 +10,7 @@ test('read retries are bounded and never repeat authorization/business errors',(
  for(const status of [400,401,403,404,409,422])assert.equal(retryRead(0,new ApiError(status,'error')),false);
  assert.equal(retryRead(0,new ApiError(503,'unavailable')),true);assert.equal(retryRead(2,new ApiError(503,'unavailable')),false);
  assert.equal(retryRead(0,new ApiError(0,'request_aborted')),false);
- assert.equal(pollDelay(0,true,()=>0),1500);assert.equal(pollDelay(0,false,()=>0),12000);
+ assert.equal(pollDelay(0,true,()=>0,500),500);assert.equal(pollDelay(0,false,()=>0),12000);
  assert.ok(pollDelay(100,true,()=>1)<=36000);assert.ok(pollDelay(1,false,()=>0)<pollDelay(3,false,()=>0));
 });
 test('account switch abort ignores a late response even if the transport ignores AbortSignal',async()=>{

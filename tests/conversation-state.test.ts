@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {applyConversationEvent, applyHistory, fresh} from '../src/lib/conversationState';
-import type {Message, History} from '../src/lib/types';
+import {addressedPhoto, applyConversationEvent, applyHistory, applyPhotoAccess, denyConversationRead, reconcileGallery, fresh} from '../src/lib/conversationState';
+import type {Message, History, WebEvent, MediaAccess} from '../src/lib/types';
 
 const at = '2026-01-01T00:00:00Z';
 function row(id: string, client?: string): Message {
@@ -30,4 +30,59 @@ test('pagination and an overlapping snapshot retain current cursor, explicit reb
   const rebased = applyHistory(state, page([row('c')], '11'), undefined, true);
   assert.deepEqual(rebased.messages.map(m => m.id), ['c']);
   assert.equal(rebased.cursor, '11');
+});
+
+test('addressed offers and grants merge by scene and media, preserving the original panel and reply',()=>{
+ const offer={type:'media_offer',cursor:'6',created_at:at,data:{media_kind:'photo',media_id:'photo',sku:'std',price:null,price_required:0,
+  panel_id:'14',panel_media_id:'root',anchor_message_id:'t:8',scene_session_id:'a',turn_no:8}} satisfies WebEvent;
+ const foreign={...offer,data:{...offer.data,panel_id:'15',scene_session_id:'b'}};
+ const opened:MediaAccess={unlocked:true,media_kind:'photo',media_id:'photo',photo_url:'https://media.test/photo',
+  scene_session_id:'a',panel_id:'14'};
+ const pending=applyConversationEvent(applyConversationEvent(fresh(),foreign,true),offer,true);
+ assert.deepEqual(pending.gallery.map(x=>x.unlocked),[false,false]);
+ assert.equal(pending.media.length,0);
+ const state=applyPhotoAccess(pending,opened);
+ const replay=applyConversationEvent(state,offer,true);
+ const row=replay.gallery.find(item=>item.scene_session_id==='a');
+ assert.ok(row?.unlocked);assert.equal(row.photo_url,opened.photo_url);
+ assert.equal(row.anchor_message_id,'t:8');assert.equal(row.panel_media_id,'root');assert.equal(row.created_at,at);
+ assert.equal(replay.gallery.find(item=>item.scene_session_id==='b')?.unlocked,false);
+ const fromEvent=applyConversationEvent(pending,{...offer,type:'media_unlocked',data:{...offer.data,photo_url:opened.photo_url}},true);
+ assert.deepEqual(fromEvent.gallery,replay.gallery);
+ const legacy={...offer,data:{...offer.data,anchor_message_id:undefined}};
+ assert.equal(addressedPhoto(legacy),undefined);assert.equal(applyConversationEvent(fresh(),legacy,true).media.length,1);
+});
+
+test('an in-flight gallery read preserves newer confirmations; an authoritative later read can revoke them',()=>{
+ const locked={unlocked:false as const,media_id:'first',media_kind:'photo' as const,scene_session_id:'a',panel_id:'2',panel_media_id:'first',
+  anchor_message_id:'t:5',sku:'std',conditions:{price:null,price_required:0}};
+ const initial={...fresh(),gallery:[locked]};
+ const granted=applyPhotoAccess(initial,{unlocked:true,media_id:'first',media_kind:'photo',scene_session_id:'a',photo_url:'https://media.test/first'});
+ assert.deepEqual(reconcileGallery(granted.gallery,initial.gallery,[locked]),granted.gallery);
+ assert.deepEqual(reconcileGallery(granted.gallery,initial.gallery,[]),granted.gallery);
+ const duplicate=applyPhotoAccess(granted,{unlocked:true,media_id:'first',media_kind:'photo',scene_session_id:'a',photo_url:'https://media.test/first',created_at:'2026-02-02T00:00:00Z'});
+ assert.strictEqual(duplicate.gallery,granted.gallery);
+ assert.deepEqual(reconcileGallery(duplicate.gallery,granted.gallery,[locked]),[locked]);
+ assert.deepEqual(reconcileGallery(granted.gallery,granted.gallery,[]),[]);
+});
+
+test('denied reads remove local media URLs while retaining this owner’s unconfirmed writes and cursor',()=>{
+ const state={...fresh(),cursor:'9',messages:[row('private')],operations:{pending:{status:'processing',action:'message'}},
+  outgoing:[{id:'pending-client',text:'Private draft',createdAt:at,status:'accepted' as const,operationId:'pending'}],
+  gallery:[{unlocked:true as const,media_id:'private-photo',media_kind:'photo' as const,photo_url:'https://media.test/private'}]};
+ const denied=denyConversationRead(state,'Unavailable');
+ assert.equal(denied.accessDenied,true);assert.deepEqual(denied.messages,[]);assert.deepEqual(denied.gallery,[]);
+ assert.equal(denied.cursor,'9');assert.strictEqual(denied.outgoing,state.outgoing);assert.strictEqual(denied.operations,state.operations);
+});
+
+test('panel metadata arriving after a gallery read starts cannot reauthorize a revoked grant',()=>{
+ const grant={unlocked:true as const,media_kind:'photo' as const,media_id:'p',scene_session_id:'scene',panel_id:'1',photo_url:'https://media.test/p'};
+ const started=applyPhotoAccess(fresh(),grant);
+ const enriched=applyPhotoAccess(started,{...grant,panel_media_id:'root',anchor_message_id:'t:1'});
+ const locked={unlocked:false as const,media_kind:'photo' as const,media_id:'p',scene_session_id:'scene',sku:'p',conditions:{price:null,price_required:1}};
+ const [revoked]=reconcileGallery(enriched.gallery,started.gallery,[locked]);
+ assert.equal(revoked.unlocked,false);assert.ok(!('photo_url' in revoked));assert.equal(revoked.anchor_message_id,'t:1');assert.equal(revoked.panel_media_id,'root');
+ assert.deepEqual(reconcileGallery(enriched.gallery,started.gallery,[]),[]);
+ const changed=applyPhotoAccess(started,{...grant,photo_url:'https://media.test/new'});
+ assert.deepEqual(reconcileGallery(changed.gallery,started.gallery,[locked]),changed.gallery);
 });

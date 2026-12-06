@@ -4,13 +4,16 @@ export type Outgoing = { id: string; text: string; createdAt: string; status: 's
 type TimelineMedia = { id: string; at: string; sceneId: string | null; sku?: string };
 export type ThreadState = {
   messages: Message[]; nextBefore: string | null; loaded: boolean; loading: boolean; error: string | null;
-  cursor: string; replayed: boolean; quick: QuickRepliesData | null; media: TimelineMedia[];
+  cursor: string; replayed: boolean; accessDenied?:boolean; quick: QuickRepliesData | null; media: TimelineMedia[];
   gallery: Gallery['media']; operations: Record<string, { status: string; action: string }>;
   videoDeliveries:VideoDelivery[];
   outgoing: Outgoing[]; unread: number;windowed:boolean;
 };
 export const fresh = (): ThreadState => ({ messages: [], nextBefore: null, loaded: false, loading: false, error: null,
   cursor: '0', replayed: false, quick: null, media: [], gallery: [], videoDeliveries:[],operations: {}, outgoing: [], unread: 0,windowed:false });
+export function denyConversationRead(state:ThreadState,error:string):ThreadState {
+  return {...fresh(),cursor:state.cursor,outgoing:state.outgoing,operations:state.operations,accessDenied:true,error};
+}
 export const terminal = new Set(['completed', 'failed', 'stale']);
 const order = (a: Message, b: Message) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id);
 export const mergeMessages = (left: Message[], right: Message[]) => [...new Map([...left, ...right].map(m => [m.id, m])).values()].sort(order);
@@ -51,6 +54,55 @@ export function applyHistory(state: ThreadState, page: History, before?: string,
   };
 }
 
+type GalleryRow = Gallery['media'][number];
+const samePhoto = (a:GalleryRow,b:GalleryRow) => a.media_id===b.media_id && a.scene_session_id===b.scene_session_id;
+
+export function applyPhotoAccess(state:ThreadState, entry:GalleryRow):ThreadState {
+  const previous=state.gallery.find(row=>samePhoto(row,entry));
+  if(previous?.unlocked && !entry.unlocked)return state;
+  const priorGrant=previous?.unlocked&&entry.unlocked?previous:undefined;
+  const next={...priorGrant,...entry,created_at:priorGrant?priorGrant.created_at:previous?.created_at??entry.created_at,
+    panel_id:entry.panel_id??previous?.panel_id,panel_media_id:entry.panel_media_id??previous?.panel_media_id,
+    anchor_message_id:entry.anchor_message_id??previous?.anchor_message_id};
+  const unchanged=previous?.unlocked&&next.unlocked&&Object.entries(next).every(([key,value])=>Reflect.get(previous,key)===value);
+  if(unchanged&&!state.media.some(row=>row.id===entry.media_id&&row.sceneId===entry.scene_session_id))return state;
+  return {...state,gallery:unchanged?state.gallery:previous?state.gallery.map(row=>row===previous?next:row):[...state.gallery,next],
+    media:state.media.filter(row=>row.id!==entry.media_id||row.sceneId!==entry.scene_session_id)};
+}
+
+// Results that arrived after this GET started take precedence over its older snapshot.
+// A later authoritative read (including revocation) replaces them normally.
+export function reconcileGallery(current:GalleryRow[],atRequest:GalleryRow[],snapshot:GalleryRow[]) {
+  const key=(row:GalleryRow)=>JSON.stringify([row.scene_session_id??null,row.media_id]);
+  const before=new Map(atRequest.map(row=>[key(row),row]));
+  const merged=new Map(snapshot.map(row=>[key(row),row]));
+  for(const row of current){
+    const id=key(row),prior=before.get(id),read=merged.get(id);
+    if(row===prior)continue;
+    if(prior?.unlocked&&row.unlocked&&prior.photo_url===row.photo_url){
+      // An event may identify an existing grant's panel. It cannot overrule a later access decision.
+      if(read)merged.set(id,{...read,panel_id:read.panel_id??row.panel_id,panel_media_id:read.panel_media_id??row.panel_media_id,
+        anchor_message_id:read.anchor_message_id??row.anchor_message_id});
+    }else if(row.unlocked||!read?.unlocked)merged.set(id,row);
+  }
+  return [...merged.values()];
+}
+
+export function addressedPhoto(event:WebEvent):GalleryRow|undefined {
+  if(event.type!=='media_offer'&&event.type!=='media_unlocked')return;
+  const d=event.data;
+  if(!d.scene_session_id||!d.panel_id||!d.panel_media_id||!d.anchor_message_id)return;
+  const common={media_kind:'photo' as const,media_id:d.media_id,scene_session_id:d.scene_session_id,
+    panel_id:d.panel_id,panel_media_id:d.panel_media_id,anchor_message_id:d.anchor_message_id,created_at:event.created_at};
+  if(event.type==='media_unlocked'){
+    if(typeof event.data.photo_url!=='string'||!event.data.photo_url)return;
+    return {...common,unlocked:true,photo_url:event.data.photo_url};
+  }
+  if(!event.data.sku)return;
+  return {...common,unlocked:false,sku:event.data.sku,conditions:{price:event.data.price??null,
+    price_required:typeof event.data.price_required==='number'?event.data.price_required:null}};
+}
+
 export function applyConversationEvent(s: ThreadState, event: WebEvent, active: boolean): ThreadState {
   if (event.type === 'message') {
     const isNew = !s.messages.some(m => m.id === event.data.id);
@@ -62,6 +114,8 @@ export function applyConversationEvent(s: ThreadState, event: WebEvent, active: 
   if (event.type === 'quick_replies') return { ...s, quick: event.data };
   if (event.type === 'scene') return { ...s, quick: null };
   if (event.type === 'media_offer' || event.type === 'media_unlocked') {
+    const addressed=addressedPhoto(event);
+    if(addressed)return applyPhotoAccess(event.type==='media_offer'?{...s,quick:null}:s,addressed);
     const item = { id: event.data.media_id, at: event.created_at, sceneId: event.data.scene_session_id,
       ...(event.type === 'media_offer' ? { sku: event.data.sku } : {}) };
     return { ...s, quick:event.type==='media_offer'?null:s.quick, media: s.media.some(m => m.id === item.id) ? s.media.map(m => m.id === item.id ? { ...m, ...item, at: m.at } : m) : [...s.media, item] };

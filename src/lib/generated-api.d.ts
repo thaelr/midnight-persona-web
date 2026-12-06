@@ -577,6 +577,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/web/commerce/paymentwings/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Receive a signed PaymentWings observation
+         * @description Validates the legacy transaction and timestamp signature in the configured environment. The notification records an observation only. A claimed status is insufficient to credit an account.
+         */
+        post: operations["paymentwingsNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/web/commerce/sbp/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Receive a merchant-authenticated Platega SBP transaction or refund
+         * @description The Gateway verifies merchant authentication and the stored order, method, currency and principal. Partial or declined refunds are recorded for review. Numeric refund fields are parsed from the original JSON.
+         */
+        post: operations["plategaNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -588,7 +628,11 @@ export interface components {
                 path: (string | number)[];
                 message: string;
             }[];
-            details?: components["schemas"]["MessageQuota"];
+            details?: components["schemas"]["MessageQuota"] | {
+                required: number;
+                current: number;
+                shortfall: number;
+            };
         };
         Profile: {
             user_id: string;
@@ -835,6 +879,14 @@ export interface components {
                 currency: string;
             } | null;
             unlocked?: boolean;
+            /** @description Stable ID of this photo panel in the owned chat and scene. */
+            panel_id?: string;
+            /** Format: uuid */
+            panel_media_id?: string;
+            /** @description Dialogue message id from the first persisted offer of this panel, scoped to its chat and scene. */
+            anchor_message_id?: string;
+            turn_no?: number;
+            price_required?: number | null;
         } & {
             [key: string]: unknown;
         };
@@ -845,6 +897,15 @@ export interface components {
             media_kind: "photo";
             scene_session_id: string | null;
             source?: string;
+            /** @description Stable ID of this photo panel in the owned chat and scene. */
+            panel_id?: string;
+            /** Format: uuid */
+            panel_media_id?: string;
+            /** @description Dialogue message id from the first persisted offer of this panel, scoped to its chat and scene. */
+            anchor_message_id?: string;
+            turn_no?: number;
+            /** @description Authorized URL from the catalog for a confirmed Web panel photo unlock. */
+            photo_url?: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -855,7 +916,7 @@ export interface components {
         Product: {
             sku: string;
             /** @enum {string} */
-            kind: "subscription" | "photo" | "feature";
+            kind: "subscription" | "photo" | "feature" | "credit_topup";
             title: string;
             description: string;
             price: components["schemas"]["Money"] | null;
@@ -888,11 +949,31 @@ export interface components {
             show_in_panel: boolean;
             /** @description Access currently offers a free redemption for this feature. */
             free_available?: boolean;
+            credit_price?: number;
+            settlement_methods?: ("credits" | "external")[];
+            external_prices?: {
+                [key: string]: components["schemas"]["Money"];
+            };
         };
         Catalog: {
             products: components["schemas"]["Product"][];
             providers: string[];
             pricing_requires_chat: boolean;
+            credit_topup?: {
+                /** @constant */
+                sku: "credit_topup";
+                min_base: number;
+                max_base: number;
+                registration_reward: number;
+                quotes: {
+                    [key: string]: {
+                        currency: string;
+                        unit_minor: number;
+                        minor_digits: number;
+                        bonus_percent: number;
+                    };
+                };
+            };
         };
         Entitlements: {
             subscription_sku: string | null;
@@ -904,6 +985,9 @@ export interface components {
             /** @enum {string} */
             subscription_tier?: "base" | "full";
             full_active?: boolean;
+            credit_balance?: number;
+            credit_eligible?: boolean;
+            credit_hold?: boolean;
         };
         Purchase: {
             /** Format: uuid */
@@ -912,7 +996,7 @@ export interface components {
             status: "created" | "creating" | "creation_uncertain" | "pending" | "paid" | "fulfillment_pending" | "fulfilled" | "failed" | "expired";
             sku: string;
             /** @enum {string} */
-            kind: "subscription" | "photo" | "feature";
+            kind: "subscription" | "photo" | "feature" | "credit_topup";
             provider: string;
             price: components["schemas"]["Money"];
             checkout_url: string | null;
@@ -935,6 +1019,10 @@ export interface components {
             purchase_variant?: "standard" | "scene_unlock_upgrade";
             discount_percent?: number;
             original_price?: components["schemas"]["Money"] | null;
+            /** @enum {string} */
+            settlement?: "credits" | "external";
+            base_credits?: number;
+            bonus_credits?: number;
         };
         MediaAccess: {
             /** @constant */
@@ -960,6 +1048,8 @@ export interface components {
             panel_media_id?: string;
             /** @description Stable ID of this photo panel in the owned chat and scene. */
             panel_id?: string;
+            /** @description Dialogue message id from the first persisted offer of this panel, scoped to its chat and scene. */
+            anchor_message_id?: string;
         };
         Gallery: {
             media: (components["schemas"]["MediaAccess"] | {
@@ -990,6 +1080,8 @@ export interface components {
                 panel_media_id?: string;
                 /** @description Stable ID of this photo panel in the owned chat and scene. */
                 panel_id?: string;
+                /** @description Dialogue message id from the first persisted offer of this panel, scoped to its chat and scene. */
+                anchor_message_id?: string;
             })[];
             /** @description Owned delivery receipts in creation order, including sequential clips attached to the same photo panel. */
             video_deliveries?: components["schemas"]["VideoDelivery"][];
@@ -2953,7 +3045,7 @@ export interface operations {
                     client_message_id: string;
                     chat_code?: string;
                     sku: string;
-                    /** @description Optional for redemption of an existing free right. Required for paid checkout; valid options come from the server catalog. No Telegram Stars on Web. */
+                    /** @description External checkout provider selected from the server offer. Omit for internal credit settlement or redemption. */
                     provider?: string;
                     /** Format: uuid */
                     media_id?: string;
@@ -2967,6 +3059,18 @@ export interface operations {
                      * @description Expected server-selected clip for the displayed photo offer. A changed selection is rejected.
                      */
                     video_id?: string;
+                    /** @enum {string} */
+                    settlement?: "credits" | "external";
+                    /** @description Confirmed displayed price. Required for settlements when credit commerce is active. */
+                    expected_price?: {
+                        amount: string;
+                        currency: string;
+                    };
+                    topup_credits?: number;
+                    expected_scene_session_id?: string;
+                    expected_variant?: string;
+                    /** @description Required for credit_topup, including zero. The server checks the displayed bonus before creating the checkout. */
+                    expected_bonus_credits?: number;
                 };
             };
         };
@@ -2998,7 +3102,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Payment required: no free right was available and no payment provider was supplied */
+            /** @description No free right is available, or insufficient credits. An insufficient_credits response includes required, current and shortfall. */
             402: {
                 headers: {
                     [name: string]: unknown;
@@ -3292,7 +3396,17 @@ export interface operations {
             content: {
                 "application/json": {
                     client_message_id: string;
+                    /** @description External checkout provider selected from the server offer. Omit for internal credit settlement or redemption. */
                     provider?: string;
+                    /** @enum {string} */
+                    settlement?: "credits" | "external";
+                    /** @description Confirmed displayed price. Required for settlements when credit commerce is active. */
+                    expected_price?: {
+                        amount: string;
+                        currency: string;
+                    };
+                    expected_scene_session_id?: string;
+                    expected_variant?: string;
                 };
             };
         };
@@ -3324,7 +3438,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Payment required; select a configured Web provider */
+            /** @description No free right is available, or insufficient credits. An insufficient_credits response includes required, current and shortfall. */
             402: {
                 headers: {
                     [name: string]: unknown;
@@ -4705,6 +4819,201 @@ export interface operations {
                 };
             };
             /** @description Retryable delivery failure */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    paymentwingsNotification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    txn: string;
+                    timestamp: number;
+                    signature: string;
+                    status: string;
+                    metadata?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        accepted: true;
+                        /** Format: uuid */
+                        purchase_id: string;
+                        status: string;
+                    };
+                };
+            };
+            /** @description Malformed provider event */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Provider authentication failed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Provider or associated purchase not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Notification does not match the stored order */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal failure */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Provider temporarily unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    plategaNotification: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-MerchantId": string;
+                "X-Secret": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    id: string;
+                    payload: string;
+                    amount: number | string;
+                    /** @constant */
+                    currency: "RUB";
+                    /** @constant */
+                    paymentMethod: 2;
+                    /** @enum {string} */
+                    status: "CONFIRMED" | "PENDING" | "CANCELED" | "CHARGEBACKED" | "PARTIALLY_REFUNDED" | "DISPUTED";
+                    refundId?: string;
+                    /** @enum {string} */
+                    refundStatus?: "Succeeded" | "Declined";
+                    refundAmount?: number;
+                    refundedAmount?: number;
+                    refundableAmount?: number;
+                } & {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        accepted: true;
+                        /** Format: uuid */
+                        purchase_id: string;
+                        status: string;
+                    };
+                };
+            };
+            /** @description Malformed provider event */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Provider authentication failed */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Provider or associated purchase not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Notification does not match the stored order */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Internal failure */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Provider temporarily unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

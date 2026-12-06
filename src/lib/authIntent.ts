@@ -1,9 +1,10 @@
+import {validPurchaseRequest,type PurchaseRequest} from './purchaseAttempt';
 export type AuthMethod='google'|'telegram'|'email';
 export type AuthOperation='signin'|'link'|'handoff';
 export type AuthTarget='home'|'profile'|'chat';
 export interface AuthIntent {
  id:string; operation:AuthOperation; target:AuthTarget; chat:string|null;
- scrollTop?:number; method:AuthMethod|null; authId:string|null; owner:string|null; expires:number;
+ purchase?:PurchaseRequest; scrollTop?:number; method:AuthMethod|null; authId:string|null; owner:string|null; expires:number;
  phase:'choose'|'email'|'code'|'oauth'|'verify'|'check'|'switch'|'consent'|'failed'|'unavailable';
 }
 const phases=['choose','email','code','oauth','verify','check','switch','consent','failed','unavailable'];
@@ -22,12 +23,13 @@ export function parseAuthIntent(raw:string|null,now=Date.now()):AuthIntent|null{
   if(!['signin','link','handoff'].includes(x.operation)||!['home','profile','chat'].includes(x.target)||!phases.includes(x.phase))return null;
   if(x.chat!==null&&!validChatCode(x.chat)||x.target==='chat'&&!validChatCode(x.chat))return null;
   if(x.target!=='chat'&&x.chat!==null||x.operation==='signin'&&x.target!=='home'||x.operation==='link'&&x.target==='home')return null;
+  if(x.purchase!==undefined && (x.operation!=='link'||!validPurchaseRequest(x.purchase)||((x.purchase.chatCode??null)!==x.chat)))return null;
   if(x.scrollTop!==undefined && (x.operation!=='link'||x.target!=='chat'||!Number.isSafeInteger(x.scrollTop)||x.scrollTop<0))return null;
   if(x.method!==null&&!['email','google','telegram'].includes(x.method))return null;
   if(x.operation==='link'&&(!validId(x.authId)||!validOwner(x.owner)))return null;
   if((x.phase==='consent'||x.phase==='switch')&&(!validId(x.authId)||!validOwner(x.owner)))return null;
   if(x.operation==='handoff'&&(x.target!=='chat'||x.method!=='telegram'))return null;
-  return {id:x.id,operation:x.operation,target:x.target,chat:x.chat,authId:x.operation==='link'||x.phase==='consent'||x.phase==='switch'?x.authId:null,owner:x.operation==='link'||x.phase==='consent'||x.phase==='switch'?x.owner:null,...(x.scrollTop!==undefined?{scrollTop:x.scrollTop}:{}),method:x.method,phase:x.phase,expires:x.expires};
+  return {id:x.id,operation:x.operation,target:x.target,chat:x.chat,authId:x.operation==='link'||x.phase==='consent'||x.phase==='switch'?x.authId:null,owner:x.operation==='link'||x.phase==='consent'||x.phase==='switch'?x.owner:null,...(x.purchase?{purchase:x.purchase}:{}),...(x.scrollTop!==undefined?{scrollTop:x.scrollTop}:{}),method:x.method,phase:x.phase,expires:x.expires};
  }catch{return null;}
 }
 export function readEntry(url:URL){

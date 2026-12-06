@@ -68,6 +68,11 @@ function publicErrorDetails(body: Record<string, unknown>): ApiErrorDetails {
     const {used, limit, registered_limit, registration_available} = body.details;
     Object.assign(details, {used, limit, registered_limit, registration_available});
   }
+  if (body.error==='insufficient_credits' && isRecord(body.details)) {
+    const {required,current,shortfall}=body.details;
+    if ([required,current,shortfall].every(n=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0) &&
+        Number(shortfall)>0 && Number(required)-Number(current)===shortfall) Object.assign(details,{required,current,shortfall});
+  }
   return details;
 }
 
@@ -167,7 +172,7 @@ export function createGateway(getToken: () => Promise<string | null>, options: G
     purchaseByClient: (id:string,signal?:AbortSignal)=>request<Purchase>('GET','/web/commerce/purchases',undefined,{client_message_id:id},false,signal),
     purchase: (id: string,signal?:AbortSignal) => request<Purchase>('GET', `/web/commerce/purchases/${encodeURIComponent(id)}`,undefined,undefined,false,signal),
     gallery: (code: string,signal?:AbortSignal) => request<Gallery>('GET', `${chatPath(code)}/media`,undefined,undefined,false,signal),
-    unlockMedia: (code: string, id: string, input: UnlockInput) => request<UnlockResult>('POST', `${chatPath(code)}/media/${encodeURIComponent(id)}/unlock`, input),
+    unlockMedia: (code: string, id: string, input: UnlockInput, signal?:AbortSignal) => request<UnlockResult>('POST', `${chatPath(code)}/media/${encodeURIComponent(id)}/unlock`, input,undefined,false,signal),
     photoPanel:(code:string,anchor:string,currentMediaId?:string)=>request<PhotoPanel>('GET',`${chatPath(code)}/media/${encodeURIComponent(anchor)}/panel`,undefined,{current_media_id:currentMediaId}),
     photoPanelAction:(code:string,anchor:string,input:{client_message_id:string;action:'photo_prev'|'photo_next'|'photo_regen';current_media_id?:string})=>request<PhotoPanel>('POST',`${chatPath(code)}/media/${encodeURIComponent(anchor)}/panel`,input),
     continuation: (code: string) => request<Continuation>('GET', `${chatPath(code)}/continuation`),

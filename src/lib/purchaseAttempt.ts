@@ -1,3 +1,5 @@
+import type {Money,Product} from './types';
+
 /** Older stored receipts may only have a purchaseId. */
 export interface PurchaseAttempt {
   clientMessageId?: string;
@@ -7,6 +9,13 @@ export interface PurchaseAttempt {
   operationId?: string;
   pendingFeature?: boolean;
   submittedSku?: string;
+  settlement?: 'credits'|'external';
+  expectedPrice?:Money;
+  topupCredits?:number;
+  expectedBonus?:number;
+  expectedScene?:string;
+  expectedVariant?:Product['purchase_variant'];
+  origin?:PurchaseRequest;
   animateMediaId?: string;
   videoId?: string;
   chatCode?: string;
@@ -18,7 +27,16 @@ export interface PurchaseAttempt {
   lookupAfter?: number;
 }
 
-export type PurchaseRequest = {sku:string;chatCode?:string;mediaId?:string;subscriptionChange?:'upgrade'|'renew';animateMediaId?:string;videoId?:string};
+export type PurchaseRequest = {sku:string;chatCode?:string;mediaId?:string;photoPanelScene?:string;subscriptionChange?:'upgrade'|'renew';animateMediaId?:string;videoId?:string;expectedScene?:string;expectedVariant?:Product['purchase_variant']};
+
+export function validPurchaseRequest(value:unknown):value is PurchaseRequest {
+  if (!value || typeof value!=='object') return false;
+  const row=value as Record<string,unknown>;
+  return typeof row.sku==='string' && row.sku.length>0 && row.sku.length<=120 &&
+    ['chatCode','mediaId','photoPanelScene','animateMediaId','videoId','expectedScene'].every(key=>row[key]===undefined || typeof row[key]==='string') &&
+    (row.subscriptionChange===undefined || row.subscriptionChange==='renew' || row.subscriptionChange==='upgrade') &&
+    (row.expectedVariant===undefined || row.expectedVariant==='standard' || row.expectedVariant==='scene_unlock_upgrade');
+}
 
 export function purchaseAttemptKeys(apiBaseUrl:string, owner:string, request:PurchaseRequest,
   item:{feature_key?:string|null;scene_session_id?:string|null;purchase_variant?:string|null}) {
@@ -40,10 +58,32 @@ export function readAttempt(storage: Storage, key: string): PurchaseAttempt | nu
     for (const field of ['finished','pendingFeature','receiptNotified','deliveryCompleted','animationErrorNotified']) {
       if (value[field] !== undefined && typeof value[field] !== 'boolean') return null;
     }
+    if (value.settlement!==undefined && value.settlement!=='credits' && value.settlement!=='external') return null;
+    if (value.topupCredits!==undefined && (!Number.isSafeInteger(value.topupCredits)||value.topupCredits<=0)) return null;
+    if (value.expectedBonus!==undefined && (!Number.isSafeInteger(value.expectedBonus)||value.expectedBonus<0)) return null;
+    if (value.expectedPrice!==undefined && (!value.expectedPrice || typeof value.expectedPrice.amount!=='string' || typeof value.expectedPrice.currency!=='string')) return null;
+    if (value.origin!==undefined && !validPurchaseRequest(value.origin)) return null;
     if (value.lookupAfter !== undefined && !Number.isFinite(value.lookupAfter)) return null;
     if (!value.purchaseId && !(value.clientMessageId && typeof value.provider === 'string')) return null;
     return value;
   } catch { return null; }
+}
+
+/** A tab reload may reopen an already submitted top-up. Only its owner's saved attempt is read. */
+export function topupResumeKey(api:string,owner:string) { return 'mp:topup-view:'+encodeURIComponent(api)+':'+owner; }
+export function rememberTopup(api:string,owner:string,key:string) {
+  try {sessionStorage.setItem(topupResumeKey(api,owner),JSON.stringify({key,route:location.hash}));} catch {}
+}
+export function readTopupView(api:string,owner:string):PurchaseRequest|null {
+  try {
+    const marker=JSON.parse(sessionStorage.getItem(topupResumeKey(api,owner))??'null');
+    if(!marker || marker.route!==location.hash || marker.key!==purchaseAttemptKeys(api,owner,{sku:'credit_topup'},{}).key)return null;
+    const saved=readAttempt(localStorage,marker.key);
+    return saved?.submittedSku==='credit_topup' && saved.settlement==='external' ? {sku:saved.submittedSku}:null;
+  } catch {return null;}
+}
+export function forgetTopupView(api:string,owner:string){
+  try {sessionStorage.removeItem(topupResumeKey(api,owner));} catch {}
 }
 
 export function sameAttempt(current: PurchaseAttempt | null, expected: PurchaseAttempt | null) {

@@ -2,25 +2,40 @@ import {useContext,useEffect,useRef,useState} from 'react';
 import {config} from './config';
 import {ApiError,type Gateway} from './gateway';
 import {useCopy} from './localization';
-import {currentAttempt,purchaseAttemptKeys,readAttempt,sameAttempt,updateAttempt,withPurchaseLock,type PurchaseAttempt,type PurchaseRequest} from './purchaseAttempt';
-import {publishPurchaseReceipt,queryClient,readPurchaseReceipt,ServerContext,serverKey,usePurchaseReceipt} from './queries';
-import type {Product} from './types';
+import {currentAttempt,purchaseAttemptKeys,readAttempt,rememberTopup,sameAttempt,updateAttempt,withPurchaseLock,type PurchaseAttempt,type PurchaseRequest} from './purchaseAttempt';
+import {publishPurchaseReceipt,queryClient,readPurchaseReceipt,ServerContext,serverKey,usePurchaseReceipt,useServerQuery} from './queries';
+import type {Catalog,Money,Product} from './types';
+import {creditQuote} from './creditQuote';
 import {watchFreePurchase} from './watchFreePurchase';
 
 type Options={
   gateway:Gateway; request:PurchaseRequest; isCurrent:()=>boolean; notify:(message:string)=>void;
-  onComplete:()=>void; language:string; wakeRecovery:()=>void;
+  onComplete:()=>void; language:string; minimum?:number; origin?:PurchaseRequest; wakeRecovery:()=>void;
 };
 
-export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,language,wakeRecovery}:Options){
+export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,language,wakeRecovery,minimum,origin}:Options){
   const scope=useContext(ServerContext);
   const t=useCopy('commerce');
   const [product, setProduct] = useState<Product | null>(null);
   const [provider, setProvider] = useState('');
+  const [creditConfig,setCreditConfig]=useState<Catalog['credit_topup']>();
+  const rights=useServerQuery('entitlements',signal=>gateway.entitlements(signal),{enabled:!!creditConfig,staleTime:0});
+  const [settlement,setSettlement]=useState<'credits'|'external'>('credits');
+  const [amount,setAmount]=useState('');
+  const [reload,setReload]=useState(0);
+  const [blocked,setBlocked]=useState(false);
+  const [missing,setMissing]=useState<number|null>(null);
   const [storageKey, setStorageKey] = useState('');
   const [attempt, setAttempt] = useState<PurchaseAttempt | null>(null);
   const receipt=usePurchaseReceipt(scope.owner,storageKey,attempt,isCurrent);
   const purchase=receipt.data??null;
+  const mode=attempt?.settlement??settlement;
+  const topup=product?.kind==='credit_topup';
+  const quote=creditConfig&&topup?creditQuote(creditConfig,attempt?.provider??provider,String(attempt?.topupCredits??amount)):null;
+  const externalPrice=product?.external_prices?product.external_prices[provider]:request.subscriptionChange==='upgrade'?product?.upgrade?.price:product?.price;
+  const shownPrice:Money|null|undefined=purchase?.price??attempt?.expectedPrice??(topup?quote?.price:
+    creditConfig&&mode==='credits'?(product?.credit_price?{amount:String(product.credit_price),currency:'CRD'}:null):externalPrice);
+  const shortfall=missing??(product?.credit_price!==undefined && rights.data?.credit_balance!==undefined?Math.max(0,product.credit_price-rights.data.credit_balance):0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -32,7 +47,7 @@ export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,lan
     if(!request.chatCode||!sceneProduct(item))return false;
     const latest=await gateway.catalog(request.chatCode);
     return latest.products.some(next=>next.sku===item.sku && next.scene_session_id===item.scene_session_id &&
-      next.purchase_variant===item.purchase_variant && (next.free_available||next.providers.length>0));
+      next.purchase_variant===item.purchase_variant && (next.free_available||next.providers.length>0||next.settlement_methods?.includes('credits')));
   };
   const [freeOperationPending, setFreeOperationPending] = useState(false);
   const submitting = useRef(false);
@@ -42,12 +57,27 @@ export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,lan
 
   useEffect(() => {
     let live = true;
+    setLoading(true);setProduct(null);setBlocked(false);setMissing(null);
     const load = async () => {
       try {
         const catalog=await queryClient.fetchQuery({queryKey:serverKey(scope.owner,language,'catalog',request.chatCode??'account'),queryFn:({signal})=>gateway.catalog(request.chatCode,signal),staleTime:0});
         if (!live || !isCurrent()) return;
         const item = catalog.products.find(item => item.sku === request.sku);
-        if (!item || (item.requires_chat&&!request.chatCode)) throw new Error(t('Это предложение сейчас недоступно.', 'This offer is currently unavailable.'));
+        if (!item || (item.requires_chat&&!request.chatCode)) {
+          // A flag change can remove the SKU while its previously confirmed receipt still exists.
+          const {key}=purchaseAttemptKeys(config.apiBaseUrl,scope.owner,request,{});
+          const saved=readAttempt(localStorage,key);
+          if(saved?.purchaseId || saved?.submittedSku){
+            setStorageKey(key);setAttempt(saved);wakeRecovery();
+            if(saved.purchaseId)await readPurchase(saved.purchaseId);
+          }else setError(t('Не удалось загрузить предложение.', 'Could not load this offer.'));
+          return;
+        }
+        setCreditConfig(catalog.credit_topup);
+        if ((request.expectedScene && item.scene_session_id!==request.expectedScene) ||
+            (request.expectedVariant && item.purchase_variant!==request.expectedVariant)) {
+          setError(t('Предложение изменилось. Открой его снова в диалоге.','This offer has changed. Reopen it in the chat.'));return;
+        }
         setProduct(item);
         const {key:offerKey,legacy:key}=purchaseAttemptKeys(config.apiBaseUrl,scope.owner,request,item);
         let attemptKey=offerKey;
@@ -62,7 +92,13 @@ export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,lan
         const saved = readAttempt(localStorage, attemptKey);
         if(saved && !saved.finished && !saved.pendingFeature)wakeRecovery();
         setAttempt(saved);
-        setProvider(saved?.provider ?? item.providers[0] ?? '');
+        const available=item.kind==='credit_topup'?item.providers.filter(id=>catalog.credit_topup?.quotes[id]):item.providers;
+        setProvider(previous=>saved?.provider??(reload&&available.includes(previous)?previous:available[0]??''));
+        setSettlement(saved?.settlement??(item.settlement_methods?.includes('credits')?'credits':'external'));
+        if (item.kind==='credit_topup' && catalog.credit_topup) {
+          const {min_base,max_base}=catalog.credit_topup;
+          setAmount(previous=>String(saved?.topupCredits??(reload&&previous?previous:Math.min(max_base,Math.max(min_base,minimum??0)))));
+        }
         if (saved?.purchaseId) {
           const existing = await readPurchase(saved.purchaseId);
           if(!live||!currentAttempt(localStorage,attemptKey,saved,isCurrent))return;
@@ -78,7 +114,7 @@ export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,lan
     };
     void load();
     return () => { live = false; };
-  }, [gateway, scope.owner, language, request.chatCode, request.sku, request.mediaId,request.videoId,request.subscriptionChange]);
+  }, [gateway, scope.owner, language, request.chatCode, request.sku, request.mediaId,request.videoId,request.subscriptionChange,request.expectedScene,request.expectedVariant,reload]);
 
   useEffect(()=>{if(purchase)setError('');},[purchase?.purchase_id,purchase?.status]);
   useEffect(()=>{
@@ -97,7 +133,11 @@ export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,lan
     });
   },[freeOperationPending,attempt?.operationId,request.chatCode,storageKey,gateway]);
   const submit = async (free=false) => {
-    if (submitting.current || !product || !storageKey || purchase || finished) return;
+    if (submitting.current || !product || !storageKey || purchase || finished || blocked) return;
+    const needsAccount=topup || mode==='credits';
+    if (!attempt && !free && creditConfig && (!shownPrice || !product.settlement_methods?.includes(mode) ||
+        (needsAccount && (rights.isError||rights.data?.credit_eligible!==true)) ||
+        (mode==='credits' && rights.data?.credit_hold))) return;
     submitting.current = true;
     setBusy(true); setError('');
     const submission:{attempt:PurchaseAttempt|null}={attempt:null};
@@ -115,23 +155,32 @@ export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,lan
         if (current?.finished) { setFinished(true); return; }
         if (current?.pendingFeature) { setFreeOperationPending(true); return; }
         if (!current) {
-          current = { clientMessageId: crypto.randomUUID(), provider:free?'':provider,...(request.videoId?{videoId:request.videoId}:{}), ...(request.animateMediaId?{animateMediaId:request.animateMediaId,chatCode:request.chatCode}:{}) };
+          current = { clientMessageId: crypto.randomUUID(), provider:free||creditConfig&&mode==='credits'?'':provider,
+            ...(!free&&creditConfig&&shownPrice?{settlement:mode,expectedPrice:shownPrice,
+              ...(topup&&quote?{topupCredits:quote.base,expectedBonus:quote.bonus,...(origin?{origin}:{})}:{}),
+              ...(product.scene_session_id?{expectedScene:product.scene_session_id}:{}),
+              ...(product.purchase_variant?{expectedVariant:product.purchase_variant}:{})}:{}),...(request.videoId?{videoId:request.videoId}:{}), ...(request.animateMediaId?{animateMediaId:request.animateMediaId,chatCode:request.chatCode}:{}) };
           if(!updateAttempt(localStorage,storageKey,null,current,isCurrent))return;
           setAttempt(current);
         }
         const clientMessageId=current.clientMessageId;
         if(!clientMessageId || current.provider===undefined)return;
-        if(current.provider&&!current.submittedSku){
+        if((current.provider||current.settlement==='credits')&&!current.submittedSku){
           current=updateAttempt(localStorage,storageKey,current,{submittedSku:request.sku},isCurrent);
           if(!current)return;
           setAttempt(current);
         }
         submission.attempt=current;
+        if(current.topupCredits)rememberTopup(config.apiBaseUrl,scope.owner,storageKey);
         const result = await gateway.createPurchase({
           client_message_id: clientMessageId,
           ...(request.chatCode?{chat_code:request.chatCode}:{}),
           sku: request.sku,
           ...(current.provider?{provider:current.provider}:{}),
+          ...(current.settlement?{settlement:current.settlement,expected_price:current.expectedPrice,
+            ...(current.topupCredits?{topup_credits:current.topupCredits,expected_bonus_credits:current.expectedBonus}:{}),
+            ...(current.expectedScene?{expected_scene_session_id:current.expectedScene}:{}),
+            ...(current.expectedVariant?{expected_variant:current.expectedVariant}:{})}:{}),
           ...(request.subscriptionChange?{subscription_change:request.subscriptionChange}:{}),
           ...(request.mediaId ? { media_id: request.mediaId,...(current.videoId?{video_id:current.videoId}:{}) } : {}),
         });
@@ -164,7 +213,24 @@ export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,lan
       if(!isCurrent())return;
       const stored=submission.attempt && currentAttempt(localStorage,storageKey,submission.attempt,isCurrent);
       if(submission.attempt && !stored)return;
-      if(error instanceof ApiError && error.status===402 && stored && !stored.provider && !stored.purchaseId && !stored.finished && !stored.pendingFeature){
+      if (error instanceof ApiError && stored && !stored.purchaseId && ['insufficient_credits','price_changed','registration_required','credit_account_conflict','credit_hold','stale_scene','stale_offer','stale_video_offer','stale_variant','credit_feature_disabled','web_price_unavailable','video_already_available','video_context_changed','media_offer_not_found'].includes(error.code)) {
+        updateAttempt(localStorage,storageKey,stored,null,isCurrent);setAttempt(null);
+        if(error.code==='insufficient_credits'){
+          const gap=error.details.shortfall;
+          if(typeof gap==='number')setMissing(gap);
+          await rights.refetch();
+          if(isCurrent())setError(t('Не хватает кредитов.','Insufficient credits.'));
+        }else if(error.code==='price_changed'){
+          setError(t('Цена изменилась. Проверь новую стоимость.','The price changed. Review the new price.'));setReload(n=>n+1);
+        }else if(error.code==='registration_required'){
+          await rights.refetch();setError(t('Подтверди аккаунт для покупки.','Verify your account to purchase.'));
+        }else{
+          setBlocked(true);
+          setError(error.code==='credit_hold'||error.code==='credit_account_conflict'?t('Операции с кредитами приостановлены. Обратись в поддержку.','Credit transactions are on hold. Contact support.'):t('Предложение изменилось. Открой его снова в диалоге.','This offer has changed. Reopen it in the chat.'));
+        }
+        return;
+      }
+      if(error instanceof ApiError && error.status===402 && stored && !stored.provider && !stored.settlement && !stored.purchaseId && !stored.finished && !stored.pendingFeature){
         updateAttempt(localStorage,storageKey,stored,null,isCurrent);
         setAttempt(null);setProduct(current=>current?{...current,free_available:false}:current);
         setError(t('Бесплатного бонуса нет. Выбери способ оплаты.','No free benefit is available. Choose a payment method.'));
@@ -207,7 +273,7 @@ export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,lan
     } catch { if(isCurrent())setError(t('Не удалось подготовить новую покупку.', 'Could not prepare a new purchase.')); }
     finally { submitting.current = false; setBusy(false); }
   };
-  return {product,provider,setProvider,attempt,purchase,loading,busy,finished,renewableReceipt,
+  return {product,provider,setProvider,creditConfig,rights,mode,setSettlement,amount,setAmount,quote,shownPrice,shortfall,blocked,attempt,purchase,loading,busy,finished,renewableReceipt,
     sceneOffer:sceneProduct(product),freeOperationPending,submit,startNewAttempt,
     error:error||(receipt.isError?t('Не удалось обновить статус. Проверяем ещё раз…','Could not update the status. Checking again…'):'')};
 }

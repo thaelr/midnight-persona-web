@@ -11,7 +11,14 @@ export function usePhotoPanel(p:Props,near:boolean){
  const [positions,setPositions]=useState<Record<string,number>>({});
  const acting=useRef(false),generation=useRef(0),alive=useRef(true),authorized=useRef(p.access?.unlocked?p.mediaId:undefined);
  const requestIds=useRef<Record<string,string>>({});
- const selectedId=panel?.media_id??p.mediaId,unlocked=panel?.unlocked??p.access?.unlocked??Boolean(p.photoUrl);
+ const scene=panel?.scene_session_id??p.access?.scene_session_id;
+ const offerId=panel?.offer?.media_id;
+ const confirmedOffer=offerId?p.gallery.find(item=>item.scene_session_id===scene&&item.media_id===offerId&&item.unlocked):undefined;
+ const selectedId=confirmedOffer?.media_id??panel?.media_id??p.mediaId;
+ const selectedAccess=p.gallery.find(item=>item.media_id===selectedId&&item.scene_session_id===scene);
+ const unlocked=selectedAccess?.unlocked??panel?.unlocked??Boolean(p.photoUrl);
+ const panelUrl=panel?.media_id===selectedId&&panel.unlocked?panel.photo_url:undefined;
+ const photoUrl=unlocked?((selectedAccess?.unlocked?selectedAccess.photo_url:undefined)??panelUrl??p.photoUrl):undefined;
  const activePanel=Boolean(p.sceneSessionId&&(panel?.scene_session_id??p.access?.scene_session_id)===p.sceneSessionId);
  const latest=p.deliveries.at(-1);
  const remember=(value:PhotoPanel)=>{if(value.position!=null){const pos=value.position;setPositions(old=>old[value.media_id]===pos?old:{...old,[value.media_id]:pos});}};
@@ -19,7 +26,7 @@ export function usePhotoPanel(p:Props,near:boolean){
  const reload=async(current?:string)=>{if(!p.anchor)return;const version=++generation.current;try{const result=await p.gateway.photoPanel(p.chatCode,p.anchor,current??authorized.current);if(version===generation.current)accept(result);}catch{if(alive.current&&version===generation.current)setError(t('Не удалось обновить фотопанель.','Could not refresh the photo panel.'));}};
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;generation.current++;};},[]);
  useEffect(()=>{if(near&&p.anchor&&p.access?.unlocked)void reload(latest?.requested_photo_uuid??p.mediaId);},[near,p.gateway,p.chatCode,p.anchor,p.mediaId,p.access?.unlocked,latest?.delivery_id,p.sceneSessionId]);
- useEffect(()=>{const target=panel?.offer?.media_id??(panel&&!panel.unlocked?panel.media_id:undefined);if(target&&p.gallery.some(m=>m.media_id===target&&m.unlocked))void reload(target);},[p.gallery]);
+ useEffect(()=>{const target=panel?.offer?.media_id??(panel&&!panel.unlocked?panel.media_id:undefined);if(target&&p.gallery.some(m=>m.scene_session_id===scene&&m.media_id===target&&m.unlocked))void reload(target);},[p.gallery]);
 
  // Resolve only previously animated positions. Ordinary ordering belongs to the panel API.
  const earlierAnchors=Array.from(new Set(p.deliveries.slice(0,-1).map(d=>d.requested_photo_uuid).filter((id):id is string=>!!id))).join(',');
@@ -40,5 +47,5 @@ export function usePhotoPanel(p:Props,near:boolean){
   }catch{if(alive.current&&version===generation.current)setError(t('Действие не подтверждено. Повтор использует тот же запрос.','The action is unconfirmed. Retrying uses the same request.'));}
   finally{acting.current=false;if(alive.current)setBusy(false);}
  };
- return {panel,busy,error,setError,positions,selectedId,unlocked,activePanel,latest,reload,serverAction};
+ return {panel,busy,error,setError,positions,selectedId,unlocked,photoUrl,activePanel,latest,reload,serverAction};
 }

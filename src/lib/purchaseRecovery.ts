@@ -8,7 +8,7 @@ const submittedId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 type Notice = (purchase: Purchase & {animation_error?: string}) => void;
 
 function canLookUp(attempt: PurchaseAttempt) {
-  return !attempt.finished && !attempt.pendingFeature && attempt.submittedSku && attempt.provider &&
+  return !attempt.finished && !attempt.pendingFeature && attempt.submittedSku && (attempt.provider || attempt.settlement==='credits') &&
     attempt.clientMessageId && submittedId.test(attempt.clientMessageId) && (attempt.lookupAfter ?? 0) <= Date.now();
 }
 
@@ -30,7 +30,7 @@ async function recoverReceipt(gateway: Gateway, storage: Storage, key: string, s
   let current = latest();
   if (!current || current.purchaseId && current.purchaseId !== receipt.purchase_id) return;
   if (!saved.purchaseId) {
-    if (current.finished || receipt.sku !== current.submittedSku || receipt.provider !== current.provider) return;
+    if (current.finished || receipt.sku !== current.submittedSku || receipt.provider !== (current.settlement==='credits'?'credits':current.provider)) return;
     current = await update({purchaseId: receipt.purchase_id});
     if (!current || !isCurrent()) return;
     saved = current;

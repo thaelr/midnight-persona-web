@@ -2,6 +2,7 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {auth,completedOAuth,telegramProvider} from './auth';
 import {ApiError,type Gateway} from './gateway';
 import {config,isConfigured} from './config';
+import type {PurchaseRequest} from './purchaseAttempt';
 import {activeAuthIntentKey,clearEntryUrl,makeAuthIntent,parseAuthIntent,readAuthReturn,readEntry,validChatCode,type AuthIntent,type AuthMethod,type AuthTarget} from './authIntent';
 import {consumeOAuthError} from './oauthCallback';
 import type {WebProfile} from './types';
@@ -107,12 +108,13 @@ export function useAuthContinuity(gateway:Gateway,account:Account,nav:(route:str
   const result=i.operation==='link'?await auth().auth.linkIdentity(input):await auth().auth.signInWithOAuth(input);
   if(result.error)throw result.error;
  };
- function launch(operation:'signin'|'link',target:AuthTarget,chat:string|null,method:AuthMethod|null,scrollTop?:number){
+ function launch(operation:'signin'|'link',target:AuthTarget,chat:string|null,method:AuthMethod|null,scrollTop?:number,purchase?:PurchaseRequest){
   if(current.current)return;
   if(operation==='link'&&(!account.identity||!account.profileReady))return;
   if(chat&&!validChatCode(chat))return;
   const i=makeAuthIntent(operation,target,chat,operation==='link'?account.identity:null,operation==='link'?account.profile?.user_id??null:null);
   if(scrollTop!==undefined)i.scrollTop=scrollTop;
+  if(purchase)i.purchase=purchase;
   i.method=method;i.phase=method==='email'?'email':'choose';
   setError(null);setEmail('');setResendAt(0);put(i);
   if(method&&method!=='email')void action(i,()=>oauth(i,method));
@@ -215,7 +217,7 @@ export function useAuthContinuity(gateway:Gateway,account:Account,nav:(route:str
  const retry=()=>{
   const old=current.current;if(!old)return;
   const i=makeAuthIntent(old.operation,old.target,old.chat,old.authId,old.owner);
-  i.method=old.method;i.scrollTop=old.scrollTop;
+  i.method=old.method;i.scrollTop=old.scrollTop;i.purchase=old.purchase;
   if(!own(i)){cancel();return;}
   setError(null);setEmail('');setResendAt(0);put(i);callback.current={id:null,present:false,code:false,failed:false};clearEntryUrl();
   if(i.operation==='handoff'){
@@ -237,5 +239,6 @@ export function useAuthContinuity(gateway:Gateway,account:Account,nav:(route:str
  return {intent,error,busy,email,resendAt,blocked,choose,changeEmail,backToMethods,requestEmail,verifyEmail,cancel,retry,switchAccount,
   signIn:(method:AuthMethod)=>launch('signin','home',null,method),
   profileMethods:(method:AuthMethod)=>launch('link','profile',null,method),
+  registerForPurchase:(request:PurchaseRequest)=>launch('link',request.chatCode?'chat':'profile',request.chatCode??null,null,undefined,request),
   registerFromChat:(chat:string,scrollTop?:number)=>launch('link','chat',chat,null,scrollTop)};
 }

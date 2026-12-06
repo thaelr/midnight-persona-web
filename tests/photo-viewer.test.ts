@@ -9,3 +9,11 @@ test('photo viewer navigates only already authorized photos and deduplicates ren
  assert.deepEqual(authorizedPhotos(messages,media).map(p=>[p.id,p.url]),[['first','https://media.example.test/first-renewed'],['second','https://media.example.test/second']]);
  assert.equal(authorizedPhotos([],media.filter(m=>!m.unlocked)).length,0);
 });
+
+test('a fresh locked row withdraws a previously delivered URL for the same scene',()=>{
+ const msg:Message={id:'old',media_kind:'photo',media_id:'known',photo_url:'https://media.test/old',scene_session_id:'a',
+  role:'assistant',source:'web',text:'',turn_no:3,created_at:'2026-01-01T00:00:00Z'};
+ const locked={unlocked:false as const,media_kind:'photo' as const,media_id:'known',scene_session_id:'a',sku:'photo',conditions:{price:null,price_required:1}};
+ assert.deepEqual(authorizedPhotos([msg],[locked]),[]);
+ assert.deepEqual(authorizedPhotos([msg],[{...locked,scene_session_id:'b'}]).map(p=>p.id),['known']);
+});

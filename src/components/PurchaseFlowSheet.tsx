@@ -3,7 +3,9 @@ import {createContext,useContext,useLayoutEffect,useRef,type MouseEventHandler,t
 import type {Gateway} from '../lib/gateway';
 import {useCopy} from '../lib/localization';
 import {purchaseTransition} from '../lib/motion';
-import type {PurchaseRequest} from '../lib/purchaseAttempt';
+import {forgetTopupView,type PurchaseRequest} from '../lib/purchaseAttempt';
+import {ServerContext} from '../lib/queries';
+import {config} from '../lib/config';
 import {PurchaseContent,type PurchaseServices} from './PurchaseContent';
 import {Sheet} from './Sheet';
 
@@ -91,6 +93,8 @@ function requestIdentity(request:PurchaseRequest){
 }
 
 export function PurchaseFlowSheet({gateway,request,onClose,offers,title,onBack,variant,...services}:PurchaseFlowSheetProps){
+ const scope=useContext(ServerContext);
+ const close=()=>{forgetTopupView(config.apiBaseUrl,scope.owner);onClose();};
  const purchaseTitle=useCopy('commerce')('Покупка','Purchase');
  const reduced=Boolean(useReducedMotion());
  const titleRef=useRef<HTMLHeadingElement>(null);
@@ -118,7 +122,7 @@ export function PurchaseFlowSheet({gateway,request,onClose,offers,title,onBack,v
  };
 
  return <Sheet className="popup-offer-sheet" variant={variant} title={request?purchaseTitle:title??purchaseTitle}
-  onClose={onClose} titleRef={titleRef} checkoutHeader={request?{onBack:back,backRef}:undefined}>
+  onClose={close} titleRef={titleRef} checkoutHeader={request?{onBack:back,backRef}:undefined}>
   {(requestClose,_leave,open)=>{
    const content=request?<PurchaseContent key={requestIdentity(request)} {...services} gateway={gateway} request={request} onClose={requestClose}/>:offers;
    if(!onBack)return content;

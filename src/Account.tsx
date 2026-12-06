@@ -23,7 +23,7 @@ type Language = string;
 type Notify = (message: string) => void;
 
 
-type ProfileSection = 'name'|'subscription'|'benefits'|'telegram'|'language'|'support';
+type ProfileSection = 'name'|'subscription'|'credits'|'benefits'|'telegram'|'language'|'support';
 
 
 function message(_error: unknown, fallback: string) { return fallback; }
@@ -105,6 +105,7 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
   const titles: Record<ProfileSection,string> = {
     name:t('О тебе','About you'),
     subscription:t('Подписка','Subscription'),
+    credits:t('Пополнить баланс','Top up balance'),
     benefits:t('Мои возможности','My benefits'),
     telegram:t('Связать с Telegram','Link Telegram'),
     language:t('Язык','Language'),
@@ -166,6 +167,7 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
       <div className="account-card">
         <Row title={profile.display_name||t('Как тебя зовут?','What should we call you?')} subtitle={t('Имя и заметка','Name and note')} opensDialog onClick={()=>setSection('name')}/>
         <Row title={titles.subscription} subtitle={subscriptionStatus} opensDialog onClick={()=>setSection('subscription')}/>
+        {catalog?.credit_topup&&rights?.credit_eligible&&rights.credit_balance!==undefined&&<Row title={t('Баланс кредитов','Credit balance')} subtitle={new Intl.NumberFormat(language).format(rights.credit_balance)} disabled={!Object.keys(catalog.credit_topup.quotes).length} opensDialog onClick={()=>{setPurchaseRequest({sku:catalog.credit_topup!.sku});setSection('credits');}}/>}
         {balances.length>0&&<Row title={titles.benefits} subtitle={balances.map(([key,count])=>`${balanceLabel(key)}: ${count}`).join(' · ')} opensDialog onClick={()=>setSection('benefits')}/>}
       </div>
       <div className="account-card">
@@ -199,7 +201,7 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
         <bdi dir="ltr" lang="en"><span>CREATED BY</span>{' '}<a href="https://thaelr.com/" target="_blank" rel="noopener noreferrer"><span>thaelr</span></a></bdi>
       </p>
     </div>
-    {section==='subscription'?<PurchaseFlowSheet variant="profile" title={titles.subscription} gateway={gateway}
+    {section==='credits'&&purchaseRequest?<PurchaseFlowSheet {...purchaseServices} gateway={gateway} request={purchaseRequest} onClose={closePopup}/>:section==='subscription'?<PurchaseFlowSheet variant="profile" title={titles.subscription} gateway={gateway}
       {...purchaseServices} request={purchaseRequest} onBack={()=>setPurchaseRequest(null)} onClose={closePopup}
       offers={<>
           {until&&<p className="account-hint">{t('Срок действия: ','Valid until: ')}{until}</p>}

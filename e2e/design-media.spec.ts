@@ -1,5 +1,5 @@
 import {expect,test,type BrowserContext} from '@playwright/test';
-import {mockApp,product} from './fixtures';
+import {mockApp,product,userId as fixtureUserId} from './fixtures';
 
 const photos=['10000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002'];
 const clip='20000000-0000-4000-8000-000000000001';
@@ -206,4 +206,197 @@ test('chat pairs adjacent photos only with replies in the same turn',async({cont
  await expect(long).toHaveCSS('border-top-width','0px');
  expect((await long.boundingBox())!.height).toBeGreaterThan((await short.boundingBox())!.height);
  expect(await replies.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+});
+
+test('Web offer waits for its scene anchor and keeps its node through unlock, replay and reload',async({context,page})=>{
+ await mockApp(context,{chats:1,photoSize:150});
+ const code='chat1',scene='scene1',id=photos[1],opening=photos[0];
+ const at=(turn:number)=>new Date(Date.UTC(2026,0,1,0,0,turn)).toISOString();
+ const message=(id:string,text:string,turn:number)=>({id,text,role:'assistant',source:'web',scene_session_id:scene,turn_no:turn,created_at:at(turn)});
+ const anchor=message('t:4','The anchored reply.',4);
+ const rows=[{...message('m:start','',0),media_kind:'photo',media_id:opening,photo_url:picture(opening)},
+  message('t:1','The opening reply.',1),message('t:2','Earlier in the conversation.',2)];
+ const offer={media_id:id,media_kind:'photo',scene_session_id:scene,panel_id:'55',panel_media_id:id,
+  anchor_message_id:anchor.id,turn_no:4,price:null,price_required:0,sku:'free-photo'};
+ const locked={...offer,created_at:at(3),unlocked:false,conditions:{price:null,price_required:0}};
+ const access={unlocked:true,media_id:id,media_kind:'photo',scene_session_id:scene,panel_id:'55',photo_url:picture(id)};
+ let cursor=0,offered=false,opened=false,galleries=0,blockGallery=false,lastSeen=-1;
+ let release!:()=>void;const held=new Promise<void>(resolve=>{release=resolve;});
+ const events:{cursor:string;type:string;created_at:string;data:object}[]=[];
+ const add=(type:string,data:object)=>{events.push({cursor:String(++cursor),type,created_at:at(cursor+2),data});};
+ await context.route('**/web/chats/'+code+'/messages*',r=>r.fulfill({json:{messages:rows,next_before:null,event_cursor:String(cursor),quick_replies:null}}));
+ await context.route('**/web/chats/'+code+'/events*',async r=>{
+  const after=Number(new URL(r.request().url()).searchParams.get('after'));
+  lastSeen=cursor;
+  await r.fulfill({json:{cursor:String(cursor),events:events.filter(e=>Number(e.cursor)>after),operations:[]}});
+ });
+ await context.route('**/web/chats/'+code+'/media',async r=>{
+  galleries++;
+  const snapshot=offered?[opened?{...access,panel_media_id:id,anchor_message_id:anchor.id,created_at:at(12)}:locked]:[];
+  if(blockGallery)await held;
+  await r.fulfill({json:{media:[...snapshot,
+   {...locked,media_id:clip,panel_media_id:clip,panel_id:'89',scene_session_id:'unloaded-scene'},
+   {...locked,media_id:photos[0],panel_media_id:photos[0],panel_id:'90',scene_session_id:'older-scene',anchor_message_id:'t:70'}],video_deliveries:[]}});
+ });
+ await context.route('**/media/'+id+'/unlock',r=>{opened=true;return r.fulfill({json:access});});
+ await context.route('**/media/'+id+'/panel*',async r=>{if(blockGallery)await held;await r.fulfill({json:{media_id:id,unlocked:true,photo_url:picture(id),scene_session_id:scene,count:1,position:1,actions:{more:false,next:false,previous:false}}});});
+ const wake=async()=>{const target=cursor;await page.evaluate(()=>window.dispatchEvent(new Event('focus')));await expect.poll(()=>lastSeen).toBe(target);};
+ const cards=page.locator('.chat-history-inner > article');
+ const panel=cards.filter({hasText:anchor.text});
+ await page.goto('/#chats/chat1');await expect(cards.getByText('Earlier in the conversation.')).toBeVisible();await expect.poll(()=>lastSeen).toBe(0);
+ offered=true;add('media_offer',offer);await wake();
+ await expect(page.getByText('A photo for you')).toHaveCount(0);
+ rows.push(anchor,message('t:5','The following reply.',5));
+ add('message',anchor);add('message',rows.at(-1)!);await wake();
+ await expect(panel.getByRole('button',{name:/Get photo/})).toBeVisible();
+ const position=()=>cards.evaluateAll(items=>items.map(item=>item.textContent).findIndex(text=>text?.includes('The anchored reply.')));
+ const before=await position();expect(before).toBeGreaterThan(1);
+ await panel.locator('.chat-photo-panel').evaluate(el=>{el.setAttribute('data-node-proof','original');});
+ const initialGalleries=galleries;blockGallery=true;
+ try {
+  // A legacy video refresh took a locked snapshot before the authoritative photo grant.
+  add('video_delivered',{delivery_id:clip,requested_photo_uuid:id,scene_session_id:scene});await wake();
+  await expect.poll(()=>galleries).toBe(initialGalleries+1);
+  await panel.getByRole('button',{name:/Get photo/}).click();
+  const image=panel.locator('img');await expect(image).toBeVisible();
+  await expect.poll(()=>image.evaluate((el:HTMLImageElement)=>el.complete&&el.naturalWidth>0)).toBe(true);
+  expect(galleries).toBe(initialGalleries+1);
+  add('media_offer',offer);await wake();await expect(image).toBeVisible();
+  await expect(panel.locator('[data-node-proof="original"]')).toHaveCount(1);expect(await position()).toBe(before);
+ }finally{blockGallery=false;release();}
+ await expect(panel.locator('img')).toBeVisible();
+ await page.reload();await expect(panel.locator('img')).toBeVisible();expect(await position()).toBe(before);
+ await expect(cards.filter({hasText:'The following reply.'})).toHaveCount(1);
+ await expect(page.getByText('A photo for you')).toHaveCount(0);
+});
+
+test('sending from idle wakes events before the POST acknowledgement',async({context,page})=>{
+ await mockApp(context,{chats:1});
+ let polls=0,posted=false,ack!:()=>void;const delayed=new Promise<void>(resolve=>{ack=resolve;});
+ await context.route('**/web/chats/chat1/events*',r=>{polls++;return r.fallback();});
+ await context.route('**/web/chats/chat1/messages*',async r=>{
+  if(r.request().method()==='POST'){posted=true;await delayed;}await r.fallback();
+ });
+ await page.goto('/#chats/chat1');await expect.poll(()=>polls).toBeGreaterThan(0);
+ await page.getByRole('textbox').fill('Wake the conversation');
+ const before=polls;
+ try {
+  await page.getByRole('button',{name:'Send message'}).click();await expect.poll(()=>posted).toBe(true);
+  await expect.poll(()=>polls,{timeout:2000}).toBeGreaterThan(before);
+  await expect.poll(()=>polls,{timeout:2400}).toBeGreaterThan(before+1);
+ }finally{ack();}
+});
+
+for(const recovery of [false,true])test(recovery?'recovered CRD photo receipt returns only to its original chat':'confirmed CRD photo receipt wakes the same anchored panel without reloading its gallery',async({context,page})=>{
+ await mockApp(context,{chats:recovery?2:1,authMethods:['email'],photoSize:100});
+ const id=photos[1],scene='scene1',time='2026-02-01T00:00:00Z',title='This reply owns the credit photo.';
+ const detail={media_id:id,media_kind:'photo',scene_session_id:scene,panel_id:'52',panel_media_id:id,anchor_message_id:'t:3'};
+ const locked={...detail,unlocked:false,sku:'paid-photo',conditions:{price:null,price_required:10},created_at:time};
+ const reply={id:'t:3',role:'assistant',source:'web',text:title,scene_session_id:scene,turn_no:3,created_at:time};
+ const plan={...product,kind:'photo',sku:locked.sku,title:'Photo',price:{amount:'10',currency:'RUB'},providers:[],
+  settlement_methods:['credits'],credit_price:10,requires_chat:true,scene_session_id:scene,free_available:false};
+ const receipt={purchase_id:'paid-photo-receipt',sku:plan.sku,kind:'photo',status:'fulfilled',provider:'credits',
+  settlement:'credits',price:{amount:'10',currency:'CRD'},media_id:id,checkout_url:null};
+ let galleryReads=0,balance=50,granted=false,fulfilledReads=0;const posts:Record<string,unknown>[]=[];
+ await context.route('**/web/chats/chat1/messages*',r=>r.fulfill({json:{messages:[reply],next_before:null,event_cursor:granted?'1':'0',quick_replies:null}}));
+ await context.route('**/web/chats/chat1/media',r=>{galleryReads++;return r.fulfill({json:{media:[granted?{...detail,unlocked:true,photo_url:picture(id)}:locked],video_deliveries:[]}});});
+ await context.route('**/web/chats/chat1/media/*/unlock',r=>r.fulfill({status:402,json:{error:'payment_required'}}));
+ await context.route('**/web/chats/chat1/events*',r=>{
+  const after=new URL(r.request().url()).searchParams.get('after');
+  const events=granted&&after==='0'?[{cursor:'1',type:'media_unlocked',created_at:time,data:{...detail,photo_url:picture(id)}}]:[];
+  return r.fulfill({json:{events,operations:[],cursor:granted?'1':'0'}});
+ });
+ await context.route('**/web/commerce/catalog*',r=>r.fulfill({json:{products:[plan],credit_topup:{sku:'credit_topup',min_base:100,max_base:10000,registration_reward:50,quotes:{}},providers:[],pricing_requires_chat:false}}));
+ await context.route('**/web/commerce/entitlements',r=>r.fulfill({json:{subscription_sku:null,subscription_until:null,balances:{},
+  credit_eligible:true,credit_balance:balance,credit_hold:false}}));
+ await context.route('**/web/commerce/purchases**',r=>{
+  if(r.request().method()==='POST'){posts.push(r.request().postDataJSON());balance-=10;granted=!recovery;}
+  if(granted&&r.request().method()==='GET')fulfilledReads++;
+  return r.fulfill({json:granted?receipt:{...receipt,status:'fulfillment_pending'}});
+ });
+ await page.goto('/#chats/chat1');
+ const card=page.locator('article.chat-media').filter({hasText:title});
+ await card.getByRole('button',{name:/View offer/}).click();expect(posts).toHaveLength(0);
+ const sheet=page.getByRole('dialog');
+ await expect(sheet.getByText('Credits: 10')).toBeVisible();
+ await sheet.getByRole('button',{name:'Confirm purchase'}).click();
+ if(recovery){
+   await expect(sheet.getByText('Completing your purchase…')).toBeVisible();
+   await page.evaluate(()=>{location.hash='chats/chat2';});
+   await expect(sheet).toHaveCount(0);
+   await page.getByRole('button',{name:'Open actions menu'}).click();
+   await page.getByRole('button',{name:'Language',exact:true}).click();
+   const otherDialog=page.getByRole('dialog',{name:'Language'});await expect(otherDialog).toBeVisible();
+   granted=true;await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+   await expect.poll(()=>fulfilledReads,{timeout:10000}).toBeGreaterThan(0);
+   await expect(otherDialog).toBeVisible();await expect(page).toHaveURL(/#chats\/chat2$/);
+   await page.keyboard.press('Escape');await page.evaluate(()=>{location.hash='chats/chat1';});
+ }
+ await expect(sheet).toHaveCount(0,{timeout:2500});
+  await expect(card.locator('img')).toBeVisible();await expect(card.locator('img')).toHaveAttribute('src',picture(id));
+  await page.getByRole('textbox').fill('Continue the conversation');await expect(page.getByRole('textbox')).toBeFocused();
+ expect(posts).toHaveLength(1);expect(posts[0]).toMatchObject({sku:plan.sku,settlement:'credits',media_id:id,
+  expected_scene_session_id:scene,expected_price:{amount:'10',currency:'CRD'}});
+ if(!recovery)expect(galleryReads).toBe(1);expect(balance).toBe(40);
+});
+
+for(const denial of ['locked','forbidden'])test('stale panel URL and duplicate unlock cannot outlive a '+denial+' gallery response',async({context,page})=>{
+ await mockApp(context,{chats:1,photoSize:90});
+ const id=photos[1],scene='scene1',at='2026-01-01T00:00:00Z',oldUrl=picture(id)+'&v=old',newUrl=picture(id)+'&v=new';
+ const identity={media_id:id,media_kind:'photo',scene_session_id:scene,panel_id:'5',panel_media_id:id,anchor_message_id:'t:2'};
+ const grant={...identity,unlocked:true,photo_url:newUrl};
+ const savedPrefix='mp.chat.'+encodeURIComponent('https://gateway.test:'+fixtureUserId);
+ await context.addInitScript(prefix=>{
+  sessionStorage.setItem(prefix+'.operations.chat1',JSON.stringify({pending:{status:'processing',action:'message'}}));
+  sessionStorage.setItem(prefix+'.outbox.chat1',JSON.stringify([{id:'pending-client',text:'Unconfirmed private draft',createdAt:'2026-01-01T00:00:00Z',status:'accepted',operationId:'pending'}]));
+ },savedPrefix);
+ const messages=[{id:'t:2',text:'A renewable photo',role:'assistant',source:'web',scene_session_id:scene,turn_no:2,created_at:at},
+  {id:'history-photo',media_kind:'photo',media_id:id,photo_url:oldUrl,text:'',role:'assistant',source:'web',scene_session_id:scene,turn_no:2,created_at:at}];
+ let cursor=0,panelReads=0,galleryReads=0,seen=-1,finishPanel!:()=>void,finishGallery!:()=>void,finishEvents!:()=>void;
+ const lateEvents=new Promise<void>(r=>{finishEvents=r;});
+ const pendingPanel=new Promise<void>(r=>{finishPanel=r;}),pendingGallery=new Promise<void>(r=>{finishGallery=r;});
+ const events:{type:string;data:object;created_at:string;cursor:string}[]=[];
+ const add=(type:string,data:object)=>events.push({type,data,cursor:String(++cursor),created_at:at});
+ await context.route('**/web/chats/chat1/messages*',r=>r.fulfill({json:{messages,next_before:null,event_cursor:'0',quick_replies:null}}));
+ await context.route('**/web/chats/chat1/events*',async r=>{
+  const after=Number(new URL(r.request().url()).searchParams.get('after'));seen=cursor;
+  if(cursor===4)await lateEvents;
+  await r.fulfill({json:{cursor:String(cursor),events:events.filter(e=>Number(e.cursor)>after),operations:[]}});
+ });
+ await context.route('**/web/chats/chat1/media',async r=>{
+  if(++galleryReads===1)return r.fulfill({json:{media:[{...grant,photo_url:oldUrl}],video_deliveries:[]}});
+  await pendingGallery;
+  await r.fulfill(denial==='forbidden'?{status:403,json:{error:'forbidden'}}:
+   {json:{media:[{...identity,unlocked:false,sku:'fixture',conditions:{price:null,price_required:10}}],video_deliveries:[]}});
+ });
+ await context.route('**/media/'+id+'/panel*',async r=>{
+  panelReads++;await pendingPanel;await r.fulfill({json:{media_id:id,unlocked:true,photo_url:oldUrl,count:1,position:1,
+   scene_session_id:scene,actions:{previous:false,next:false,more:false}}});
+ });
+ const wake=async()=>{await page.evaluate(()=>window.dispatchEvent(new Event('focus')));await expect.poll(()=>seen).toBe(cursor);};
+ const card=page.locator('article.chat-media').filter({hasText:'A renewable photo'});
+ await page.goto('/#chats/chat1');await expect(card.locator('img')).toHaveAttribute('src',oldUrl);
+ await expect.poll(()=>panelReads).toBe(1);
+ try{
+  add('media_unlocked',grant);await wake();await expect(card.locator('img')).toHaveAttribute('src',newUrl);
+  finishPanel();await expect(card.getByLabel('Photo position')).toHaveText('1/1');
+  await expect(card.locator('img')).toHaveAttribute('src',newUrl);
+  await card.getByRole('button',{name:'Open photo'}).click();
+  await expect(page.locator('.photo-lightbox-full')).toHaveAttribute('src',newUrl);
+  add('video_delivered',{delivery_id:clip,requested_photo_uuid:id,scene_session_id:scene});await wake();
+  await expect.poll(()=>galleryReads).toBe(2);
+  add('media_unlocked',grant);await wake();
+  await expect.poll(()=>page.evaluate(()=>Object.keys(sessionStorage).some(key=>key.endsWith('.cursor.chat1')&&sessionStorage.getItem(key)==='"3"'))).toBe(true);
+  if(denial==='forbidden'){add('media_unlocked',grant);await wake();}
+  finishGallery();
+  await expect(page.locator('.photo-lightbox-full')).toHaveCount(0);
+  await expect(page.locator('.chat-photo-panel img')).toHaveCount(0);
+  if(denial==='locked')await expect(card.getByRole('button',{name:/View offer/})).toBeVisible();
+  else{
+   finishEvents();await expect(page.getByRole('log').getByText('Unconfirmed private draft')).toHaveCount(0);
+   const saved=await page.evaluate(prefix=>({outbox:JSON.parse(sessionStorage.getItem(prefix+'.outbox.chat1')!),operations:JSON.parse(sessionStorage.getItem(prefix+'.operations.chat1')!),cursor:JSON.parse(sessionStorage.getItem(prefix+'.cursor.chat1')!)}),savedPrefix);
+   expect(saved.outbox[0]).toMatchObject({id:'pending-client',operationId:'pending'});expect(saved.operations.pending.status).toBe('processing');expect(saved.cursor).toBe('3');
+   await expect(page.locator('.chat-photo-panel img,.photo-lightbox-full')).toHaveCount(0);
+  }
+ }finally{finishPanel();finishGallery();finishEvents();}
 });

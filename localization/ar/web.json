@@ -319,5 +319,8 @@
   "Continue the conversation": "متابعة المحادثة",
   "Email sign-in": "الدخول بالبريد الإلكتروني",
   "Switch account?": "هل تريد تبديل الحساب؟",
-  "Enter a valid email address.": "أدخل عنوان بريد إلكتروني صالحًا."
+  "Enter a valid email address.": "أدخل عنوان بريد إلكتروني صالحًا.",
+  "Top up balance": "شحن الرصيد",
+  "Credit balance": "رصيد النقاط",
+  "This offer has changed. Reopen it in the chat.": "تغيّر العرض. افتحه من جديد في المحادثة."
 }

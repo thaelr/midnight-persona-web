@@ -24,7 +24,7 @@ import type {Publication} from './lib/gateway';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { Gateway } from './lib/gateway';
-import type { Character, Chat, Message, VideoDelivery,VideoAvailability } from './lib/types';
+import type { Character, Chat, Gallery, Message, VideoDelivery,VideoAvailability } from './lib/types';
 import './account.css';
 import './chat.css';
 
@@ -34,12 +34,13 @@ export interface ChatViewProps {
   chats: Chat[];
   chatCode: string | null;
   onOpenChat: (code: string) => void;
+  onWakeRef?:{current:(()=>void)|null};
   onClose: () => void;
   onExplore: () => void;
   onLanguage: (locale: string) => Promise<boolean>;
   notify: (message: string) => void;
   onVideoStatus: (message: string | null) => void;
-  onPurchase: (sku: string, chatCode: string, mediaId?: string,subscriptionChange?:'upgrade'|'renew',animateMediaId?:string,videoId?:string) => void;
+  onPurchase: (request:PurchaseRequest) => void;
   onRefreshChats: () => void;
   purchaseServices:PurchaseServices;
   resumedPosition?: {code:string;id:string;top:number}|null;
@@ -85,8 +86,8 @@ export function ChatView(props: ChatViewProps) {
   const products=[...catalogProducts.filter(p=>p.kind==='feature'&&p.feature_key!=='video_unlock'),...subscriptionOffers(catalogProducts)];
   const [subscriptionStatus,setSubscriptionStatus]=useState('');
   const [resetOpen, setResetOpen] = useState(false);
-  const [lightbox, setLightbox] = useState<{id:string;chatCode:string;source:PhotoLightboxSource} | null>(null);
-  const [viewerExtras,setViewerExtras]=useState<Record<string,{id:string;url:string;createdAt:string}>>({});
+  const [lightbox, setLightbox] = useState<{id:string;chatCode:string;scene:string|null;source:PhotoLightboxSource} | null>(null);
+  const [viewerExtras,setViewerExtras]=useState<Record<string,{id:string;url:string;createdAt:string;ownerMediaId:string;scene:string|null}>>({});
   const [newMessages, setNewMessages] = useState(false);
   useOverlayBack(resetOpen,()=>setResetOpen(false));
   const historyRef = useRef<HTMLDivElement>(null);
@@ -102,7 +103,7 @@ export function ChatView(props: ChatViewProps) {
   const mediaRequestIds = useRef<Record<string, string>>({});
 
   const {current, threads, storagePrefix, writer, draft, changeDraft, resetBusy, resetScene, markVisibleRead,
-    loadHistory, refreshGallery, transmit, send, continuing, setContinuing, modeNotice, setModeNotice, reconnect,
+    loadHistory, refreshGallery, mediaRequest, wake, transmit, send, continuing, setContinuing, modeNotice, setModeNotice, reconnect,
     hasReturnedDraft, editReturned} =
     useConversation({gateway, chatCode, chats, storageScope, language, notify, onRefreshChats,
       onPrepend: code => {
@@ -118,6 +119,11 @@ export function ChatView(props: ChatViewProps) {
         else void openOffers();
       },
     });
+  useEffect(()=>{
+    if(!props.onWakeRef||!chatCode)return;
+    const ref=props.onWakeRef;ref.current=wake;
+    return()=>{if(ref.current===wake)ref.current=null;};
+  },[props.onWakeRef,chatCode,wake]);
   useEffect(() => {
     setCommands(false); setCommandSheet(null);setPanelSubscriptions(null);setPurchaseRequest(null);setResetOpen(false); setLightbox(null);setViewerExtras({}); setNewMessages(false);
   }, [chatCode, loadHistory, refreshGallery]);
@@ -139,14 +145,26 @@ export function ChatView(props: ChatViewProps) {
   // The open conversation reuses the clean shot of the list row, not the API portrait.
   const portraitGallery = character ? profileGallery(character) : [];
   const portrait = safeImage(portraitGallery[1] ?? portraitGallery[0]);
-  const visibleOutgoing = current.outgoing.filter(o => !o.matchedMessageId);
+  const visibleOutgoing = current.accessDenied?[]:current.outgoing.filter(o => !o.matchedMessageId);
   // The gallery also feeds the lightbox. Group only the conversation cards by their owned panel.
   const galleryEntry=(id:string,scene:string|null|undefined)=>current.gallery.find(m=>m.media_id===id&&m.scene_session_id===scene);
+  // A Web offer belongs to its saved reply, even when the event arrives first or its reply is paged out.
+  const anchoredPanels=new Map<string,Gallery['media'][number]>();
+  for(const entry of current.gallery){
+    if(!entry.anchor_message_id||!entry.scene_session_id||!entry.panel_id)continue;
+    const key=JSON.stringify([entry.scene_session_id,entry.panel_id]);
+    if(!anchoredPanels.has(key)||entry.media_id===entry.panel_media_id)anchoredPanels.set(key,entry);
+  }
+  const panelsByReply=new Map<string,Gallery['media']>();
+  for(const entry of anchoredPanels.values()){
+    const key=JSON.stringify([entry.scene_session_id,entry.anchor_message_id]);
+    const entries=panelsByReply.get(key)??[];entries.push(entry);panelsByReply.set(key,entries);
+  }
   const isPanelChild=(id:string,scene:string|null|undefined)=>{
     const entry=galleryEntry(id,scene);
-    return Boolean(entry?.panel_id&&entry.panel_media_id!==id&&current.gallery.some(m=>m.media_id===entry.panel_media_id&&m.panel_id===entry.panel_id&&m.scene_session_id===entry.scene_session_id));
+    return Boolean(entry?.anchor_message_id||(entry?.panel_id&&entry.panel_media_id!==id&&current.gallery.some(m=>m.media_id===entry.panel_media_id&&m.panel_id===entry.panel_id&&m.scene_session_id===entry.scene_session_id)));
   };
-  const hasPanel=(d:VideoDelivery)=>Boolean(d.panel_id&&d.requested_photo_uuid&&current.gallery.some(m=>m.media_id===m.panel_media_id&&m.panel_id===d.panel_id&&m.scene_session_id===d.scene_session_id&&(!current.nextBefore||!current.messages.length||(m.created_at&&m.created_at>=current.messages[0].created_at)||current.messages.some(row=>row.media_id===m.media_id&&row.scene_session_id===m.scene_session_id))));
+  const hasPanel=(d:VideoDelivery)=>anchoredPanels.has(JSON.stringify([d.scene_session_id,d.panel_id]))||Boolean(d.panel_id&&d.requested_photo_uuid&&current.gallery.some(m=>m.media_id===m.panel_media_id&&m.panel_id===d.panel_id&&m.scene_session_id===d.scene_session_id&&(!current.nextBefore||!current.messages.length||(m.created_at&&m.created_at>=current.messages[0].created_at)||current.messages.some(row=>row.media_id===m.media_id&&row.scene_session_id===m.scene_session_id))));
   const timelineMessages=current.messages.filter(m=>!(m.media_kind==='photo'&&m.media_id&&isPanelChild(m.media_id,m.scene_session_id))&&!(m.media_kind==='video'&&current.videoDeliveries.some(d=>d.delivery_id===m.video_delivery_id&&hasPanel(d))));
   const timelineMedia=[...new Map([...current.media,...current.gallery.filter(m=>m.created_at).map(m=>({id:m.media_id,at:m.created_at!,sceneId:m.scene_session_id??null,...(!m.unlocked?{sku:m.sku}:{})}))].map(m=>[m.id,m])).values()].filter(m=>!isPanelChild(m.id,m.sceneId)&&!timelineMessages.some(message=>message.media_kind==='photo'&&message.media_id===m.id));
   const visibleMedia = current.nextBefore && current.messages.length ? timelineMedia.filter(m => m.at >= current.messages[0].created_at) : timelineMedia;
@@ -164,12 +182,26 @@ export function ChatView(props: ChatViewProps) {
       !Number.isInteger(a.turn_no)||a.turn_no!==b.turn_no)continue;
     const [photo,reply]=a.media_kind==='photo'?[a,b]:[b,a];
     if(photo.media_kind!=='photo'||!photo.media_id||photo.text?.trim()||reply.media_kind||!reply.text?.trim())continue;
-    if(photoReplies.has(photo.id)||attachedReplies.has(reply.id))continue;
+    if(photoReplies.has(photo.id)||attachedReplies.has(reply.id)||panelsByReply.has(JSON.stringify([reply.scene_session_id,reply.id])))continue;
     photoReplies.set(photo.id,reply);
     attachedReplies.add(reply.id);
   }
   const totalItems=timeline.length+visibleOutgoing.length;
-  const lightboxPhotos=[...new Map([...Object.values(viewerExtras),...authorizedPhotos(current.messages,current.gallery)].map(photo=>[photo.id,photo])).values()].filter(photo=>safeImage(photo.url)).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
+  // Navigation and paired source photos may not have an independent gallery row.
+  // Their temporary URL is usable only while the original panel is still authorized.
+  const supplementalPhotos=Object.values(viewerExtras).filter(extra=>{
+    const owned=galleryEntry(extra.id,extra.scene);
+    if(owned)return false;
+    const panel=galleryEntry(extra.ownerMediaId,extra.scene);
+    return panel?panel.unlocked:current.messages.some(m=>m.media_id===extra.ownerMediaId&&m.scene_session_id===extra.scene&&m.photo_url);
+  });
+  const lightboxPhotos=[...new Map([...supplementalPhotos,...authorizedPhotos(current.messages,current.gallery)].map(photo=>[photo.id,photo])).values()].filter(photo=>safeImage(photo.url)).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
+  const selectedAccess=lightbox?galleryEntry(lightbox.id,lightbox.scene):undefined;
+  const presentInViewer=selectedAccess?.unlocked!==false&&lightboxPhotos.some(photo=>photo.id===lightbox?.id);
+  useEffect(()=>{
+    if(supplementalPhotos.length!==Object.keys(viewerExtras).length)setViewerExtras(Object.fromEntries(supplementalPhotos.map(photo=>[photo.id,photo])));
+  },[current.gallery,current.messages,viewerExtras]);
+  useEffect(()=>{if(lightbox&&!presentInViewer)setLightbox(null);},[lightbox,presentInViewer]);
   useLayoutEffect(() => {
     const element = historyRef.current;
     if (!chatCode) {
@@ -231,19 +263,22 @@ export function ChatView(props: ChatViewProps) {
   }, [chatCode, props.showOffersAfterRegistration]);
   async function unlock(mediaId: string, sku: string) {
     if (!chatCode || mediaBusy.current.has(mediaId)) return;
+    const owner=mediaRequest(chatCode);
     mediaBusy.current.add(mediaId);
     const key=`${storagePrefix}.unlock.${chatCode}.${mediaId}`;mediaRequestIds.current[mediaId] ||= readStorage<string|null>(key,null)??crypto.randomUUID();writeStorage(key,mediaRequestIds.current[mediaId]);
     try {
-      const result = await gateway.unlockMedia(chatCode, mediaId, { client_message_id: mediaRequestIds.current[mediaId] });
-      if ('unlocked' in result && result.unlocked) { await refreshGallery(chatCode); notify(tr('Фотография открыта.', 'Photo unlocked.')); }
+      const result = await gateway.unlockMedia(chatCode, mediaId, { client_message_id: mediaRequestIds.current[mediaId] },owner.signal);
+      if(!owner.isCurrent())return;
+      if ('unlocked' in result && result.unlocked) { if(result.media_id===mediaId&&owner.accept(result))notify(tr('Фотография открыта.', 'Photo unlocked.')); }
       else if ('purchase_id' in result) notify(tr('Для фотографии уже создана покупка. Проверь её статус в окне оплаты.', 'A purchase has already been created for this photo. Check its payment status.'));
     } catch (error) {
+      if(!owner.isCurrent())return;
       const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
-      if (['payment_provider_required', 'provider_required', 'payment_required'].includes(code)) onPurchase(sku, chatCode, mediaId);
+      if (['payment_provider_required','provider_required','payment_required','credit_settlement_required','settlement_required','registration_required','insufficient_credits','price_confirmation_required'].includes(code)) onPurchase({sku,chatCode,mediaId,photoPanelScene:chat?.scene_session_id??undefined});
       else notify(tr('Не удалось открыть фотографию. Попробуй ещё раз.', 'Could not unlock the photo. Try again.'));
     } finally { mediaBusy.current.delete(mediaId); }
   }
-  function openPurchase(sku: string, mediaId?: string,subscriptionChange?:'upgrade'|'renew',animateMediaId?:string,videoId?:string) { if (chatCode) { setCommands(false); setResetOpen(false); onPurchase(sku, chatCode, mediaId,subscriptionChange,animateMediaId,videoId); } }
+  function openPurchase(sku: string, mediaId?: string,subscriptionChange?:'upgrade'|'renew',animateMediaId?:string,videoId?:string) { if (chatCode) { setCommands(false); setResetOpen(false); onPurchase({sku,chatCode,mediaId,subscriptionChange,animateMediaId,videoId}); } }
   async function animatePhoto(state:VideoAvailability){
     if(!chatCode||videoBusy||!state.animation_available||!state.video_id)return;
     const mediaId=state.media_id,videoId=state.video_id;setVideoBusy(mediaId);try{
@@ -256,6 +291,23 @@ export function ChatView(props: ChatViewProps) {
   useEffect(()=>{setActivity('chat-pending',writer||resetBusy||!!videoBusy);return()=>setActivity('chat-pending',false);},[writer,resetBusy,videoBusy]);
   const clock = (date: string) => { try { return new Intl.DateTimeFormat(language, { hour: '2-digit', minute: '2-digit' }).format(new Date(date)); } catch { return ''; } };
 
+  function photoCard(mediaId:string,access:Gallery['media'][number]|undefined,photo:string|undefined,text:string|undefined,timestamp:string){
+    if(!chatCode)return null;
+    const deliveries=access?.panel_id?current.videoDeliveries.filter(d=>d.panel_id===access.panel_id&&d.scene_session_id===access.scene_session_id):[];
+    const key=JSON.stringify([chatCode,access?.scene_session_id,access?.panel_id??mediaId]);
+    return <article key={key} className="chat-media"><PhotoPanelCard gateway={gateway} chatCode={chatCode}
+      sceneSessionId={chat?.scene_session_id??null} mediaId={mediaId} anchor={access?.panel_media_id}
+      photoUrl={photo} text={text} timestamp={timestamp} timeLabel={clock(timestamp)} access={access} gallery={current.gallery}
+      deliveries={deliveries} storageScope={storagePrefix} videoBusy={videoBusy!==null} onVideoStatus={onVideoStatus}
+      onOpen={(id,url,source)=>{
+        const scene=access?.scene_session_id??current.messages.find(m=>m.media_id===mediaId)?.scene_session_id??null;
+        if(!galleryEntry(id,scene))setViewerExtras(old=>({...old,[id]:{id,url,createdAt:timestamp,ownerMediaId:mediaId,scene}}));
+        setLightbox({id,chatCode,scene,source});
+      }}
+      onUnlock={unlock} onAnimate={state=>void animatePhoto(state)}
+      onPurchase={r=>openPurchase(r.sku,r.mediaId,r.subscriptionChange,r.animateMediaId,r.videoId)}
+      onOpenSubscriptions={openPanelSubscriptions} onChanged={()=>void refreshGallery(chatCode)}/></article>;
+  }
   const backButton=<button type="button" className="chat-icon chat-back" aria-label={tr('Закрыть диалог','Close conversation')} onClick={onClose}><Icon name="back"/></button>;
   const chatBackButton=<button type="button" className="chat-back-button" aria-label={tr('Закрыть диалог','Close conversation')} onClick={onClose}><OpenArrow className="chat-arrow" direction="back"/></button>;
   return <section className={`chat-shell ${chatCode ? 'chat-has-active' : ''}`} aria-label={tr('Чаты', 'Chats')}>
@@ -307,16 +359,17 @@ export function ChatView(props: ChatViewProps) {
               if(item.kind==='message'&&attachedReplies.has(item.message.id))return null;
               if(item.kind==='video')return <article key={item.delivery.delivery_id} className="chat-media"><ChatVideo gateway={gateway} deliveryId={item.delivery.delivery_id}/><time dateTime={item.at}>{clock(item.at)}</time></article>;
               if(item.kind==='message'&&item.message.media_kind==='video'&&item.message.video_delivery_id)return <article key={item.message.id} className="chat-media"><ChatVideo gateway={gateway} deliveryId={item.message.video_delivery_id}/>{item.message.text?.trim()&&<p className="chat-media-text" dir="auto">{item.message.text}</p>}<time dateTime={item.at}>{clock(item.at)}</time></article>;
+              if(item.kind==='message'&&!item.message.media_kind&&item.message.role==='assistant'){
+                const row=item.message,panels=panelsByReply.get(JSON.stringify([row.scene_session_id,row.id]));
+                if(panels)return panels.map((entry,index)=>photoCard(entry.media_id,entry,entry.unlocked?safeImage(entry.photo_url):undefined,index===0?row.text:undefined,row.created_at));
+              }
               if (item.kind === 'message'&&!item.message.media_kind) return <article key={`m-${item.message.id}`} className={`chat-message chat-message-${item.message.role}`}><p dir="auto">{item.message.text}</p><time dateTime={item.at}>{clock(item.at)}</time></article>;
               const mediaId=item.kind==='message'?item.message.media_id!:item.media.id;
               const access = galleryEntry(mediaId,item.kind==='message'?item.message.scene_session_id:item.media.sceneId);
-              const deliveries=access?.panel_id?current.videoDeliveries.filter(d=>d.panel_id===access.panel_id&&d.scene_session_id===access.scene_session_id):[];
               const photo = access?.unlocked ? safeImage(access.photo_url) : item.kind==='message'?safeImage(item.message.photo_url):undefined;
               const reply=item.kind==='message'?photoReplies.get(item.message.id):undefined;
               const timestamp=reply?.created_at??item.at;
-              return <article key={access?.panel_id?`panel-${chatCode}-${access.scene_session_id}-${access.panel_id}`:`media-${mediaId}`} className="chat-media">
-                <PhotoPanelCard gateway={gateway} chatCode={chatCode} sceneSessionId={chat?.scene_session_id??null} mediaId={mediaId} anchor={access?.panel_media_id} photoUrl={photo} text={reply?.text??(item.kind==='message'?item.message.text:undefined)} timestamp={timestamp} timeLabel={clock(timestamp)} access={access} gallery={current.gallery} deliveries={deliveries} storageScope={storagePrefix} videoBusy={videoBusy!==null} onVideoStatus={onVideoStatus} onOpen={(id,url,source)=>{setViewerExtras(old=>({...old,[id]:{id,url,createdAt:item.at}}));setLightbox({id,chatCode,source});}} onUnlock={unlock} onAnimate={state=>void animatePhoto(state)} onPurchase={r=>openPurchase(r.sku,r.mediaId,r.subscriptionChange,r.animateMediaId,r.videoId)} onOpenSubscriptions={openPanelSubscriptions} onChanged={()=>void refreshGallery(chatCode)}/>
-              </article>;
+              return photoCard(mediaId,access,photo,reply?.text??(item.kind==='message'?item.message.text:undefined),timestamp);
             })}
             {visibleOutgoing.map(item => <article key={item.id} className="chat-message chat-message-user chat-outgoing">
               {!item.matchedMessageId && <p dir="auto">{item.text}</p>}<div className="chat-send-state"><time dateTime={item.createdAt}>{clock(item.createdAt)}</time><span>{item.status === 'failed' ? tr('Отправка не подтверждена', 'Delivery unconfirmed') : item.status === 'sending' ? tr('Отправляем…', 'Sending…') : tr('Доставляется', 'Delivering')}</span>{item.status === 'failed' && <button onClick={() => void transmit(chatCode, item)}>{tr('Повторить', 'Retry')}</button>}</div>
@@ -333,7 +386,7 @@ export function ChatView(props: ChatViewProps) {
           })}</div>}
           <form className="chat-composer" onSubmit={submit}>
             <label className="chat-composer-label"><span className="chat-sr-only">{tr('Твоё сообщение', 'Your message')}</span><textarea dir="auto" ref={composerRef} value={draft} rows={1} maxLength={4000} placeholder={tr('Напиши что-нибудь…', 'Say something…')} onChange={e => { changeDraft(e.target.value); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(e.target.scrollHeight, 132)}px`; }} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia('(pointer: fine)').matches) { e.preventDefault(); send(draft); } }} /></label>
-            <button className="chat-send" type="submit" disabled={!draft.trim()} aria-label={tr('Отправить сообщение', 'Send message')}><OpenArrow className="chat-arrow" direction="up"/></button>
+            <button className="chat-send" type="submit" disabled={!draft.trim()||current.accessDenied} aria-label={tr('Отправить сообщение', 'Send message')}><OpenArrow className="chat-arrow" direction="up"/></button>
           </form>
           <span className="chat-composer-foot">{tr('Персонажи созданы с помощью ИИ.', 'Characters are created with AI.')}</span>
         </div>
@@ -364,7 +417,7 @@ export function ChatView(props: ChatViewProps) {
     <dialog className="chat-dialog" aria-labelledby="reset-scene-title" onClose={()=>commandsButton.current?.focus({preventScroll:true})} ref={resetRef} onCancel={() => setResetOpen(false)} onClick={e => { if (e.target === e.currentTarget) setResetOpen(false); }}>
       <div className="chat-dialog-content"><div className="chat-dialog-title"><h2 id="reset-scene-title">{tr('Новая сцена', 'A new scene')}</h2><button className="chat-icon" onClick={() => setResetOpen(false)} aria-label={tr('Закрыть', 'Close')}>×</button></div><p>{tr('Начни заново с тем же персонажем. Переписка останется в истории.', 'Start again with the same character. Your messages stay in history.')}</p><div className="chat-reset-modes">{(['fast', 'roleplay'] as const).map(mode => <button key={mode} disabled={resetBusy} onClick={() => void resetScene(mode)}>{mode === 'fast' ? tr('Fast','Fast') : tr('Roleplay','Roleplay')}<span>{tr('Начать новую сцену', 'Start a new scene')}</span></button>)}</div><button className="chat-continue" onClick={() => setResetOpen(false)}>{tr('Хочу продолжить текущий диалог', 'Continue this conversation')}</button></div>
     </dialog>
-    {lightbox&&lightbox.chatCode===chatCode&&<PhotoLightbox photos={lightboxPhotos} selectedId={lightbox.id} source={lightbox.source} onSelect={id=>setLightbox(current=>current?{...current,id}:null)} onClose={()=>setLightbox(null)}/>}
+    {lightbox&&presentInViewer&&lightbox.chatCode===chatCode&&<PhotoLightbox photos={lightboxPhotos} selectedId={lightbox.id} source={lightbox.source} onSelect={id=>{const scene=current.gallery.find(row=>row.media_id===id&&row.unlocked)?.scene_session_id??viewerExtras[id]?.scene??null;setLightbox(item=>item?{...item,id,scene}:null);}} onClose={()=>setLightbox(null)}/>}
   </section>;
 }
 

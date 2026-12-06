@@ -96,7 +96,7 @@ export function PhotoLightbox({photos, selectedId, source, onSelect, onClose}: P
     ratio: source.image?.naturalWidth && source.image.naturalHeight ?
       source.image.naturalWidth / source.image.naturalHeight : 3 / 4,
   }).current;
-  const thumbnail = photo?.id === source.id && preview.available ? source.url : undefined;
+  const thumbnail = photo?.id === source.id && photo.url === source.url && preview.available ? source.url : undefined;
 
   const requestClose = () => {
     if (closingRef.current) return;
