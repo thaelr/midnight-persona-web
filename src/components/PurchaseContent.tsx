@@ -1,5 +1,5 @@
 import type {Notify} from '../lib/notifications';
-import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {topupMethods} from '../lib/creditQuote';
 import {Icon} from './Icons';
 import {safeExternalHttpsUrl} from '../lib/config';
@@ -25,14 +25,61 @@ export type PurchaseServices = {
 
 type PurchaseProps=PurchaseServices&{gateway:Gateway;request:PurchaseRequest;onClose:(after?:()=>void)=>void;onReturn?:()=>void};
 
+function checkoutUrl(purchase:Purchase|null|undefined){
+  return purchase && !purchase.review_required && ['created','pending'].includes(purchase.status)
+    ?safeExternalHttpsUrl(purchase.checkout_url):null;
+}
+
+function closeBlankTab(tab:Window|null){
+  try{if(tab&&!tab.closed&&tab.location.href==='about:blank')tab.close();}catch{/* The tab has already navigated. */}
+}
+
 export function PurchaseContent({gateway,request,isCurrent,isPhotoPanelCurrent,onClose,onReturn,notify,onComplete,
   language='ru',wakeRecovery,onRegister,onResume,registered}:PurchaseProps) {
   const t=useCopy();
   const {product,provider,setProvider,attempt,purchase,loading,busy,error,finished,renewableReceipt,sceneOffer,
     creditConfig,rights,mode,setSettlement,selection,setSelection,availableTopupMethods,quote,shownPrice,shortfall,blocked,
     freeOperationPending,submit,startNewAttempt}=usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,
-      language,wakeRecovery,registered,origin:request.returnTo});
+      language,wakeRecovery,registered});
   const [currency,setCurrency]=useState<string>();
+  const root=useRef<HTMLDivElement>(null);
+  const checkoutClick=useRef<{tab:Window|null}|null>(null);
+  const [openingCheckout,setOpeningCheckout]=useState(false);
+  useLayoutEffect(()=>()=>{closeBlankTab(checkoutClick.current?.tab??null);checkoutClick.current=null;},[]);
+  const preparing=t('Готовим оплату…','Preparing checkout…');
+  const waiting=busy||openingCheckout;
+  const launchCheckout=async()=>{
+    if(checkoutClick.current||busy||!isCurrent())return;
+    const pending={tab:null as Window|null};
+    const route=location.hash;
+    checkoutClick.current=pending;
+    setOpeningCheckout(true);
+    // Reserve the tab in the click gesture. The provider URL is known only after the request.
+    try{
+      pending.tab=window.open('about:blank','_blank');
+      if(pending.tab){
+        pending.tab.opener=null;
+        if(pending.tab.document.body)pending.tab.document.body.textContent=preparing;
+      }
+    }catch{closeBlankTab(pending.tab);pending.tab=null;}
+    let opened=false;
+    try{
+      const url=checkoutUrl(await submit());
+      if(url&&checkoutClick.current===pending&&isCurrent()&&location.hash===route&&
+         root.current?.isConnected&&!root.current.closest('[inert]')&&pending.tab&&!pending.tab.closed&&pending.tab.location.href==='about:blank'){
+        pending.tab.location.replace(url);
+        opened=true;
+        onClose();
+      }
+    }catch{/* The safe receipt link remains available if the browser refuses navigation. */}
+    finally{
+      if(!opened)closeBlankTab(pending.tab);
+      if(checkoutClick.current===pending){
+        checkoutClick.current=null;
+        if(!opened)setOpeningCheckout(false);
+      }
+    }
+  };
   const returnedReceipt=useRef<string|null>(null);
   useEffect(()=>{
     if(!request.photoPanelScene||!request.mediaId||!isCurrent()||!isPhotoPanelCurrent?.(request))return;
@@ -49,7 +96,7 @@ export function PurchaseContent({gateway,request,isCurrent,isPhotoPanelCurrent,o
   const verified=registered||rights.data?.credit_eligible===true;
   const held=rights.data?.credit_hold===true;
   const numeral=(value:number)=>new Intl.NumberFormat(language).format(value);
-  const storedOrigin=attempt?.origin??request.returnTo;
+  const storedOrigin=request.returnTo;
   const continueAfterPurchase=()=>isTopup&&storedOrigin?onResume(storedOrigin):isTopup&&onReturn?onReturn():onClose();
   const freeOffer=Boolean(product?.free_available&&!attempt&&!purchase);
   const providerLabel=(value:string)=>value==='nowpayments'?t('Криптовалюта','Crypto'):value==='paymentwings'
@@ -64,8 +111,8 @@ export function PurchaseContent({gateway,request,isCurrent,isPhotoPanelCurrent,o
   const currentBalance=rights.data?.credit_balance;
   const register=()=>onRegister({...request,topupSelection:selection,topupProvider:provider,
     expectedScene:product?.scene_session_id??undefined,expectedVariant:product?.purchase_variant});
-  const confirm=()=>verified?void submit():register();
-  const radioMethods=<fieldset className="purchase-methods command-list" disabled={!!attempt||busy}>
+  const confirm=()=>verified?void(creditMode?submit():launchCheckout()):register();
+  const radioMethods=<fieldset className="purchase-methods command-list" disabled={!!attempt||waiting}>
     <legend className="modal-supporting">{t('Способ оплаты','Payment method')}</legend>
     {methods.map(value=>{
       const rate=creditConfig?.quotes[value];
@@ -86,8 +133,7 @@ export function PurchaseContent({gateway,request,isCurrent,isPhotoPanelCurrent,o
     paid: t('Оплата получена', 'Payment received'), fulfillment_pending: t('Выполняем покупку…', 'Completing your purchase…'),
     fulfilled: t('Готово', 'Completed'), failed: t('Покупка не завершена', 'Purchase did not complete'), expired: t('Срок оплаты истёк', 'Checkout expired'),
   };
-  const checkout = safeExternalHttpsUrl(purchase?.checkout_url);
-  const actionableCheckout = purchase && !purchase.review_required && ['created', 'pending'].includes(purchase.status) && checkout;
+  const checkout = checkoutUrl(purchase);
   let body: ReactNode;
   if (loading) body = <p role="status" className="account-hint">{t('Загружаем условия…', 'Loading the offer…')}</p>;
   else if (finished) body = <div className="account-purchase-result modal-stack">
@@ -119,19 +165,19 @@ export function PurchaseContent({gateway,request,isCurrent,isPhotoPanelCurrent,o
       {topupMethods(creditConfig,'custom').length>0&&<button type="button" className="account-secondary" onClick={()=>setSelection({mode:'custom',amount:''})}>{t('Своя сумма','Custom amount')}</button>}
       {!packs.length&&!topupMethods(creditConfig,'custom').length&&<p className="account-hint">{t('Для этого предложения пока нет доступного способа оплаты.', 'There is no available payment method for this offer yet.')}</p>}
     </div>:<>
-      <button type="button" className="account-secondary" onClick={()=>setSelection(undefined)}>{t('К пакетам','Back to packages')}</button>
+      <button type="button" className="account-secondary" disabled={waiting} onClick={()=>setSelection(undefined)}>{t('К пакетам','Back to packages')}</button>
       {selection.mode==='package'&&quote&&<div className="modal-group"><h3 className="modal-heading">{numeral(quote.total)} CRD</h3>
         <p className="modal-metadata">{numeral(quote.base)} CRD · <span className="credit-bonus">+{numeral(quote.bonus)} {t('кредитов бонусом','bonus credits')}</span></p></div>}
       {radioMethods}
       {selection.mode==='custom'&&<div className="modal-fields">
         <label>{t('Сумма платежа','Payment amount')} {creditConfig.quotes[provider]?.currency}
           <input inputMode={creditConfig.quotes[provider]?.currency==='RUB'?'numeric':'decimal'} type="text" value={selection.amount}
-            aria-invalid={Boolean(selection.amount&&!quote)} disabled={busy} onChange={event=>setSelection({mode:'custom',amount:event.target.value})}/>
+            aria-invalid={Boolean(selection.amount&&!quote)} disabled={waiting} onChange={event=>setSelection({mode:'custom',amount:event.target.value})}/>
         </label>
         {quote&&<p className="modal-info"><span>{t('Будет начислено','Credits to receive')}</span><strong className="modal-amount">{numeral(quote.total)} CRD</strong></p>}
       </div>}
       {quote&&<p className="modal-info"><span>{t('Итого','Total')}</span><strong className="modal-display modal-amount">{priceLabel(quote.price)}</strong></p>}
-      <button type="button" className="account-primary" disabled={!quote||busy} onClick={confirm}>{t('Перейти к оплате','Continue to payment')}</button>
+      <button type="button" className="account-primary" disabled={!quote||waiting} onClick={confirm}>{waiting?preparing:t('Перейти к оплате','Continue to payment')}</button>
     </>}
   </>;
   else body = <>
@@ -142,14 +188,16 @@ export function PurchaseContent({gateway,request,isCurrent,isPhotoPanelCurrent,o
       </div>
     </div>}
     {creditConfig&&verified&&!rights.isError&&rights.data?.credit_balance!==undefined&&<p className="modal-info"><span>{t('Баланс кредитов','Credit balance')}</span><strong className="modal-amount">{numeral(rights.data.credit_balance)}</strong></p>}
-    {purchase ? <>
+    {purchase ? openingCheckout?<button type="button" className="account-primary" disabled>{preparing}</button>:<>
       <p className="account-status" role="status">{purchase.review_required?t('Оплата требует проверки поддержки.','This payment needs support review.'):status[purchase.status]}</p>
-      {actionableCheckout && <a className="account-primary account-pay-link" href={checkout} target="_blank" rel="noopener noreferrer">{t('Перейти к оплате', 'Open checkout')}</a>}
+      {checkout && <a className="account-primary account-pay-link" href={checkout} target="_blank" rel="noopener noreferrer">{t('Перейти к оплате', 'Open checkout')}</a>}
+      {!checkout&&!purchase.review_required&&['created','creating','creation_uncertain'].includes(purchase.status)&&purchase.provider!=='credits'&&
+        <button type="button" className="account-primary" disabled={waiting} onClick={()=>void launchCheckout()}>{t('Повторить проверку','Check again')}</button>}
       {!purchase.review_required&&['failed', 'expired'].includes(purchase.status) && <button type="button" disabled={busy} className="account-secondary" onClick={() => void startNewAttempt()}>{t('Попробовать новую покупку', 'Start a new purchase')}</button>}
       {!['failed', 'expired'].includes(purchase.status) && <p className="account-hint">{t('Можно закрыть это окно. Статус покупки сохранится.', 'You can close this window. Your purchase status will be saved.')}</p>}
     </> : freeOperationPending ? <p className="account-status" role="status">{t('Действие принято. Результат появится в диалоге.', 'Action accepted. The result will appear in your conversation.')}</p> : product && <>
       {freeOffer&&<button type="button" className="account-primary" disabled={busy} onClick={()=>void submit(true)}>{t('Использовать доступный бонус','Use an available benefit')}</button>}
-      {!freeOffer&&!attempt&&creditConfig&&product.settlement_methods?.includes('credits')&&product.settlement_methods.includes('external')&&<fieldset className="purchase-methods command-list" disabled={busy}>
+      {!freeOffer&&!attempt&&creditConfig&&product.settlement_methods?.includes('credits')&&product.settlement_methods.includes('external')&&<fieldset className="purchase-methods command-list" disabled={waiting}>
         <legend className="modal-supporting">{t('Способ оплаты','Payment method')}</legend>
         <label className="command-row purchase-method-row"><input type="radio" name="settlement" checked={creditMode} onChange={()=>setSettlement('credits')}/>{t('Кредитами','Pay with credits')}<span className="purchase-method-check" aria-hidden="true"><Icon name="check" size={18}/></span></label>
         <label className="command-row purchase-method-row"><input type="radio" name="settlement" checked={!creditMode} onChange={()=>setSettlement('external')}/>{t('Прямая оплата','Pay directly')}<span className="purchase-method-check" aria-hidden="true"><Icon name="check" size={18}/></span></label>
@@ -160,11 +208,11 @@ export function PurchaseContent({gateway,request,isCurrent,isPhotoPanelCurrent,o
       {attempt && <p className="account-hint">{t('Незавершённый запрос сохранён. Повторная проверка не создаёт вторую покупку.', 'Your unfinished request is saved. Checking again does not create a second purchase.')}</p>}
       {creditMode&&verified&&shortfall>0&&!attempt&&creditConfig?<div className="modal-stack"><p className="account-hint">{t('Не хватает кредитов: {amount}.','Additional credits needed: {amount}.').replace('{amount}',numeral(shortfall))}</p>
         {topupMethods(creditConfig,'package').length>0||topupMethods(creditConfig,'custom').length>0?<button type="button" className="account-primary" onClick={()=>onResume({sku:creditConfig.sku,returnTo:{...request,expectedScene:product.scene_session_id??undefined,expectedVariant:product.purchase_variant}})}>{t('Пополнить кредиты','Top up credits')}</button>:<p className="account-hint">{t('Для этого предложения пока нет доступного способа оплаты.', 'There is no available payment method for this offer yet.')}</p>}</div>:
-      (attempt||((creditMode||provider)&&shownPrice&&(!creditConfig||product.settlement_methods?.includes(mode))))&&<button type="button" className="account-primary" disabled={busy} onClick={attempt?()=>void submit():confirm}>{busy ? t('Подождём…','One moment…') : attempt ? t('Повторить проверку','Check again') : creditMode&&shownPrice?t('Оплатить {amount} CRD','Pay {amount} CRD').replace('{amount}',numeral(Number(shownPrice.amount))):t('Подтвердить покупку','Confirm purchase')}</button>}
+      (attempt||((creditMode||provider)&&shownPrice&&(!creditConfig||product.settlement_methods?.includes(mode))))&&<button type="button" className="account-primary" disabled={waiting} onClick={attempt?()=>void(attempt.provider?launchCheckout():submit()):confirm}>{waiting ? creditMode?t('Подождём…','One moment…'):preparing : attempt ? t('Повторить проверку','Check again') : creditMode&&shownPrice?t('Оплатить {amount} CRD','Pay {amount} CRD').replace('{amount}',numeral(Number(shownPrice.amount))):t('Перейти к оплате','Continue to payment')}</button>}
       </>}
     </>}
   </>;
-  return <div className="modal-group account-purchase">
+  return <div ref={root} className="modal-group account-purchase">
     {product&&!isTopup&&<h2 className="modal-heading">{product.title}</h2>}
     <div className="modal-stack">
       {body}

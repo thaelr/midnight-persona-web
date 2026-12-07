@@ -3,9 +3,7 @@ import {createContext,useContext,useLayoutEffect,useRef,type ReactNode,type RefO
 import type {Gateway} from '../lib/gateway';
 import {useCopy} from '../lib/localization';
 import {purchaseTransition} from '../lib/motion';
-import {forgetTopupView,type PurchaseRequest} from '../lib/purchaseAttempt';
-import {ServerContext} from '../lib/queries';
-import {config} from '../lib/config';
+import type {PurchaseRequest} from '../lib/purchaseAttempt';
 import {PurchaseContent,type PurchaseServices} from './PurchaseContent';
 import {Sheet} from './Sheet';
 
@@ -96,8 +94,6 @@ function requestIdentity(request:PurchaseRequest){
 }
 
 export function PurchaseFlowSheet({gateway,request,onClose,offers,title,onBack,onReturn,authScreen,...services}:PurchaseFlowSheetProps){
- const scope=useContext(ServerContext);
- const close=()=>{forgetTopupView(config.apiBaseUrl,scope.owner);onClose();};
  const t=useCopy();
  const purchaseTitle=authScreen?t('Создай аккаунт','Create your account'):request?.sku==='credit_topup'?t('Пополнить кредиты','Top up credits'):t('Покупка','Purchase');
  const reduced=Boolean(useReducedMotion());
@@ -126,13 +122,11 @@ export function PurchaseFlowSheet({gateway,request,onClose,offers,title,onBack,o
  };
 
  return <Sheet title={request||authScreen?purchaseTitle:title??purchaseTitle}
-  onClose={close} titleRef={titleRef} checkoutHeader={request||onBack||authScreen?
+  onClose={onClose} titleRef={titleRef} checkoutHeader={request||onBack||authScreen?
    {onBack:back,backRef,hideTitle:!!request&&request.sku!=='credit_topup'&&!authScreen}:undefined}>
   {(requestClose,_leave,open)=>{
    const content=authScreen??(request?<PurchaseContent key={requestIdentity(request)} {...services} gateway={gateway}
-     request={request} onClose={requestClose}
-     onResume={next=>{if(request.sku==='credit_topup')forgetTopupView(config.apiBaseUrl,scope.owner);services.onResume(next);}}
-     onReturn={onReturn&&(()=>{forgetTopupView(config.apiBaseUrl,scope.owner);onReturn();})}/>:offers);
+     request={request} onClose={requestClose} onReturn={onReturn}/>:offers);
    const screen=<PurchaseScreen key={authScreen?'auth':request?requestIdentity(request):title??'offers'} heightRef={heightRef} reduced={reduced} onEnter={enter}>
     {content}
    </PurchaseScreen>;

@@ -19,7 +19,7 @@ import {reducedTransition,shortTransition} from './lib/motion';
 import type {NotificationKind,Notify} from './lib/notifications';
 import {AnimatePresence,LayoutGroup,MotionConfig,motion,type Transition} from 'motion/react';
 import {config,safeUrl} from './lib/config';
-import {readTopupView,type PurchaseRequest} from './lib/purchaseAttempt';
+import type {PurchaseRequest} from './lib/purchaseAttempt';
 import {getToken} from './lib/auth';
 import {createGateway,type Gateway} from './lib/gateway';
 import type {Catalog,WebCharacter} from './lib/types';
@@ -122,16 +122,6 @@ function AppContent(){
    const q=p.message_quota;
    if(i.chat&&q&&!q.registration_available&&q.used>=q.limit)setPostRegistrationOffer({code:i.chat,id:i.id});
  });
- const restoredTopupOwner=useRef('');
- useEffect(()=>{
-   if(!ready||!owner||flow.intent||restoredTopupOwner.current===owner)return;
-   restoredTopupOwner.current=owner;
-   const saved=readTopupView(config.apiBaseUrl,owner);
-   if(saved && isCurrentAccount()){
-     if(route.section==='profile')setCommerce({view:'access'});
-     setPurchase(saved);
-   }
- },[ready,owner,flow.intent,isCurrentAccount]);
  const characterQuery=useQuery({queryKey:serverKey(owner,language,'characters'),queryFn:({signal})=>gateway.characters(signal),enabled:ready&&!flow.blocked,staleTime:60_000});
  const chatQuery=useQuery({queryKey:serverKey(owner,language,'chats'),queryFn:({signal})=>gateway.chats(signal),enabled:ready&&!flow.blocked,staleTime:15_000,refetchInterval:20_000,refetchIntervalInBackground:false});
  const publicationQuery=useInfiniteQuery({queryKey:serverKey(owner,language,'publications'),queryFn:({signal,pageParam})=>gateway.publications(pageParam,signal),initialPageParam:undefined as string|undefined,getNextPageParam:p=>p.next_before??undefined,maxPages:20,enabled:ready&&!flow.blocked,staleTime:60_000,refetchInterval:60_000});

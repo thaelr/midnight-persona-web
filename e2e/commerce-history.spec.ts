@@ -21,7 +21,7 @@ test('two open scene offers redeem a server-reported VideoPass gift once without
  await other.close();await page.reload();await page.getByRole('button',{name:'Open actions menu'}).click(); await page.getByRole('button',{name:'Access & Credits',exact:true}).click();await page.getByRole('button',{name:/Scene video access/}).click();
  await page.getByRole('button',{name:'New purchase'}).click();
  await expect(page.getByRole('button',{name:'Use an available benefit'})).toHaveCount(0);
- await expect(page.getByRole('button',{name:'Confirm purchase'})).toBeEnabled();expect(posts).toHaveLength(1);
+ await expect(page.getByRole('button',{name:'Continue to payment'})).toBeEnabled();expect(posts).toHaveLength(1);
 });
 
 test('a completed operation keeps its outgoing message until an authoritative cursor-gap snapshot arrives',async({context,page})=>{
@@ -53,19 +53,20 @@ test('a completed operation keeps its outgoing message until an authoritative cu
 test('a lost checkout acknowledgement recovers the original receipt after reload even after the SKU disappears',async({context,page})=>{
  await mockApp(context,{chats:1,authMethods:['email']});
  const sku='reader-pass',id='30000000-0000-4000-8000-000000000101',price={amount:'7',currency:'RUB'};
- let clientId='',posts=0,lookups=0;
+ let clientId='',posts=0,lookups=0,receiptAvailable=false;
  await context.route('**/web/commerce/catalog*',r=>r.fulfill({json:{products:clientId?[]:[{sku,kind:'feature',show_in_panel:true,feature_key:'scene_unlock',title:'Reader pass',description:'Fixture',price,providers:['test'],requires_chat:true,free_available:false}],providers:['test'],pricing_requires_chat:false}}));
  const receipt={purchase_id:id,status:'fulfilled',sku,kind:'feature',show_in_panel:true,provider:'test',price,checkout_url:null};
  await context.route('**/web/commerce/purchases**',r=>{
   if(r.request().method()==='POST'){posts++;clientId=r.request().postDataJSON().client_message_id;return r.abort('connectionreset');}
   const url=new URL(r.request().url());
+  if(!receiptAvailable)return r.fulfill({status:503,json:{error:'unavailable'}});
   if(url.pathname.endsWith('/purchases')){lookups++;expect(url.searchParams.get('client_message_id')).toBe(clientId);}
   else expect(url.pathname).toBe('/web/commerce/purchases/'+id);
   return r.fulfill({json:receipt});
  });
  await page.goto('/#chats/chat1');await page.getByRole('button',{name:'Open actions menu'}).click(); await page.getByRole('button',{name:'Access & Credits',exact:true}).click();
- await page.getByRole('button',{name:/Reader pass/}).click();await page.getByRole('button',{name:'Confirm purchase'}).click();
- await expect(page.getByRole('alert')).toBeVisible();await page.reload();
+ await page.getByRole('button',{name:/Reader pass/}).click();await page.getByRole('button',{name:'Continue to payment'}).click();
+ await expect(page.getByRole('alert')).toBeVisible();receiptAvailable=true;await page.reload();
  await expect(page.getByText('Purchase completed',{exact:true})).toBeVisible();expect(posts).toBe(1);expect(lookups).toBe(1);
  const stored=await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('mp:purchase:')).map(k=>JSON.parse(localStorage.getItem(k)!)));
  expect(stored).toHaveLength(1);expect(stored[0]).toMatchObject({purchaseId:id,clientMessageId:clientId,receiptNotified:true});
@@ -75,13 +76,14 @@ test('an open checkout follows a lost acknowledgement through background settlem
  await mockApp(context,{chats:0,authMethods:['email']});
  const receipt={purchase_id:'known-receipt',status:'pending',sku:'fixture-base',provider:'test',kind:'subscription',
   price:{amount:'10',currency:'USD'},checkout_url:'https://provider.example.test/original'};
- let posts=0,clientId='',lookups=0;
+ let posts=0,clientId='',lookups=0,receiptAvailable=false;
  await context.route('**/web/commerce/purchases**',async route=>{
   const request=route.request(),url=new URL(request.url());
   if(request.method()==='POST'){
    posts++;clientId=request.postDataJSON().client_message_id;
    return route.abort('connectionreset');
   }
+  if(!receiptAvailable)return route.fulfill({status:503,json:{error:'unavailable'}});
   if(url.pathname.endsWith('/purchases')){
    expect(url.searchParams.get('client_message_id')).toBe(clientId);lookups++;
   }else expect(url.pathname).toBe('/web/commerce/purchases/'+receipt.purchase_id);
@@ -90,8 +92,9 @@ test('an open checkout follows a lost acknowledgement through background settlem
  await page.goto('/#profile');await page.getByRole('button',{name:/^Access & Credits/}).click();
  await page.getByRole('dialog').getByRole('button',{name:/^Subscription/}).click();
  await page.getByRole('button',{name:/Base/}).click();
- const sheet=page.getByRole('dialog');await sheet.getByRole('button',{name:'Confirm purchase'}).click();
+ const sheet=page.getByRole('dialog');await sheet.getByRole('button',{name:'Continue to payment'}).click();
  await expect(sheet.getByRole('alert')).toBeVisible();
+ receiptAvailable=true;
  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
  await expect(sheet.getByText('Awaiting payment')).toBeVisible();
  await expect(sheet.getByRole('link',{name:/Open checkout/})).toHaveAttribute('href',receipt.checkout_url);

@@ -2,6 +2,7 @@ import {expect,test} from '@playwright/test';
 import {mockApp,product,userId} from './fixtures';
 
 test('checkout shows server methods and receipts without duplicate payment actions',async({context,page})=>{
+ await context.addInitScript(()=>{window.open=()=>null;});
  await mockApp(context,{chats:0,authMethods:['email']});
  let methods=['test-a'],nextStatus='pending',review=false,attempts=0,selected='';
  await context.route('**/web/commerce/catalog*',r=>r.fulfill({json:{products:[{...product,providers:methods}],providers:methods,pricing_requires_chat:true}}));
@@ -13,14 +14,14 @@ test('checkout shows server methods and receipts without duplicate payment actio
  const open=async()=>{await page.goto('/#profile');await page.getByRole('button',{name:/^Access & Credits/}).click();await page.getByRole('dialog').getByRole('button',{name:/^Subscription/}).click();await page.getByRole('button',{name:/Base/}).click();};
  await open();const sheet=page.getByRole('dialog');
  await expect(sheet.getByRole('radio',{name:/^test-a/})).toBeChecked();await page.keyboard.press('Escape');await expect(sheet).toHaveCount(0);
- methods=[];await page.reload();await open();await expect(sheet.getByText(/no available payment method/)).toBeVisible();await expect(sheet.getByRole('button',{name:'Confirm purchase'})).toHaveCount(0);
+ methods=[];await page.reload();await open();await expect(sheet.getByText(/no available payment method/)).toBeVisible();await expect(sheet.getByRole('button',{name:'Continue to payment'})).toHaveCount(0);
  await page.keyboard.press('Escape');await expect(sheet).toHaveCount(0);methods=['test-a','test-b'];await page.reload();await open();
  await page.setViewportSize({width:390,height:640});
  await sheet.getByRole('radio',{name:/^test-a/}).focus();
  await page.keyboard.press('ArrowRight');
  await expect(sheet.getByRole('radio',{name:/^test-b/})).toBeChecked();
  if(process.env.MP_DESIGN_EVIDENCE)await page.screenshot({path:process.env.MP_DESIGN_EVIDENCE+'/purchase-mobile.png'});
- await sheet.getByRole('button',{name:'Confirm purchase'}).click();
+ await sheet.getByRole('button',{name:'Continue to payment'}).click();
  await expect(sheet.getByText('Awaiting payment')).toBeVisible();expect(selected).toBe('test-b');expect(attempts).toBe(1);
  await expect(sheet.getByRole('link',{name:/Open checkout/})).toHaveAttribute('href','https://provider.example.test/pay');
  await sheet.getByRole('button',{name:'Back',exact:true}).click();
@@ -34,7 +35,7 @@ test('checkout shows server methods and receipts without duplicate payment actio
   nextStatus=status;review=needsReview;await page.reload();await open();
   if(status==='fulfilled'&&!needsReview)await expect(sheet.getByRole('heading',{name:label})).toBeVisible();else await expect(sheet.getByRole('status')).toContainText(label);
   if(needsReview){await expect(sheet.getByText('Completed',{exact:true})).toHaveCount(0);await expect(sheet.getByRole('link',{name:/Open checkout/})).toHaveCount(0);}
-  await expect(sheet.getByRole('button',{name:'Confirm purchase'})).toHaveCount(0);expect(attempts).toBe(1);
+  await expect(sheet.getByRole('button',{name:'Continue to payment'})).toHaveCount(0);expect(attempts).toBe(1);
  }
 });
 
@@ -50,7 +51,7 @@ test('profile displays the authorized Full renewal and keeps a lower tier hidden
  await page.goto('/#profile');await page.getByRole('button',{name:/^Access & Credits/}).click();await page.getByRole('dialog').getByRole('button',{name:/^Subscription/}).click();
  await expect(page.getByRole('button',{name:/Base/})).toHaveCount(0);
  await page.getByRole('dialog').getByRole('button',{name:/^Renew Full plan/}).click();
- await page.getByRole('button',{name:'Confirm purchase'}).click();
+ await page.getByRole('button',{name:'Continue to payment'}).click();
  await expect(page.getByText('Awaiting payment')).toBeVisible();
  expect(posts).toHaveLength(1);expect(posts[0]).toMatchObject({sku:'full',subscription_change:'renew'});
 });
@@ -93,7 +94,7 @@ for(const surface of ['profile','chat'] as const){
   };
   const sheet=page.getByRole('dialog');
   const offer=sheet.getByRole('button',{name:/Base/});
-  const confirm=sheet.getByRole('button',{name:'Confirm purchase'});
+  const confirm=sheet.getByRole('button',{name:'Continue to payment'});
   const historyEntry=()=>page.evaluate(()=>({path:history.state?.mpOverlayPath,length:history.length}));
   await openOffers();
   await expect(offer).toBeVisible();

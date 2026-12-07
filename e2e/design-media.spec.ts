@@ -59,7 +59,7 @@ for(const [label,width,height] of [['desktop',1180,800],['mobile',390,720],['sho
   const checkout=page.getByRole('dialog',{name:'Purchase'});
   await expect(checkout.getByRole('heading',{name:'One clip'})).toBeVisible();
   await expect(checkout.getByRole('button',{name:'Back',exact:true})).toHaveCount(0);
-  await expect(checkout.getByRole('button',{name:'Confirm purchase'})).toBeEnabled();
+  await expect(checkout.getByRole('button',{name:'Continue to payment'})).toBeEnabled();
   await page.keyboard.press('Escape');await expect(checkout).toHaveCount(0);
   await expect(drafts).toHaveValue('Saved draft');await expect(video).toHaveAttribute('aria-expanded','true');
   await expect(panel.locator('[data-photo-id]')).toHaveAttribute('data-photo-id',photos[1]);expect(new URL(page.url()).hash).toBe('#chats/chat1');
@@ -199,7 +199,8 @@ test('Full from the video branch keeps its captured photo and clip through check
  await expect(sheet.getByRole('heading',{name:'Full plan'})).toBeVisible();
  await expect.poll(isCentered).toBe(true);
  await expect(sheet.getByRole('button',{name:'Back',exact:true})).toBeVisible();
- await sheet.getByRole('button',{name:'Confirm purchase'}).click();
+ await page.evaluate(()=>{window.open=()=>null;});
+ await sheet.getByRole('button',{name:'Continue to payment'}).click();
  await expect(sheet.getByText('Awaiting payment')).toBeVisible();
  expect(posts).toHaveLength(1);
  expect(posts[0]).toMatchObject({sku:'full',chat_code:'chat1',subscription_change:'upgrade'});

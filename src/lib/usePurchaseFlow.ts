@@ -3,18 +3,18 @@ import {useContext,useEffect,useRef,useState} from 'react';
 import {config} from './config';
 import {ApiError,type Gateway} from './gateway';
 import {useCopy} from './localization';
-import {currentAttempt,purchaseAttemptKeys,readAttempt,rememberTopup,sameAttempt,updateAttempt,withPurchaseLock,type PurchaseAttempt,type PurchaseRequest} from './purchaseAttempt';
+import {currentAttempt,purchaseAttemptKeys,readAttempt,sameAttempt,updateAttempt,withPurchaseLock,type PurchaseAttempt,type PurchaseRequest} from './purchaseAttempt';
 import {publishPurchaseReceipt,queryClient,readPurchaseReceipt,ServerContext,serverKey,usePurchaseReceipt,useServerQuery} from './queries';
-import type {Catalog,Money,Product} from './types';
+import type {Catalog,Money,Product,Purchase} from './types';
 import {creditQuote,topupMethods,type TopupSelection} from './creditQuote';
 import {watchFreePurchase} from './watchFreePurchase';
 
 type Options={
   gateway:Gateway; request:PurchaseRequest; isCurrent:()=>boolean; notify:Notify;
-  onComplete:()=>void; language:string; registered?:boolean; origin?:PurchaseRequest; wakeRecovery:()=>void;
+  onComplete:()=>void; language:string; registered?:boolean; wakeRecovery:()=>void;
 };
 
-export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,language,wakeRecovery,registered,origin}:Options){
+export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,language,wakeRecovery,registered}:Options){
   const scope=useContext(ServerContext);
   const t=useCopy();
   const [product, setProduct] = useState<Product | null>(null);
@@ -27,6 +27,8 @@ export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,lan
   const [blocked,setBlocked]=useState(false);
   const [missing,setMissing]=useState<number|null>(null);
   const [storageKey, setStorageKey] = useState('');
+  // This open offer owns its retry ID. Recovery can still find old records by account.
+  const [topupIntent,setTopupIntent]=useState(()=>request.sku==='credit_topup'?crypto.randomUUID():undefined);
   const [attempt, setAttempt] = useState<PurchaseAttempt | null>(null);
   const receipt=usePurchaseReceipt(scope.owner,storageKey,attempt,isCurrent);
   const purchase=receipt.data??null;
@@ -74,7 +76,7 @@ export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,lan
         const item = catalog.products.find(item => item.sku === request.sku);
         if (!item || (item.requires_chat&&!request.chatCode)) {
           // A flag change can remove the SKU while its previously confirmed receipt still exists.
-          const {key}=purchaseAttemptKeys(config.apiBaseUrl,scope.owner,request,{});
+          const {key}=purchaseAttemptKeys(config.apiBaseUrl,scope.owner,request,{},topupIntent);
           const saved=readAttempt(localStorage,key);
           if(saved?.purchaseId || saved?.submittedSku){
             setStorageKey(key);setAttempt(saved);wakeRecovery();
@@ -88,7 +90,7 @@ export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,lan
           setError(t('Предложение изменилось. Открой его снова в диалоге.','This offer has changed. Reopen it in the chat.'));return;
         }
         setProduct(item);
-        const {key:offerKey,legacy:key}=purchaseAttemptKeys(config.apiBaseUrl,scope.owner,request,item);
+        const {key:offerKey,legacy:key}=purchaseAttemptKeys(config.apiBaseUrl,scope.owner,request,item,topupIntent);
         let attemptKey=offerKey;
         // Finish an outstanding pre-v2.6 attempt before starting a new payment.
         const prior=attemptKey!==key&&!readAttempt(localStorage, attemptKey)?readAttempt(localStorage, key):null;
@@ -119,7 +121,7 @@ export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,lan
     };
     void load();
     return () => { live = false; };
-  }, [gateway, scope.owner, language, request.chatCode, request.sku, request.mediaId,request.videoId,request.subscriptionChange,request.expectedScene,request.expectedVariant,reload]);
+  }, [gateway, scope.owner, language, request.chatCode, request.sku, request.mediaId,request.videoId,request.subscriptionChange,request.expectedScene,request.expectedVariant,reload,topupIntent]);
 
   useEffect(()=>{if(purchase)setError('');},[purchase?.purchase_id,purchase?.status]);
   useEffect(()=>{
@@ -137,8 +139,15 @@ export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,lan
       }
     });
   },[freeOperationPending,attempt?.operationId,request.chatCode,storageKey,gateway]);
-  const submit = async (free=false) => {
-    if (submitting.current || !product || !storageKey || purchase || finished || blocked) return;
+  const submit = async (free=false):Promise<Purchase|undefined> => {
+    if (submitting.current || !storageKey || finished || blocked) return;
+    if (purchase && !purchase.review_required && ['created','creating','creation_uncertain'].includes(purchase.status)) {
+      submitting.current=true;setBusy(true);
+      try{return await readPurchase(purchase.purchase_id);}
+      catch{return;}
+      finally{submitting.current=false;setBusy(false);}
+    }
+    if (!product || purchase) return;
     if(!attempt && !free && !(registered || rights.data?.credit_eligible===true))return;
     if (!attempt && !free && creditConfig && (!shownPrice || !product.settlement_methods?.includes(mode) ||
         (mode==='credits' && (rights.isError||rights.data?.credit_eligible!==true||rights.data.credit_hold)))) return;
@@ -146,36 +155,32 @@ export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,lan
     setBusy(true); setError('');
     const submission:{attempt:PurchaseAttempt|null}={attempt:null};
     try {
-      await withPurchaseLock(storageKey, async () => {
+      return await withPurchaseLock(storageKey, async () => {
         if(!isCurrent())return;
         // A second tab can have submitted since this sheet was opened. Re-read while
         // holding the shared lock; never generate another ID for a live attempt.
         let current = readAttempt(localStorage, storageKey);
         if (current) { setAttempt(current); setProvider(current.provider??''); }
         if (current?.purchaseId) {
-          await readPurchase(current.purchaseId);
-          return;
+          return readPurchase(current.purchaseId);
         }
         if (current?.finished) { setFinished(true); return; }
         if (current?.pendingFeature) { setFreeOperationPending(true); return; }
         if (!current) {
           current = { clientMessageId: crypto.randomUUID(), provider:free||creditConfig&&mode==='credits'?'':provider,
             ...(!free&&creditConfig&&shownPrice?{settlement:mode,expectedPrice:shownPrice,
-              ...(topup&&quote&&selection?{topupSelection:selection,expectedBonus:quote.bonus,...(origin?{origin}:{})}:{}),
+              ...(topup&&quote&&selection?{topupSelection:selection,expectedBonus:quote.bonus}:{}),
               ...(product.scene_session_id?{expectedScene:product.scene_session_id}:{}),
               ...(product.purchase_variant?{expectedVariant:product.purchase_variant}:{})}:{}),...(request.videoId?{videoId:request.videoId}:{}), ...(request.animateMediaId?{animateMediaId:request.animateMediaId,chatCode:request.chatCode}:{}) };
           if(!updateAttempt(localStorage,storageKey,null,current,isCurrent))return;
-          setAttempt(current);
         }
         const clientMessageId=current.clientMessageId;
         if(!clientMessageId || current.provider===undefined)return;
         if((current.provider||current.settlement==='credits')&&!current.submittedSku){
           current=updateAttempt(localStorage,storageKey,current,{submittedSku:request.sku},isCurrent);
           if(!current)return;
-          setAttempt(current);
         }
         submission.attempt=current;
-        if(current.topupCredits||current.topupSelection)rememberTopup(config.apiBaseUrl,scope.owner,storageKey);
         const frozen=current.expectedPrice;
         const currency=frozen?.currency;
         const payment:Parameters<Gateway['createPurchase']>[0]['topup_payment']=currency==='USD'||currency==='RUB'||currency==='USDT'?{amount:frozen!.amount,currency}:undefined;
@@ -199,6 +204,7 @@ export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,lan
           const saved = updateAttempt(localStorage,storageKey,current,{purchaseId:result.purchase_id},isCurrent);
           if(!saved)return;
           setAttempt(saved); publishPurchaseReceipt(scope.owner,result);wakeRecovery();
+          return result;
         } else if ('unlocked' in result && result.unlocked) {
           const saved = updateAttempt(localStorage,storageKey,current,{finished:true},isCurrent);
           if(!saved)return;
@@ -246,6 +252,7 @@ export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,lan
         setError(t('Бесплатного бонуса нет. Выбери способ оплаты.','No free benefit is available. Choose a payment method.'));
         return;
       }
+      if(stored){setAttempt(stored);if(stored.submittedSku)wakeRecovery();}
       setError(t('Не удалось завершить запрос. Повторная попытка использует ту же операцию.', 'The request could not be completed. A retry uses the same operation.'));
     } finally { submitting.current = false; setBusy(false); }
   };
@@ -277,7 +284,8 @@ export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,lan
           setRenewableReceipt(false);throw new Error(t('Это предложение сейчас недоступно.', 'This offer is currently unavailable.'));
         }
         if(!isCurrent()||!sameAttempt(readAttempt(localStorage,storageKey),latest))return;
-        updateAttempt(localStorage,storageKey,latest,null,isCurrent);
+        if(topupIntent){setTopupIntent(crypto.randomUUID());setSelection(undefined);}
+        else updateAttempt(localStorage,storageKey,latest,null,isCurrent);
         setRenewableReceipt(false);setProvider(product?.providers[0]??'');setAttempt(null); setFinished(false); setFreeOperationPending(false); setError('');
       });
     } catch { if(isCurrent())setError(t('Не удалось подготовить новую покупку.', 'Could not prepare a new purchase.')); }

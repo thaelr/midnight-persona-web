@@ -208,6 +208,7 @@ test('local-integrated: verified email retains the account and ten shared admiss
 
 test('credit commerce: local signed top-up, explicit payment, browser reload and ledger',async({context,page,request})=>{
  test.skip(process.env.MP_LOCAL_CREDITS!=='on');
+ await context.addInitScript(()=>{window.open=()=>null;});
  const {f}=await realApp(context);
  const authSteps=await mockEmailConfirmation(context,f);
  const headers={Authorization:'Bearer '+f.emailToken};
@@ -248,8 +249,9 @@ test('credit commerce: local signed top-up, explicit payment, browser reload and
  const signed=createHmac('sha512','offline-g4-notification').update(JSON.stringify(proof,Object.keys(proof).sort())).digest('hex');
  for(const result of await Promise.all([confirm(signed),confirm(signed)]))expect(result.ok(),await result.text()).toBe(true);
  await expect.poll(funds).toBe(750);
- await page.reload();await expect(sheet.getByRole('heading',{name:'Balance topped up'})).toBeVisible();
- await sheet.getByRole('button',{name:'Continue'}).click();
+ await page.reload();await expect(balance).toContainText('750');
+ await expect(sheet).toHaveCount(0);
+ await openSubscription(page);
  await expect(sheet.getByText('500 CRD',{exact:true})).toBeVisible();expect(submits).toHaveLength(1);expect(await funds()).toBe(750);
  await page.screenshot({path:resolve(evidenceRoot,'credits-reconfirmation.png')});
  const purchase=next();await sheet.getByRole('button',{name:'Pay 500 CRD'}).click();
@@ -272,7 +274,7 @@ test('credit commerce: disabled mode keeps legacy external subscription checkout
  const sheet=page.getByRole('dialog');await expect(sheet.getByRole('button',{name:'Top up balance'})).toHaveCount(0);
  await expect(sheet.getByRole('radio',{name:'NOWPayments'})).toBeVisible();
  const before=page.waitForResponse(r=>r.url()===f.gateway+'/web/commerce/purchases'&&r.request().method()==='POST');
- await sheet.getByRole('button',{name:'Confirm purchase'}).click();const response=await before,receipt=await response.json();
+ await sheet.getByRole('button',{name:'Continue to payment'}).click();const response=await before,receipt=await response.json();
  expect(response.ok(),JSON.stringify(receipt)).toBe(true);expect(receipt.provider).toBe('nowpayments');expect(receipt.checkout_url).toBeTruthy();expect(receipt.status).not.toBe('fulfilled');
  const catalog=await (await request.get(f.gateway+'/web/commerce/catalog',{headers})).json();
  expect(catalog.credit_topup).toBeUndefined();
@@ -288,12 +290,14 @@ test('G4 visible Web checkout accepts a signed local notification once and resto
  await context.route('https://checkout.invalid/invoices/*',r=>r.fulfill({contentType:'text/html',body:'<main>Local hosted checkout</main>'}));
  await page.goto('/#profile');await page.getByRole('button',{name:/Subscription/}).click();
  await page.getByRole('button',{name:/Base/}).first().click();
- const dialog=page.getByRole('dialog');await expect(dialog.getByRole('button',{name:'Confirm purchase'})).toBeEnabled();
+ const dialog=page.getByRole('dialog');await expect(dialog.getByRole('button',{name:'Continue to payment'})).toBeEnabled();
  const response=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/web/commerce/purchases');
- await dialog.getByRole('button',{name:'Confirm purchase'}).click();
+ const popupEvent=context.waitForEvent('page');
+ await dialog.getByRole('button',{name:'Continue to payment'}).click();
  const receipt=await response,submitted=receipt.request().postDataJSON(),created=await receipt.json();expect(receipt.ok()).toBe(true);
- const id=created.purchase_id,open=dialog.getByRole('link',{name:/Open checkout/});await expect(open).toBeVisible();
- const popupEvent=context.waitForEvent('page');await open.click();const popup=await popupEvent;await expect(popup.getByText('Local hosted checkout')).toBeVisible();await popup.close();
+ const id=created.purchase_id,popup=await popupEvent;
+ await expect(popup.getByText('Local hosted checkout')).toBeVisible();
+ await expect(dialog).toHaveCount(0);await popup.close();
  let row=await ledger(id);expect(row.subscription_sku).toBe(null);expect(row.token_status).toBe('active');expect(row.currency).toBe(created.price.currency);
  const money={payment_id:'9'+row.external_invoice_id,invoice_id:row.external_invoice_id,order_id:id,payment_status:'finished',price_amount:row.amount,price_currency:row.currency.toLowerCase(),pay_amount:'0.001',actually_paid:'0.001',pay_currency:'btc'};
  const sign=(body:Record<string,unknown>)=>createHmac('sha512','offline-g4-notification').update(JSON.stringify(body,Object.keys(body).sort())).digest('hex');
