@@ -56,13 +56,42 @@ for(const mode of ['cancel','stale'] as const)test('a '+mode+' Telegram callback
  await retry.click();await expect.poll(()=>f.calls.oauth).toBe(2);
  await expect(retry).toBeVisible();expect(f.calls).toMatchObject({exchange:0,owned:0,guest:0});
 });
-test('provider conflict and occupied email keep the guest; an unconfirmed email can be cancelled',async({context,page})=>{
- const f=await fixture(context,'guest',{providerConflict:true});await page.goto('/#profile');
- await page.locator('button[data-auth-method=google]').click();
- let panel=page.getByRole('dialog');await expect(panel.getByRole('alert')).toContainText('current account');await page.keyboard.press('Escape');await expect(panel).toHaveCount(0);await expect.poll(()=>page.evaluate(()=>history.state?.mpOverlay??null)).toBe(null);
- await page.locator('button[data-auth-method=email]').click();panel=page.getByRole('dialog');await requestCode(page,'occupied@example.test');await expect(panel.getByRole('alert')).toContainText('current account');
- await requestCode(page);await expect(page.getByRole('button',{name:'Resend code'})).toBeDisabled();await page.keyboard.press('Escape');await expect(panel).toHaveCount(0);
- expect(f.calls).toMatchObject({linked:1,oauth:0,logout:0,exchange:0,verifications:[]});expect(f.quota()).toMatchObject({limit:10,used:10});
+for(const conflict of ['google','telegram','callback','email'] as const)test('guest '+conflict+' conflict prompts for a separate sign-in after consent',async({context,page})=>{
+ const f=await fixture(context,'guest',{providerConflict:conflict});
+ await page.goto('/#chats/'+code);await showChat(page);
+ const draft=page.getByRole('textbox',{name:'Your message'}),panel=page.getByRole('dialog');
+ const trigger=async()=>{
+  await draft.fill('Private guest draft');await page.getByRole('button',{name:'Send message'}).click();
+  if(conflict==='telegram')await panel.getByRole('button',{name:'Telegram',exact:true}).click();
+  else{
+   await panel.getByRole('button',{name:'Email',exact:true}).click();
+   const google=panel.getByRole('button',{name:'Continue with Google'});
+   await expect(google).toBeEnabled();await expect(panel.getByLabel('Email',{exact:true})).toHaveValue('');
+   if(conflict==='email')await requestCode(page,'occupied@example.test');
+   else await google.click();
+  }
+  await expect(panel.getByRole('heading')).toHaveText('An account already exists');
+ };
+ await trigger();
+ expect(f.calls).toMatchObject({logout:0,oauth:0,exchange:0});
+ await panel.getByRole('button',{name:'Cancel',exact:true}).click();
+ await expect(panel).toHaveCount(0);await showChat(page);await expect(draft).toHaveValue('Private guest draft');
+ expect(f.calls.logout).toBe(0);
+
+ await trigger();
+ await panel.getByRole('button',{name:'Sign in to your account',exact:true}).click();
+ if(conflict==='email'){
+  await expect(panel.getByLabel('Email',{exact:true})).toHaveValue('occupied@example.test');
+  await expect(panel.getByRole('button',{name:'Continue with Google'})).toHaveCount(0);
+  await panel.getByRole('button',{name:'Send code'}).click();await confirmCode(page);
+ }
+ await expect.poll(()=>f.calls.boot.at(-1)?.owner).toBe('u8765432');
+ await expect(page).not.toHaveURL(new RegExp('#chats/'+code+'$'));
+ await expect(page.getByText(historical.text)).toHaveCount(0);
+ expect(f.calls).toMatchObject({guest:0,logout:1,oauth:conflict==='email'?0:1});
+ await page.goto('/#chats/'+code);
+ await expect(page.getByRole('textbox',{name:'Your message'})).toHaveValue('');
+ await expect(page.getByText(historical.text)).toHaveCount(0);
 });
 test('a verified link with no remaining messages opens the existing offer once without a second send',async({context,page})=>{
  const f=await fixture(context,'guest',{exhausted:true});await page.goto('/#chats/'+code);await page.getByRole('textbox').fill('Saved');await page.getByRole('button',{name:'Send message'}).click();
@@ -105,11 +134,11 @@ test('cancelling an old link preserves the independently signed-in account',asyn
  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('current account');await page.keyboard.press('Escape');
  expect(f.calls.logout).toBe(0);expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('sb-mp-test-auth-token')!).user.id)).toBe(changed.user.id);
 });
-test('email change uses Supabase resend after cooldown and can return to the method chooser',async({context,page})=>{
+test('guest retries the authenticated email update after cooldown and can return to the method chooser',async({context,page})=>{
  const f=await fixture(context,'guest');await page.clock.install();await page.goto('/#chats/'+code);await page.getByRole('textbox').fill('Saved draft');await page.getByRole('button',{name:'Send message'}).click();
  await page.getByRole('dialog').getByRole('button',{name:'Email'}).click();await requestCode(page);
  const resend=page.getByRole('button',{name:'Resend code'});await expect(resend).toBeDisabled();await page.clock.fastForward(61000);await resend.click();
- await expect.poll(()=>f.calls.emailResend).toBe(1);await page.getByRole('button',{name:'Change email address'}).click();await page.getByRole('button',{name:'Back',exact:true}).click();
+ await expect.poll(()=>f.calls.emailLink).toBe(2);await page.getByRole('button',{name:'Change email address'}).click();await page.getByRole('button',{name:'Back',exact:true}).click();
  await expect(page.getByRole('dialog').getByRole('button',{name:'Telegram',exact:true})).toBeVisible();
  expect(f.calls.emailSignIn).toBe(0);expect(f.quota().limit).toBe(10);
 });
@@ -129,7 +158,12 @@ test('OAuth restores the chat history scroll position captured when registration
  await page.goto('/#chats/'+code);
  const log=page.getByRole('log');await expect(log.getByText(rows.at(-1)!.text,{exact:false})).toBeAttached();
  await page.getByRole('textbox').fill('draft while reading');await page.getByRole('button',{name:'Send message'}).click();await started;
- const top=await log.evaluate(el=>{el.scrollTop=150;el.dispatchEvent(new Event('scroll'));return el.scrollTop;});expect(top).toBe(150);
+ const top=await log.evaluate(el=>{
+  el.dispatchEvent(new WheelEvent('wheel',{deltaY:-1,bubbles:true}));
+  el.scrollTo({top:150,behavior:'instant'});
+  return el.scrollTop;
+ });
+ expect(top).toBe(150);
  pending();await page.getByRole('dialog').getByRole('button',{name:'Google'}).click();
  await expect(page).toHaveURL(new RegExp('#chats/'+code+'$'));await expect(log.getByText(rows.at(-1)!.text,{exact:false})).toBeAttached();
  await expect.poll(()=>log.evaluate(el=>el.scrollTop)).toBe(150);

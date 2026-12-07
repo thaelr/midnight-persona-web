@@ -3,13 +3,13 @@ import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import type {Session} from '@supabase/supabase-js';
 import {setActivity} from './activity';
-import {auth,completedOAuth,getSignInProviders} from './auth';
+import {auth,completedOAuth,confirmedAddress,getAccountUser,getSignInProviders} from './auth';
 import {config,isConfigured} from './config';
 import {reportError} from './diagnostics';
 import {ApiError,type Gateway} from './gateway';
 import {useCopy,useLocalization} from './localization';
 import {activeAuthIntentKey,expectedOAuthReturn,readAuthReturn} from './authIntent';
-import {clearPrivateQueries,queryClient} from './queries';
+import {clearPrivateQueries,queryClient,serverKey} from './queries';
 import type {WebProfile} from './types';
 import type {WelcomeStep} from '../WelcomeScreen';
 
@@ -18,7 +18,7 @@ export function errorText(error:unknown,t:(ru:string,en:string)=>string){if(erro
 /** Supabase identifies the session. Gateway bootstrap supplies the internal account used for private data. */
 export function useAccountSession(gateway:Gateway, resetPrivateUI:()=>void, notify:Notify) {
  const t=useCopy();
- const {setLanguage}=useLocalization();
+ const {language,setLanguage}=useLocalization();
  const [linkReturn]=useState(()=>{
    const stored=expectedOAuthReturn(activeAuthIntentKey(config.apiBaseUrl,config.supabaseUrl),new URL(location.href));
    return stored?.operation==='link'?stored:null;
@@ -101,11 +101,15 @@ export function useAccountSession(gateway:Gateway, resetPrivateUI:()=>void, noti
  useEffect(()=>{if(!session){enterRef.current=false;setEntering(false);setInviteDone(false);return;}if(!enterRef.current)setInviteDone(true);},[session]);
  useEffect(()=>{if(profileReady&&inviteDone){enterRef.current=false;setEntering(false);}},[profileReady,inviteDone]);
  const logout=async(scope:'global'|'local'='global')=>{
-   const epoch=++accountEpoch.current;
+   const originalIdentity=identityRef.current,epoch=++accountEpoch.current;
    await clearPrivateQueries(gateway);
-   if(epoch!==accountEpoch.current)return;
+   if(epoch!==accountEpoch.current){
+     if(scope==='local')throw new ApiError(409,'account_changed');
+     return;
+   }
    const {error}=await auth().auth.signOut({scope});
    if(error){if(scope==='local')throw error;notify(errorText(error,t),'error');return;}
+   if(scope==='local'&&identityRef.current&&identityRef.current!==originalIdentity)throw new ApiError(409,'account_changed');
    if(epoch===accountEpoch.current){acceptSession(null);setProfileOwner(null);}
  };
  useEffect(()=>{
@@ -145,16 +149,27 @@ export function useAccountSession(gateway:Gateway, resetPrivateUI:()=>void, noti
      return false;
    } finally {if(epoch===accountEpoch.current)setAuthBusy(false);}
  };
- const recheckIdentity=async(id:string,owner:string)=>{
+ const recheckIdentity=async(id:string,owner:string,email?:string)=>{
    const epoch=accountEpoch.current;
    const current=()=>epoch===accountEpoch.current && identityRef.current===id && profileRef.current?.user_id===owner;
    if(!current())throw new ApiError(409,'account_changed');
    const result=await auth().auth.refreshSession();
    if(result.error)throw result.error;
    if(!current()||result.data.session?.user.id!==id)throw new ApiError(409,'account_changed');
+   const address=email?confirmedAddress(await getAccountUser(id)):null;
+   if(!current())throw new ApiError(409,'account_changed');
+   if(email&&address?.toLowerCase()!==email.toLowerCase())throw new ApiError(409,'email_unconfirmed');
    const next=await gateway.bootstrap();
    if(!current())throw new ApiError(409,'account_changed');
    if(next.user_id!==owner){restartBootstrap();throw new ApiError(409,'account_changed');}
+   if(address){
+     const confirmedEmailQueries={predicate:({queryKey}: {queryKey:readonly unknown[]})=>
+       queryKey[0]==='private'&&queryKey[1]===config.apiBaseUrl&&queryKey[2]===owner&&queryKey[4]==='confirmed-email'&&queryKey[5]===id};
+     await queryClient.cancelQueries(confirmedEmailQueries);
+     if(!current())throw new ApiError(409,'account_changed');
+     queryClient.setQueriesData(confirmedEmailQueries,address);
+     queryClient.setQueryData(serverKey(owner,language,'confirmed-email',id),address);
+   }
    onProfile(next);return next;
  };
  const step:WelcomeStep=!profileReady?'invitation':!profile?.language_confirmed_at?(inviteDone?'language':'invitation'):'consent';

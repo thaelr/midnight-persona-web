@@ -2,7 +2,7 @@ import {Icon} from './components/Icons';
 import {AccountRow as Row} from './components/AccountRow';
 import {useServerQuery} from './lib/queries';
 import {setActivity} from './lib/activity';
-import {auth} from './lib/auth';
+import {confirmedAddress,getAccountUser} from './lib/auth';
 import type {AuthMethod} from './lib/authIntent';
 import {useCopy,useLocalization} from './lib/localization';
 import {TelegramLink} from './Community';
@@ -48,16 +48,8 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
   const rightsQuery=useServerQuery('entitlements',signal=>gateway.entitlements(signal),{staleTime:15_000});
   const productLink=useServerQuery('telegram-link',()=>gateway.telegramLinkStatus(),{context:identity??''});
   const confirmed=(method:AuthMethod)=>profile.registered===true && profile.auth_methods?.includes(method)===true;
-  const confirmedEmail=confirmed('email');
-  const emailQuery=useServerQuery('confirmed-email',async()=>{
-    const {data,error}=await auth().auth.getUser();
-    const user=data.user;
-    const address=user?.email?.trim();
-    if(error||!user||user.id!==identity||user.is_anonymous||!address||!user.email_confirmed_at||!Number.isFinite(Date.parse(user.email_confirmed_at)))return null;
-    const owned=user.identities?.some(item=>item.user_id===identity && item.provider==='email' &&
-      typeof item.identity_data?.email==='string' && item.identity_data.email.trim().toLowerCase()===address.toLowerCase());
-    return owned?address:null;
-  },{context:identity??'',enabled:Boolean(identity)&&confirmedEmail,staleTime:0});
+  const emailQuery=useServerQuery('confirmed-email',async()=>identity?confirmedAddress(await getAccountUser(identity)):null,
+    {context:identity??'',enabled:Boolean(identity),staleTime:0});
   const catalog=catalogQuery.data;const rights=rightsQuery.isError?undefined:rightsQuery.data;
 
   useEffect(() => { setName(profile.display_name ?? '');setNote(profile.profile_text??''); }, [profile.display_name,profile.profile_text]);
@@ -151,6 +143,10 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
     }
   };
 
+  const telegramSignInStatus=confirmed('telegram')?t('Способ входа подтверждён','Sign-in method confirmed'):
+    !methods.telegram?t('Этот способ входа сейчас недоступен.','This sign-in method is currently unavailable.'):
+    profile.auth_methods&&productLink.data?.linked===false?t('Не привязан','Not linked'):null;
+
   return <div className="account-page">
     <header className="section-heading"><h1>{t('Профиль','Profile')}</h1></header>
     <div className="account-groups">
@@ -161,19 +157,12 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
         {balances.length>0&&<Row title={titles.benefits} subtitle={balances.map(([key,count])=>`${balanceLabel(key)}: ${count}`).join(' · ')} opensDialog onClick={()=>setSection('benefits')}/>}
       </div>
       <div className="account-card">
-        {(['telegram','google','email'] as const).map(method=>{
-          const title=method==='telegram'?t('Telegram','Telegram'):method==='google'?t('Google','Google'):t('Email','Email');
-          const verified=confirmed(method);
-          const productLinked=method==='telegram' && productLink.data?.linked===true;
-          const status=verified?t('Способ входа подтверждён','Sign-in method confirmed'):
-            !methods[method]?t('Этот способ входа сейчас недоступен.','This sign-in method is currently unavailable.'):
-            !productLinked && profile.auth_methods && (method!=='telegram'||productLink.data?.linked===false)?t('Не привязан','Not linked'):null;
-          const address=method==='email' && verified && !emailQuery.isFetching && !emailQuery.isError?emailQuery.data:null;
-          const productStatus=productLinked?t('Связан с профилем','Product account linked'):null;
-          return <Row key={method} method={method} className="settings-row" title={title}
-            subtitle={<>{address?<bdi dir="ltr">{address}</bdi>:status}{status&&productStatus?' · ':null}{productStatus}</>}
-            disabled={verified||!methods[method]} opensDialog={method==='email'} onClick={()=>onAuthMethods(method)}/>;
-        })}
+        <Row method="email" className="settings-row" title={t('Email','Email')}
+          subtitle={emailQuery.data?<bdi dir="ltr">{emailQuery.data}</bdi>:emailQuery.isSuccess?t('Не привязан','Not linked'):null}
+          disabled={!methods.email} opensDialog onClick={()=>onAuthMethods('email')}/>
+        <Row method="telegram" className="settings-row" title={t('Telegram','Telegram')}
+          subtitle={[telegramSignInStatus,productLink.data?.linked?t('Связан с профилем','Product account linked'):null].filter(Boolean).join(' · ')}
+          disabled={confirmed('telegram')||!methods.telegram} onClick={()=>onAuthMethods('telegram')}/>
         <button type="button" className="profile-product-link" aria-haspopup="dialog" onClick={()=>setSection('telegram')}>
           {productLink.data?.linked?t('Telegram','Telegram'):titles.telegram} · {t('История, подписка и воспоминания','History, subscription and memories')}
         </button>

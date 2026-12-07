@@ -1,4 +1,4 @@
-import {createClient,type Provider} from '@supabase/supabase-js';
+import {createClient,type Provider,type User} from '@supabase/supabase-js';
 import {config,isConfigured} from './config';
 import {activeAuthIntentKey,expectedOAuthReturn} from './authIntent';
 let client:ReturnType<typeof createClient>|null=null;
@@ -20,6 +20,16 @@ export function auth(){
  return client;
 }
 export async function completedOAuth(id:string){auth();return await callbackCompletion===id;}
+export async function getAccountUser(id:string){
+ const {data,error}=await auth().auth.getUser();
+ if(error)throw error;
+ if(data.user?.id!==id)throw {code:'account_changed'};
+ return data.user;
+}
+export function confirmedAddress(user:User){
+ const email=user.email?.trim();
+ return !user.is_anonymous&&email&&user.email_confirmed_at&&Number.isFinite(Date.parse(user.email_confirmed_at))?email:null;
+}
 export async function getToken(){if(!isConfigured())return null;const {data,error}=await auth().auth.getSession();if(error)throw error;return data.session?.access_token??null;}
 export function localeLanguage(locale?:string,supported:string[]=['ru','en','ar']):string|null{if(!locale?.trim())return null;const normalized=locale.trim().toLowerCase().replaceAll('_','-'),parts=normalized.split('-'),language=parts[0],country=parts.slice(1).find(p=>p.length===2);const exact=supported.find(l=>l.toLowerCase()===normalized)||supported.find(l=>l.toLowerCase()===language);if(exact)return exact;const fallback=['uk','be','kk','ky','tg','uz','tk','hy','az','mo'].includes(language)||['ru','by','ua','kz','kg','tj','uz','tm','am','az','md'].includes(country??'')?'ru':'en';return supported.includes(fallback)?fallback:null;}
 

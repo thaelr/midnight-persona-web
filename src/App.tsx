@@ -111,7 +111,11 @@ function AppContent(){
  useEffect(()=>{const check=()=>{const dirty=hasStoredChatDrafts(config.apiBaseUrl+':'+owner);setActivity('stored-drafts',dirty);};check();window.addEventListener('mp-drafts-changed',check);return()=>{window.removeEventListener('mp-drafts-changed',check);setActivity('stored-drafts',false);};},[owner]);
  const refreshChats=useCallback(()=>{void queryClient.invalidateQueries({queryKey:serverKey(owner,language,'chats')});},[owner,language]);
  const load=useCallback(async()=>{await Promise.allSettled(['characters','chats','entitlements','catalog'].map(name=>queryClient.invalidateQueries({queryKey:serverKey(owner,language,name).slice(0,5)})));},[owner,language]);
- const flow=useAuthContinuity(gateway,account,resumeRoute,(i,p)=>{
+ const flow=useAuthContinuity(gateway,account,resumeRoute,(i,p,previousEmail)=>{
+   if(i.manageEmail){
+     notify(previousEmail?t('Email изменён','Email changed'):t('Email добавлен','Email added'),'confirmation');
+     return;
+   }
    void load();
    if(i.purchase && i.owner===p.user_id){setPurchase(i.purchase);return;}
    if(i.chat&&i.scrollTop!==undefined&&i.method!=='email')setResumedPosition({code:i.chat,id:i.id,top:i.scrollTop});
@@ -139,7 +143,7 @@ function AppContent(){
  };
  const authProblem=useAuthErrorText(flow.error);
  const authMethods={google:account.googleConfigured,telegram:Boolean(config.telegramAuthProvider),email:welcome.emailAvailable};
- const commerceAuth=Boolean(flow.intent?.purchase);
+ const commerceAuth=Boolean(flow.intent?.purchase)&&!flow.blocked;
  const authPanel=flow.intent&&!commerceAuth&&<AuthFlow key={flow.intent.id} flow={flow} profile={profile} methods={authMethods} quota={registrationQuota} bootstrapFailed={Boolean(account.bootstrapError)&&signedIn&&!profileReady&&!booting} retryBootstrap={restartBootstrap}/>;
  const characters=ready?characterQuery.data?.characters??[]:[],chats=ready?chatQuery.data?.chats??[]:[],publications=ready?publicationQuery.data?.pages.flatMap(p=>p.posts)??[]:[];
  const loading=characterQuery.isLoading,dataError=characterQuery.isError?errorText(characterQuery.error,t):null;

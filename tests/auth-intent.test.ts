@@ -21,3 +21,10 @@ test('Telegram entry accepts only a local active-chat key shape; callback snapsh
  assert.deepEqual(readAuthReturn(new URL('https://local.invalid/?auth_return='+authId+'&code=private')), {id:authId,present:true,code:true,failed:false});
  assert.equal(readAuthReturn(new URL('https://local.invalid/#error_code=access_denied')).failed,true);
 });
+
+test('email management is limited to an owned, in-profile email link',()=>{
+ const i={...makeAuthIntent('link','profile',null,authId,owner),method:'email',phase:'email',manageEmail:true};
+ const parse=(patch={})=>parseAuthIntent(JSON.stringify({...i,...patch}));
+ assert.deepEqual(parse(),i);
+ for(const patch of [{method:'google'},{target:'chat',chat},{operation:'signin',target:'home'},{authId:null}])assert.equal(parse(patch),null);
+});

@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {auth,completedOAuth,telegramProvider} from './auth';
+import {auth,completedOAuth,confirmedAddress,getAccountUser,telegramProvider} from './auth';
 import {ApiError,type Gateway} from './gateway';
 import {config,isConfigured} from './config';
 import type {PurchaseRequest} from './purchaseAttempt';
@@ -9,13 +9,19 @@ import type {WebProfile} from './types';
 
 type Account={
  authResolved:boolean;identity:string|null;profile:WebProfile|null;profileReady:boolean;ready:boolean;booting:boolean;bootstrapError:string|null;
- recheckIdentity:(id:string,owner:string)=>Promise<WebProfile>;logout:(scope?:'global'|'local')=>Promise<void>;restartBootstrap:()=>void;
+ isCurrentAccount:()=>boolean;googleConfigured:boolean;
+ recheckIdentity:(id:string,owner:string,email?:string)=>Promise<WebProfile>;logout:(scope?:'global'|'local')=>Promise<void>;restartBootstrap:()=>void;
 };
-type Failure='retry'|'expired'|'conflict'|'code'|'rate'|'unavailable';
+type Failure='sameEmail'|'emailTaken'|'retry'|'expired'|'conflict'|'code'|'rate'|'unavailable';
 const storeKey=()=>activeAuthIntentKey(config.apiBaseUrl,config.supabaseUrl);
 const activeKey=()=>storeKey()+':oauth';
 function activeOAuth(){try{return localStorage.getItem(activeKey());}catch{return null;}}
 function readStored(){try{return parseAuthIntent(sessionStorage.getItem(storeKey()));}catch{return null;}}
+function occupiedMethod(method:AuthMethod|null,error:unknown){
+ const code=(error as {code?:string}|null)?.code;
+ return method==='email'?code==='email_exists'||code==='user_already_exists':
+   method==='google'||method==='telegram'?code==='identity_already_exists'||method==='telegram'&&code==='telegram_identity_conflict':false;
+}
 function classify(error:unknown):Failure{
  const x=error as {code?:string;status?:number}|null;
  if(x?.status===429||x?.code==='over_email_send_rate_limit')return 'rate';
@@ -26,10 +32,14 @@ function classify(error:unknown):Failure{
 function initial(){
  const url=new URL(location.href),entry=readEntry(url),callback=readAuthReturn(url);
  const stored=readStored();
- const callbackFailure=callback.failed?classify({code:consumeOAuthError(new URL(url)).code}):'retry';
+ const callbackError=callback.failed?{code:consumeOAuthError(new URL(url)).code}:null;
+ const callbackFailure=classify(callbackError);
  if(callback.present||callback.failed||callback.code){
   const winning=stored && activeOAuth()===stored.id;
   const match=winning && stored.phase==='oauth' && callback.id===stored.id;
+  if(match&&stored.operation==='link'&&callbackError&&occupiedMethod(stored.method,callbackError)){
+   return {intent:{...stored,phase:'switch' as const},callback,problem:null};
+  }
   if(match && callback.code && !callback.failed)return {intent:{...stored,phase:'verify' as const},callback,problem:null};
   const recovery=entry?makeAuthIntent('handoff','chat',entry,null,null):makeAuthIntent('signin','home',null,null,null);
   if(stored && (callback.id!==stored.id||!winning))return {intent:{...recovery,phase:'failed' as const},callback,problem:'expired' as Failure,detached:true};
@@ -38,15 +48,19 @@ function initial(){
  if(entry===null)return {intent:{...makeAuthIntent('signin','home',null,null,null),phase:'unavailable' as const},callback,problem:'unavailable' as Failure};
  if(entry && !(stored?.operation==='handoff'&&stored.chat===entry))return {intent:makeAuthIntent('handoff','chat',entry,null,null),callback,problem:null};
  if(stored?.phase==='oauth')return {intent:{...stored,phase:'failed' as const},callback,problem:'retry' as Failure};
+ if(stored?.manageEmail)return {intent:{...stored,phase:'email' as const},callback,problem:null};
+ if(stored?.operation==='link'&&stored.phase==='switch'&&stored.method==='email')return {intent:null,callback,problem:null};
  if(stored?.phase==='code')return {intent:{...stored,phase:'email' as const},callback,problem:null};
  return {intent:stored,callback,problem:null};
 }
 
-export function useAuthContinuity(gateway:Gateway,account:Account,nav:(route:string)=>void,onVerified:(intent:AuthIntent,profile:WebProfile)=>void){
+export function useAuthContinuity(gateway:Gateway,account:Account,nav:(route:string)=>void,onVerified:(intent:AuthIntent,profile:WebProfile,previousEmail?:string|null)=>void){
  const [boot]=useState(initial);
  const [intent,setIntent]=useState<AuthIntent|null>(boot.intent);
  const [error,setError]=useState<Failure|null>(boot.problem);
  const [busy,setBusy]=useState(false),[email,setEmail]=useState('');
+ const [currentEmail,setCurrentEmail]=useState<string|null>();
+ const [confirmCurrent,setConfirmCurrent]=useState(false),[codeVersion,setCodeVersion]=useState(0);
  const [resendAt,setResendAt]=useState(0);
  const current=useRef(intent),latest=useRef(account),running=useRef<string|null>(null);
  const confirmedEmail=useRef<string|null>(null);
@@ -61,13 +75,14 @@ export function useAuthContinuity(gateway:Gateway,account:Account,nav:(route:str
  },[]);
  const live=(i:AuthIntent)=>current.current?.id===i.id && i.expires>Date.now();
  const own=(i:AuthIntent)=>i.operation!=='link'||(latest.current.identity===i.authId&&latest.current.profile?.user_id===i.owner);
+ const guestLink=(i:AuthIntent)=>i.operation==='link'&&!i.manageEmail&&own(i)&&latest.current.profile?.registered===false;
  const finish=useCallback((i:AuthIntent)=>{
   if(current.current?.id!==i.id)return;
   if(activeOAuth()===i.id)localStorage.removeItem(activeKey());
-  clearEntryUrl();put(null);setEmail('');setBusy(false);setError(null);setResendAt(0);running.current=null;
+  clearEntryUrl();put(null);setEmail('');setCurrentEmail(undefined);setConfirmCurrent(false);setBusy(false);setError(null);setResendAt(0);
  },[put]);
  useEffect(()=>{
-  if(boot.problem&&(boot.callback.present||boot.callback.failed||boot.callback.code)){
+  if((boot.problem||boot.callback.failed)&&(boot.callback.present||boot.callback.failed||boot.callback.code)){
    const url=new URL(location.href);url.searchParams.delete('code');
    const clean=consumeOAuthError(url);history.replaceState(history.state,'',clean.cleanUrl);
   }
@@ -76,10 +91,10 @@ export function useAuthContinuity(gateway:Gateway,account:Account,nav:(route:str
   if(current.current?.id!==i.id)return;
   setBusy(false);setError(reason);put({...i,phase:'failed'});
  };
- const action=async(i:AuthIntent,work:()=>Promise<void>,onError?:(reason:Failure)=>void)=>{
-  if(!live(i)||running.current===i.id)return;
+ const action=async(i:AuthIntent,work:()=>Promise<void>,onError?:(reason:Failure,cause:unknown)=>void)=>{
+  if(!live(i)||running.current)return;
   running.current=i.id;setBusy(true);setError(null);
-  try{await work();}catch(e){if(live(i)){const reason=classify(e);if(onError)onError(reason);else fail(i,reason);}}
+  try{await work();}catch(e){if(live(i)){const reason=classify(e);if(onError)onError(reason,e);else fail(i,reason);}}
   finally{if(running.current===i.id){running.current=null;setBusy(false);}}
  };
 
@@ -96,9 +111,13 @@ export function useAuthContinuity(gateway:Gateway,account:Account,nav:(route:str
   return ()=>clearTimeout(id);
  },[resendAt]);
 
+ const offerAccountSwitch=(i:AuthIntent,error:unknown)=>{
+  if(!live(i)||!guestLink(i)||!occupiedMethod(i.method,error))return false;
+  put({...i,phase:'switch'});return true;
+ };
  const oauth=async(i:AuthIntent,method:'google'|'telegram')=>{
   if(!own(i))throw {code:'account_changed'};
-  if(!isConfigured()||method==='telegram'&&!config.telegramAuthProvider){fail(i,'unavailable');return;}
+  if(!isConfigured()||method==='google'&&!latest.current.googleConfigured||method==='telegram'&&!config.telegramAuthProvider){fail(i,'unavailable');return;}
   const next={...i,method,phase:'oauth' as const};put(next);
   if(readStored()?.id!==i.id){fail(i,'unavailable');return;}
   try{localStorage.setItem(activeKey(),i.id);}catch{fail(i,'unavailable');return;}
@@ -106,53 +125,106 @@ export function useAuthContinuity(gateway:Gateway,account:Account,nav:(route:str
   if(i.operation==='handoff'&&i.chat){redirect.searchParams.set('entry','telegram');redirect.searchParams.set('chat',i.chat);}
   const input={provider:method==='telegram'?telegramProvider(config.telegramAuthProvider):'google' as const,options:{redirectTo:redirect.href}};
   const result=i.operation==='link'?await auth().auth.linkIdentity(input):await auth().auth.signInWithOAuth(input);
-  if(result.error)throw result.error;
+  if(result.error&&!offerAccountSwitch(next,result.error))throw result.error;
  };
  function launch(operation:'signin'|'link',target:AuthTarget,chat:string|null,method:AuthMethod|null,scrollTop?:number,purchase?:PurchaseRequest){
-  if(current.current)return;
-  if(operation==='link'&&(!account.identity||!account.profileReady))return;
+  if(current.current||running.current)return;
+  if(operation==='link'&&(!account.identity||!account.profileReady||!account.isCurrentAccount()))return;
   if(chat&&!validChatCode(chat))return;
   const i=makeAuthIntent(operation,target,chat,operation==='link'?account.identity:null,operation==='link'?account.profile?.user_id??null:null);
   if(scrollTop!==undefined)i.scrollTop=scrollTop;
   if(purchase)i.purchase=purchase;
   i.method=method;i.phase=method==='email'?'email':'choose';
+  if(operation==='link'&&target==='profile'&&method==='email'&&account.profile?.registered===true)i.manageEmail=true;
   setError(null);setEmail('');setResendAt(0);put(i);
   if(method&&method!=='email')void action(i,()=>oauth(i,method));
  }
  const choose=(method:AuthMethod)=>{
-  const i=current.current;if(!i)return;
+  const i=current.current;if(!i||running.current)return;
   if(!own(i)){fail(i,'conflict');return;}
   if(method==='email'){put({...i,method,phase:'email'});setError(null);}
   else void action(i,()=>oauth(i,method));
  };
+ useEffect(()=>{
+  if(!intent?.manageEmail||intent.phase!=='email'||currentEmail!==undefined||!account.profileReady||!own(intent))return;
+  void action(intent,async()=>{
+   const user=await getAccountUser(intent.authId!);
+   if(live(intent)&&own(intent))setCurrentEmail(user.email?.trim()||null);
+  });
+ },[intent,currentEmail,account.profileReady]);
+
+ const emailRecipient=confirmCurrent?currentEmail??'':email;
+ const emailError=(reason:Failure,cause:unknown)=>{
+  setError(occupiedMethod('email',cause)?'emailTaken':reason);
+  if(reason==='rate')setResendAt(Date.now()+60_000);
+ };
  const requestEmail=(address:string,resend=false)=>{
-  const i=current.current;if(!i||!own(i))return;
+  const i=current.current;if(!i||!own(i)||i.manageEmail&&currentEmail===undefined)return;
   if((resend||error==='rate')&&Date.now()<resendAt)return;
   const addressText=address.trim();
+  if(i.manageEmail&&currentEmail?.toLowerCase()===addressText.toLowerCase()){
+   setError('sameEmail');return;
+  }
+  if(!resend&&!running.current)setEmail(addressText);
   void action(i,async()=>{
    const sdk=auth().auth;
-   const result=i.operation==='link'?(resend?await sdk.resend({type:'email_change',email:addressText}):await sdk.updateUser({email:addressText})):
+   if(i.operation==='link'){
+    const user=await getAccountUser(i.authId!);
+    if(!live(i)||!own(i))return;
+    if(i.manageEmail&&(user.email?.trim()||null)!==currentEmail)throw {code:'account_changed'};
+    if(resend&&user.new_email&&user.new_email.toLowerCase()!==addressText.toLowerCase())throw {code:'account_changed'};
+   }
+   // GoTrue locates the pending change by the existing address. Without one,
+   // repeating the authenticated update is the way to request a fresh code.
+   const result=i.operation==='link'?(resend&&currentEmail?
+     await sdk.resend({type:'email_change',email:currentEmail}):await sdk.updateUser({email:addressText})):
      await sdk.signInWithOtp({email:addressText,options:{shouldCreateUser:false}});
-   if(result.error)throw result.error;
+   if(result.error){
+    if(offerAccountSwitch(i,result.error))return;
+    throw result.error;
+   }
    if(!live(i)||!own(i))return;
-   setEmail(addressText);setResendAt(Date.now()+60_000);put({...i,phase:'code'});
-  },reason=>{setError(reason);if(reason==='rate')setResendAt(Date.now()+60_000);});
+   setEmail(addressText);setConfirmCurrent(Boolean(currentEmail));setCodeVersion(v=>v+1);
+   setResendAt(Date.now()+60_000);put({...i,method:'email',phase:'code'});
+  },emailError);
  };
  const verifyEmail=(token:string)=>{
-  const i=current.current;if(!i||!own(i)||!email)return;
+  const i=current.current;if(!i||!own(i)||!emailRecipient)return;
   void action(i,async()=>{
-   const result=await auth().auth.verifyOtp({type:i.operation==='link'?'email_change':'email',email,token:token.trim()});
-   if(result.error)throw result.error;
-   if(!live(i))return;
-   if(!result.data.session || i.operation==='link' && result.data.session.user.id!==i.authId){fail(i,'conflict');return;}
+   if(i.operation==='link'){
+    const user=await getAccountUser(i.authId!);
+    if(!live(i)||!own(i))return;
+    if(confirmedAddress(user)?.toLowerCase()!==email.toLowerCase()){
+     if(user.new_email&&user.new_email.toLowerCase()!==email.toLowerCase())throw {code:'account_changed'};
+     const result=await auth().auth.verifyOtp({type:'email_change',email:emailRecipient,token:token.trim()});
+     if(result.error){
+      if(offerAccountSwitch(i,result.error))return;
+      throw result.error;
+     }
+     if(!live(i)||!own(i))return;
+     const verifiedId=result.data.session?.user.id??result.data.user?.id;
+     if(verifiedId&&verifiedId!==i.authId){fail(i,'conflict');return;}
+     if(!result.data.session&&confirmCurrent){setConfirmCurrent(false);setCodeVersion(v=>v+1);return;}
+    }
+    await account.recheckIdentity(i.authId!,i.owner!,email);
+   }else{
+    const result=await auth().auth.verifyOtp({type:'email',email,token:token.trim()});
+    if(result.error)throw result.error;
+    if(!result.data.session){fail(i,'retry');return;}
+   }
+   if(!live(i)||!own(i))return;
    confirmedEmail.current=i.id;
-   if(i.operation==='link')await account.recheckIdentity(i.authId!,i.owner!);
-   if(live(i))put({...i,phase:'verify'});
-  },reason=>{setError(reason);});
+   put({...i,phase:'verify'});
+  },emailError);
  };
  useEffect(()=>{
   if(!intent||!account.authResolved)return;
-  if(intent.operation==='link' && !['failed','unavailable'].includes(intent.phase) && account.identity!==intent.authId){fail(intent,'conflict');return;}
+  if(intent.operation==='link' && !['failed','unavailable'].includes(intent.phase) && account.identity!==intent.authId && !(intent.phase==='switch'&&running.current===intent.id)){fail(intent,'conflict');return;}
+  if(intent.phase==='switch'&&intent.operation==='link'){
+   if(account.profileReady&&!guestLink(intent))fail(intent,'conflict');
+   else if(account.bootstrapError&&!account.booting)fail(intent,'retry');
+   return;
+  }
   if(intent.phase==='switch' && running.current!==intent.id && (account.identity!==intent.authId || account.profileReady&&account.profile?.user_id!==intent.owner)){
    put({...intent,authId:null,owner:null,phase:'check'});return;
   }
@@ -177,7 +249,7 @@ export function useAuthContinuity(gateway:Gateway,account:Account,nav:(route:str
      if(!stillHere())return;
      if(!exchanged||activeOAuth()!==i.id){fail(i,'retry');return;}
     }else if(confirmedEmail.current!==i.id){fail(i,'expired');return;}
-    if(!i.method||profile.registered!==true||!profile.auth_methods?.includes(i.method)){fail(i,'conflict');return;}
+    if(!i.method||profile.registered!==true||!i.manageEmail&&!profile.auth_methods?.includes(i.method)){fail(i,'conflict');return;}
    }
    if(i.chat){
     try{
@@ -201,25 +273,28 @@ export function useAuthContinuity(gateway:Gateway,account:Account,nav:(route:str
    }
    if(i.target==='chat'&&i.chat)nav('chats/'+i.chat);
    else if(i.target==='profile')nav('profile');
-   if(i.operation==='link')onVerified(i,profile);
+   if(i.operation==='link')onVerified(i,profile,currentEmail);
    finish(i);
   });
  },[intent,account.authResolved,account.identity,account.profileReady,account.profile,account.ready,account.booting,account.bootstrapError,busy,gateway,nav,finish]);
- const changeEmail=()=>{const i=current.current;if(!i||busy)return;setError(null);put({...i,phase:'email'});};
+ const changeEmail=()=>{const i=current.current;if(!i||busy)return;setError(null);setConfirmCurrent(false);put({...i,phase:'email'});};
  const backToMethods=()=>{const i=current.current;if(!i||busy)return;setError(null);setEmail('');put({...i,method:null,phase:'choose'});};
  const cancel=()=>{
-  const i=current.current;if(!i)return;
+  const i=current.current;if(!i||i.phase==='switch'&&running.current===i.id)return;
   const exitToChats=i.operation==='handoff'||i.phase==='unavailable';
   finish(i);
   if(i.operation==='link'&&account.identity!==i.authId){nav('characters');return;}
   if(exitToChats)nav('chats');
+  else if(i.operation==='link'&&i.phase==='switch'&&callback.current.id===i.id){
+   nav(i.target==='chat'&&i.chat?'chats/'+i.chat:'profile');
+  }
  };
  const retry=()=>{
   const old=current.current;if(!old)return;
   const i=makeAuthIntent(old.operation,old.target,old.chat,old.authId,old.owner);
-  i.method=old.method;i.scrollTop=old.scrollTop;i.purchase=old.purchase;
+  i.method=old.method;i.scrollTop=old.scrollTop;i.purchase=old.purchase;i.manageEmail=old.manageEmail;
   if(!own(i)){cancel();return;}
-  setError(null);setEmail('');setResendAt(0);put(i);callback.current={id:null,present:false,code:false,failed:false};clearEntryUrl();
+  setError(null);setEmail('');setCurrentEmail(undefined);setConfirmCurrent(false);setResendAt(0);put(i);callback.current={id:null,present:false,code:false,failed:false};clearEntryUrl();
   if(i.operation==='handoff'){
    if(!account.profileReady&&account.identity)account.restartBootstrap();
    return;
@@ -229,6 +304,22 @@ export function useAuthContinuity(gateway:Gateway,account:Account,nav:(route:str
  };
  const switchAccount=()=>{
   const i=current.current;if(!i||i.phase!=='switch')return;
+  if(i.operation==='link'){
+   if(!guestLink(i)||!latest.current.isCurrentAccount()||!i.method)return;
+   const method=i.method;
+   void action(i,async()=>{
+    await account.logout('local');
+    if(!live(i))return;
+    finish(i);running.current=null;
+    nav('characters');
+    callback.current={id:null,present:false,code:false,failed:false};
+    const next=makeAuthIntent('signin','home',null,null,null);
+    next.method=method;next.phase=method==='email'?'email':'choose';put(next);
+    if(method==='email')setEmail(email);
+    else await action(next,()=>oauth(next,method));
+   },reason=>{setError(reason);});
+   return;
+  }
   void action(i,async()=>{
    if(latest.current.identity!==i.authId||latest.current.profile?.user_id!==i.owner){put({...i,authId:null,owner:null,phase:'check'});return;}
    await account.logout('local');
@@ -236,7 +327,8 @@ export function useAuthContinuity(gateway:Gateway,account:Account,nav:(route:str
   });
  };
  const blocked=!!intent&&(intent.operation==='handoff'||intent.id===boot.intent?.id&&(boot.callback.present||boot.callback.failed||boot.callback.code))&&(intent.phase!=='consent'||account.ready);
- return {intent,error,busy,email,resendAt,blocked,choose,changeEmail,backToMethods,requestEmail,verifyEmail,cancel,retry,switchAccount,
+ return {intent,error,busy,email,emailRecipient,currentEmail,confirmCurrent,codeVersion,resendAt,blocked,
+  canRegister:!!intent&&guestLink(intent),choose,changeEmail,backToMethods,requestEmail,verifyEmail,cancel,retry,switchAccount,
   signIn:(method:AuthMethod)=>launch('signin','home',null,method),
   profileMethods:(method:AuthMethod)=>launch('link','profile',null,method),
   registerForPurchase:(request:PurchaseRequest)=>launch('link',request.chatCode?'chat':'profile',request.chatCode??null,null,undefined,request),

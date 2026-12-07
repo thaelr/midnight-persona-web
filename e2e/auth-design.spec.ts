@@ -116,9 +116,11 @@ for(const [device,viewport] of Object.entries({desktop,mobile}))for(const langua
         await expect(email).toHaveAccessibleDescription(tr('Enter a valid email address.'));
         await capture('email-invalid',chat.page);
         await email.fill('occupied@example.test');await chat.dialog.locator('button[type=submit]').click();
-        await expect(chat.dialog.locator('button[type=submit]+[role=alert]')).toBeVisible();
+        await expect(chat.dialog.getByRole('heading')).toHaveText(tr('An account already exists'));
         await capture('email-occupied',chat.page);
-        await chat.dialog.getByRole('button',{name:tr('Back'),exact:true}).click();
+        await chat.dialog.getByRole('button',{name:tr('Cancel'),exact:true}).click();
+        await expect(chat.dialog).toHaveCount(0);
+        await chat.page.getByRole('button',{name:tr('Send message')}).click();
         await chat.dialog.getByRole('button',{name:tr('Email'),exact:true}).click();
       }
       await email.fill(address);
@@ -126,7 +128,7 @@ for(const [device,viewport] of Object.entries({desktop,mobile}))for(const langua
       if(!baseline){expect(before.field?.height).toBe(48);expect(before.field?.direction).toBe('ltr');expect(before.field?.autocomplete).toBe('email');}
       let release!:()=>void,arrived!:()=>void;
       const hold=new Promise<void>(r=>{release=r;}), started=new Promise<void>(r=>{arrived=r;});
-      await chat.context.route('**/auth/v1/user',async r=>{if(r.request().method()==='PUT'){arrived();await hold;}return r.fallback();},{times:1});
+      await chat.context.route('**/auth/v1/user',async r=>{if(r.request().method()==='PUT'){arrived();await hold;}return r.fallback();});
       await chat.dialog.locator('button[type=submit]').click();await started;
       const busy=await capture('email-loading',chat.page);
       if(!baseline){expect(busy.field?.y).toBeCloseTo(before.field!.y,0);expect(busy.submit?.height).toBeCloseTo(before.submit!.height,0);}
@@ -148,7 +150,7 @@ for(const [device,viewport] of Object.entries({desktop,mobile}))for(const langua
       await chat.page.clock.fastForward(61000);await expect(resend).toBeEnabled();
       const readyResend=await capture('otp-resend-ready',chat.page);
       if(!baseline)expect(readyResend.resend?.y).toBeCloseTo(invalidCode.resend!.y,0);
-      await resend.click();await expect.poll(()=>chat.data.calls.emailResend).toBe(1);
+      await resend.click();await expect.poll(()=>chat.data.calls.emailLink).toBe(baseline?2:3);
       await chat.page.keyboard.press('Escape');await expect(chat.dialog).toHaveCount(0);await expect(draft).toHaveValue('Neutral saved draft.');
       checks.leadingZerosRetained=checks.explicitVerification=checks.resendAfterCooldown=checks.escapePreservesDraft=true;await chat.context.close();
 
@@ -160,11 +162,11 @@ for(const [device,viewport] of Object.entries({desktop,mobile}))for(const langua
         const published=account.page.locator('[data-auth-method=email] bdi');
         await expect(published).toHaveText(address);await expect(published).toHaveAttribute('dir','ltr');
         await expect(account.page.locator('[data-auth-method=telegram]')).toContainText(tr('Product account linked'));
-        await expect(account.page.locator('[data-auth-method=google]')).toContainText(tr('Not linked'));
+        await expect(account.page.locator('[data-auth-method=google]')).toHaveCount(0);
         await published.scrollIntoViewIfNeeded();
       }
       const profile=await capture('profile',account.page);
-      if(!baseline)expect(profile.methods.map(m=>m.method)).toEqual(['telegram','google','email']);
+      if(!baseline)expect(profile.methods.map(m=>m.method)).toEqual(['email','telegram']);
       await account.context.close();
 
       const fallback=await session('none',{callback:'cancel'});await fallback.page.goto(entry);

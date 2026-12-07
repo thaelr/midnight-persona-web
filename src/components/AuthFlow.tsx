@@ -8,6 +8,7 @@ import type {TurnLimitDetails} from '../lib/runtimeContract';
 import type {WebProfile} from '../lib/types';
 import {Icon} from './Icons';
 import {Sheet} from './Sheet';
+import googleLogo from '../assets/google-g.png';
 import './auth-flow.css';
 
 type Flow=ReturnType<typeof useAuthContinuity>;
@@ -24,6 +25,8 @@ type Props={
 export function useAuthErrorText(error:Flow['error']){
  const t=useCopy();
  switch(error){
+  case 'emailTaken':return t('Этот Email уже используется.','This email address is already in use.');
+  case 'sameEmail':return t('Введи адрес, отличный от текущего.','Enter an address different from your current email.');
   case 'rate':return t('Слишком много попыток. Попробуй позже.','Too many attempts. Try again later.');
   case 'code':return t('Код неверен или истёк. Проверь код или запроси новый.','This code is invalid or expired. Check it or request another.');
   case 'conflict':return t('Не удалось подтвердить этот способ входа для текущего аккаунта.','This sign-in method could not be confirmed for the current account.');
@@ -42,16 +45,17 @@ function ConfirmAction({label,busy,disabled,onClick}:{label:string;busy:boolean;
  </button>;
 }
 
-function EmailForm({flow,step,back}:{flow:Flow;step:'email'|'code';back?:()=>void}){
+function EmailForm({flow,step,back,google}:{flow:Flow;step:'email'|'code';back?:()=>void;google:boolean}){
  const t=useCopy(),reduceMotion=useReducedMotion(),fieldId=useId();
  const [address,setAddress]=useState(flow.email),[code,setCode]=useState(''),[badAddress,setBadAddress]=useState(false);
  const input=useRef<HTMLInputElement>(null);
- const at=flow.email.lastIndexOf('@');
+ const recipient=flow.emailRecipient,at=recipient.lastIndexOf('@');
+ const changing=Boolean(flow.intent?.manageEmail&&flow.currentEmail);
  const otp=step==='code',busy=flow.busy||flow.intent?.phase==='verify';
  const error=useAuthErrorText(flow.error);
  const fieldError=otp&&flow.error==='code'?error:!otp&&badAddress?t('Введи корректный адрес Email.','Enter a valid email address.'):'';
  const operationError=flow.error==='code'?(otp?'':t('Не удалось завершить вход. Попробуй ещё раз.','Could not complete sign-in. Please try again.')):error;
- useEffect(()=>{if(step==='email')setCode('');input.current?.focus({preventScroll:true});},[step]);
+ useEffect(()=>{setCode('');input.current?.focus({preventScroll:true});},[step,flow.codeVersion]);
  return <motion.form key={step} noValidate className="auth-form modal-stack"
    initial={{opacity:0}} animate={{opacity:1}} transition={reduceMotion?reducedTransition:shortTransition}
    onSubmit={e=>{
@@ -60,11 +64,11 @@ function EmailForm({flow,step,back}:{flow:Flow;step:'email'|'code';back?:()=>voi
     if(!input.current?.validity.valid){setBadAddress(true);input.current?.focus();return;}
     flow.requestEmail(address);
    }}>
-  <p className="modal-copy">{otp?t('Введи код, который мы отправили на','Enter the code sent to'):t('Мы отправим одноразовый код на твою почту.','We will send a one-time code to your email address.')}
-   {otp&&<bdi className="auth-recipient" dir="ltr">{at<0?flow.email:<>{flow.email.slice(0,at)}<wbr/><span className="auth-email-domain">{flow.email.slice(at)}</span></>}</bdi>}
+  <p className="modal-copy">{otp?t('Введи код, который мы отправили на','Enter the code sent to'):changing?t('Для изменения адреса подтверди текущую и новую почту','Confirm your current and new email addresses to change your email'):t('Мы отправим одноразовый код на твою почту.','We will send a one-time code to your email address.')}
+   {otp&&<bdi className="auth-recipient" dir="ltr">{at<0?recipient:<>{recipient.slice(0,at)}<wbr/><span className="auth-email-domain">{recipient.slice(at)}</span></>}</bdi>}
   </p>
   <div className="modal-fields">
-   <div className="modal-field"><label htmlFor={fieldId}>{otp?t('Одноразовый код','One-time code'):t('Email','Email')}</label>
+   <div className="modal-field"><label htmlFor={fieldId}>{otp?t('Одноразовый код','One-time code'):changing?t('Новый Email','New email'):t('Email','Email')}</label>
    {otp?<input ref={input} id={fieldId} className="auth-otp" type="text" inputMode="numeric" autoComplete="one-time-code"
      dir="ltr" required value={code} readOnly={busy} aria-invalid={Boolean(fieldError)} aria-describedby={fieldError?fieldId+'-error':undefined}
      onChange={e=>setCode(e.target.value)}/>:
@@ -74,14 +78,22 @@ function EmailForm({flow,step,back}:{flow:Flow;step:'email'|'code';back?:()=>voi
    </div>
    {fieldError&&<p id={fieldId+'-error'} className="account-error" role="alert">{fieldError}</p>}
   </div>
-  <ConfirmAction label={otp?t('Подтвердить','Confirm code'):t('Получить код','Send code')} busy={busy}
+  <ConfirmAction label={otp?(flow.intent?.manageEmail?t('Подтвердить','Confirm'):t('Подтвердить','Confirm code')):t('Получить код','Send code')} busy={busy}
     disabled={otp?!code.trim():!address.trim()||flow.error==='rate'&&flow.resendAt>Date.now()}/>
+  {!otp&&google&&<button className="account-primary auth-google" type="button" disabled={busy} onClick={()=>flow.choose('google')}>
+    <img src={googleLogo} width="18" alt=""/><span>{t('Продолжить с Google','Continue with Google')}</span>
+  </button>}
   {operationError&&<p className="account-error" role="alert">{operationError}</p>}
   {otp?<div className="auth-secondary-actions">
-    <button className="account-secondary" disabled={busy||flow.resendAt>Date.now()} type="button" onClick={()=>flow.requestEmail(flow.email,true)}>{t('Отправить код повторно','Resend code')}</button>
+    <button className="account-secondary" disabled={busy||flow.resendAt>Date.now()} type="button" onClick={()=>flow.requestEmail(flow.email,true)}>{changing?t('Запросить новые коды','Request new codes'):t('Отправить код повторно','Resend code')}</button>
     <button className="account-secondary" disabled={busy} type="button" onClick={()=>{setBadAddress(false);flow.changeEmail();}}>{t('Изменить Email','Change email address')}</button>
    </div>:back&&<div className="auth-secondary-actions"><button className="account-secondary" type="button" disabled={busy} onClick={back}>{t('Назад','Back')}</button></div>}
  </motion.form>;
+}
+
+function AuthStatus(){
+ const t=useCopy();
+ return <div className="auth-status modal-supporting" role="status"><span className="loading-mark" aria-hidden="true"/>{t('Проверяем доступ…','Checking access…')}</div>;
 }
 
 export function AuthFlow({flow,profile,methods,quota,bootstrapFailed,retryBootstrap,purchase}:Props){
@@ -93,8 +105,12 @@ export function AuthFlow({flow,profile,methods,quota,bootstrapFailed,retryBootst
  let title=chat?t('Продолжить диалог','Continue the conversation'):i.operation==='signin'?t('Войти в аккаунт','Sign in to your account'):t('Способы входа','Sign-in methods');
  let body;
  if(emailStep){
-  title=emailStep==='code'?t('Подтверждение','Confirmation'):i.operation==='link'?t('Подтвердить Email','Confirm your email'):t('Вход по Email','Email sign-in');
-  body=<EmailForm flow={flow} step={emailStep} back={chat||purchase?flow.backToMethods:undefined}/>;
+  if(i.manageEmail){
+   title=emailStep==='code'?(flow.confirmCurrent?t('Подтверди текущий Email','Confirm your current email'):t('Подтверди новый Email','Confirm your new email')):
+    flow.currentEmail?t('Изменить Email','Change email'):t('Добавить Email','Add email');
+  }else title=emailStep==='code'?t('Подтверждение','Confirmation'):i.operation==='link'?t('Подтвердить Email','Confirm your email'):t('Вход по Email','Email sign-in');
+  body=i.manageEmail&&flow.currentEmail===undefined?<AuthStatus/>:
+   <EmailForm flow={flow} step={emailStep} back={chat||purchase?flow.backToMethods:undefined} google={flow.canRegister&&methods.google}/>;
  }else if(phase==='choose'){
   const remaining=quota&&new Intl.NumberFormat(language).format(Math.max(0,quota.registered_limit-quota.used));
   body=<>{purchase?<><p className="modal-copy">{t('Аккаунт нужен, чтобы сохранить кредиты, подписку и приобретённый контент.','An account keeps your credits, subscription and unlocked content saved.')}</p>
@@ -111,6 +127,15 @@ export function AuthFlow({flow,profile,methods,quota,bootstrapFailed,retryBootst
     </button>;
    })}</div>
    {chat&&<p className="modal-supporting">{t('Твоя история и доступы сохранятся.','Your story and access will be saved.')}</p>}</>;
+ }else if(phase==='switch'&&i.operation==='link'){
+  if(flow.canRegister)title=t('Аккаунт уже существует','An account already exists');
+  body=!flow.canRegister?<AuthStatus/>:(leaveBeforeNavigation:(next:()=>void)=>void)=><>
+   <p className="modal-copy">{t('Этот способ входа уже связан с другим аккаунтом. При входе в него текущая история и доступы не будут перенесены.',
+    'This sign-in method is already linked to another account. Your current history and access will not transfer if you sign in to it.')}</p>
+   <ConfirmAction busy={flow.busy} label={t('Войти в аккаунт','Sign in to your account')} onClick={()=>leaveBeforeNavigation(flow.switchAccount)}/>
+   {error&&<p role="alert" className="account-error">{error}</p>}
+   <div className="auth-secondary-actions"><button type="button" className="account-secondary" disabled={flow.busy} onClick={flow.cancel}>{t('Отмена','Cancel')}</button></div>
+  </>;
  }else if(phase==='switch'){
   title=t('Сменить аккаунт?','Switch account?');
   body=(leaveBeforeNavigation:(next:()=>void)=>void)=><><p className="modal-copy">{t('Для этого диалога нужен другой аккаунт. Выйти из текущего и войти через Telegram?','This conversation needs another account. Sign out and continue with Telegram?')}</p>
@@ -128,7 +153,7 @@ export function AuthFlow({flow,profile,methods,quota,bootstrapFailed,retryBootst
   body=<><ConfirmAction busy={flow.busy} label={t('Повторить','Retry')} onClick={phase==='failed'?flow.retry:retryBootstrap}/>
    {error&&<p className="account-error" role="alert">{error}</p>}</>;
  }else{
-  body=<div className="auth-status modal-supporting" role="status"><span className="loading-mark" aria-hidden="true"/>{t('Проверяем доступ…','Checking access…')}</div>;
+  body=<AuthStatus/>;
  }
  if(purchase)return <div className="auth-content modal-stack">{typeof body==='function'?body(next=>next()):body}
    {phase==='choose'&&<div className="auth-secondary-actions"><button type="button" className="account-secondary" disabled={flow.busy} onClick={flow.cancel}>{t('Отмена','Cancel')}</button></div>}
