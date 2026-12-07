@@ -9,6 +9,9 @@
 
   const screens = {
     home: ['/', 'Midnight Persona'],
+    homeEn: ['/en/', 'Midnight Persona'],
+    homeRu: ['/ru/', 'Midnight Persona'],
+    homeAr: ['/ar/', 'Midnight Persona'],
     characters: ['/#characters', 'Characters'],
     chats: ['/#chats', 'Chats'],
     terms: ['/terms', 'Terms'],
@@ -17,6 +20,7 @@
     aboutRu: ['/about/ru', 'About'],
     aboutAr: ['/about/ar', 'About']
   };
+  const homeScreens = new Map([['/', 'home'], ['/en', 'homeEn'], ['/ru', 'homeRu'], ['/ar', 'homeAr']]);
   const campaignKeys = new Set(['utm_source','utm_medium','utm_campaign','utm_term','utm_content',
     'utm_id','utm_source_platform','utm_creative_format','utm_marketing_tactic','gclid','gbraid','wbraid','yclid']);
   const sources = new Set(['google','yandex','bing','telegram','vk','facebook','instagram','youtube','newsletter']);
@@ -46,8 +50,9 @@
       if (legal && key === 'lang' && /^(ru|en|ar)$/.test(value)) continue;
       if (!campaignKeys.has(key)) return null;
     }
-    if (path === '/') {
-      return ({'': 'home', '#characters': 'characters', '#chats': 'chats'})[location.hash] || null;
+    if (homeScreens.has(path)) {
+      if (!location.hash) return homeScreens.get(path);
+      return ({'#characters': 'characters', '#chats': 'chats'})[location.hash] || null;
     }
     if (location.hash) return null;
     return ({'/terms': 'terms', '/privacy': 'privacy', '/about': 'about',
@@ -136,7 +141,7 @@
   let entry = screen() ? {...campaign(), referrer:cleanReferrer(document.referrer)} : {};
   // Private hash routes can return to the catalogue. An OAuth/payment callback
   // must finish its navigation without an overlay adding a history entry.
-  const canPromptAfterNavigation = Boolean(screen()) || (!location.search && location.pathname === '/' &&
+  const canPromptAfterNavigation = Boolean(screen()) || (!location.search && homeScreens.has(location.pathname.replace(/\/$/, '') || '/') &&
     /^#(?:chats\/[\w-]+|character\/\d+|profile)$/.test(location.hash));
   const remember = () => {
     try {
@@ -214,6 +219,7 @@
   });
   window.addEventListener('hashchange', sync);
   window.addEventListener('popstate', sync);
+  window.addEventListener('mp-home-path', sync);
   window.addEventListener('pagehide', stop);
   window.addEventListener('pageshow', sync);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', sync, {once:true});

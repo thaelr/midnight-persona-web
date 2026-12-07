@@ -3,6 +3,8 @@ import {AnimatePresence,motion,useReducedMotion,type Transition} from 'motion/re
 import {config,safeUrl} from './lib/config';
 import {isArabic,useCopy,type EnabledLanguage} from './lib/localization';
 import {Icon} from './components/Icons';
+import {HomeIntro, HomeLinks} from './components/PublicHome';
+import type {HomeLocale} from './homeCopy';
 import './welcome.css';
 
 export type WelcomeStep='invitation'|'language'|'consent';
@@ -67,6 +69,7 @@ function WelcomeName(){
 /** Presentation only: session, consent, language and routing stay in App. */
 export function WelcomeScreen({step,status,continuation,languages,language,busy,entering,enterAvailable,googleAvailable,telegramAvailable,emailAvailable,onOAuth,error,consentChecked,legalReady,onEnter,onEnterSettled,onLanguage,onConsent,onConsentChange,onPreview}:WelcomeScreenProps){
  const t=useCopy(),reduce=useReducedMotion()??false;
+ const homeLocale:HomeLocale=language==='ru'||language==='ar'?language:'en';
  const [glitching,setGlitching]=useState(false);
  const busyRef=useRef(false),timer=useRef<number|undefined>(undefined);
  useEffect(()=>()=>{if(timer.current!==undefined)window.clearTimeout(timer.current);},[]);
@@ -92,7 +95,7 @@ export function WelcomeScreen({step,status,continuation,languages,language,busy,
      {continuation.cancel&&<button type="button" className="text-button" onClick={continuation.cancel.run}>{continuation.cancel.label}</button>}
    </div>:status?<div className="welcome-status">{status}</div>:<AnimatePresence mode="wait" initial={false}>
     {step==='invitation'&&<motion.div key="invitation" initial={{opacity:0}} animate={{opacity:1,transition:enterTransition}} exit={{opacity:0,transition:exitTransition}} className="welcome-step invitation">
-     <WelcomeName/>
+     <HomeIntro locale={homeLocale} chooser={location.pathname==='/'}/>
      <button type="button" className={`enter ${glitching?'is-glitching':''}`} data-motion-press aria-busy={entering||glitching} disabled={!enterAvailable||busy||entering} aria-label={t('ENTER','ENTER')+' · '+t('Не хочу оставлять данные','Continue as a guest')} onClick={enter}><span className="enter-text">{t('ENTER','ENTER')}</span></button>
      {(googleAvailable||telegramAvailable||emailAvailable)&&<WelcomeMethods>
       {googleAvailable&&<button type="button" aria-label={t('Продолжить с Google','Continue with Google')} disabled={busy||entering} onClick={()=>onOAuth('google')}>{t('Google','Google')}</button>}
@@ -100,6 +103,7 @@ export function WelcomeScreen({step,status,continuation,languages,language,busy,
       {emailAvailable&&<button type="button" aria-label={t('Войти по Email','Sign in with email')} disabled={busy||entering} onClick={()=>onOAuth('email')}>{t('Email','Email')}</button>}
      </WelcomeMethods>}
      {!enterAvailable&&<button type="button" className="text-button preview-button" onClick={onPreview}>{t("Посмотреть интерфейс","Explore the interface")}<Icon name="arrow" size={16}/></button>}
+     <HomeLinks locale={homeLocale} activePath={location.pathname}/>
     </motion.div>}
     {step==='language'&&<motion.div key="language" initial={{opacity:0}} animate={{opacity:1,transition:enterTransition}} exit={{opacity:0,transition:exitTransition}} className="welcome-step language-step">
      <div className="language-options">{languages.map(l=><button key={l.locale} type="button" lang={l.locale} className="language-option" disabled={busy} aria-pressed={language===l.locale} onClick={()=>onLanguage(l.locale)}><span>{l.display_name}</span></button>)}</div>
