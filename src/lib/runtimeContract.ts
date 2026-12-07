@@ -68,7 +68,7 @@ function panel(v: Row) {
   const actions = v.actions;
   const validPosition = v.position === null || (Number.isInteger(v.position) &&
     Number(v.position) >= 1 && Number(v.position) <= Number(v.count));
-  return string(v.media_id) && nullable(v.photo_url) && boolean(v.unlocked) && (v.unlocked || v.photo_url === null) &&
+  return string(v.media_id) && optional(v.sku,string) && nullable(v.photo_url) && boolean(v.unlocked) && (v.unlocked || v.photo_url === null) &&
     string(v.scene_session_id) && Number.isInteger(v.count) && Number(v.count) >= 0 && validPosition &&
     record(actions) && ['previous', 'next', 'more'].every(key => boolean(actions[key])) &&
     optional(v.offer, o => record(o) && string(o.media_id) && string(o.sku) &&

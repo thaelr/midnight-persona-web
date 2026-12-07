@@ -1,7 +1,20 @@
 /* Chat media: the photo or video and its gallery navigation share one local frame. */
-.chat-media-frame{position:relative;inline-size:100%}
-.chat-photo-button{display:block;width:100%;padding:0;border:0;background:none}
-.chat-photo-button img{display:block;inline-size:100%;block-size:auto;border-radius:6px}
+.chat-media-frame{position:relative;inline-size:100%;aspect-ratio:1 / 1;border-radius:6px;overflow:hidden;isolation:isolate}
+.chat-photo-button{display:block;inline-size:100%;block-size:100%;padding:0;border:0;background:none}
+.chat-photo-layer{position:absolute;inset:0;display:block;pointer-events:none}
+.chat-photo-layer img,.chat-media-frame>.chat-video video{display:block;inline-size:100%;block-size:100%;object-fit:contain}
+.chat-media-frame>.chat-video{block-size:100%}
+.chat-photo-current>img{transition:filter 180ms var(--ease)}
+.chat-photo-current[data-dim]>img{filter:blur(4px) brightness(.85)}
+.chat-photo-current[data-motion]{animation:chat-photo-reveal 220ms var(--ease) both}
+.chat-photo-current[data-motion=first]{animation-duration:300ms}
+.chat-photo-wait{
+ position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;
+ color:var(--accent);animation:chat-photo-wait 1200ms ease-in-out infinite alternate
+}
+.chat-media-frame>.chat-photo-loading{position:absolute;inset:0;display:grid;place-items:center;text-align:center}
+@keyframes chat-photo-reveal{from{opacity:0;filter:blur(5px)}to{opacity:1;filter:blur(0)}}
+@keyframes chat-photo-wait{from{opacity:.4}to{opacity:1}}
 .chat-media-progress{position:absolute;inset-block-start:10px;inset-inline:10px;height:2px;z-index:1;background:var(--line-strong);overflow:hidden;pointer-events:none}
 .chat-media-progress span{display:block;width:100%;height:100%;background:var(--paper);transform-origin:left center;transition:transform 200ms var(--ease)}
 [dir=rtl] .chat-media-progress span{transform-origin:right center}
@@ -11,11 +24,15 @@
 .chat-media-nav .chat-media-nav-button{position:absolute;top:50%;transform:translateY(-50%);pointer-events:auto}
 .chat-media-nav-prev{inset-inline-start:10px}
 .chat-media-nav-next{inset-inline-end:10px}
-.chat-media-nav-button .chat-arrow{--open-arrow-border:0}
-.chat-media-nav-button:is(:hover,:focus-visible) .chat-arrow>[data-icon]{opacity:0}
-.chat-media-nav-button:is(:hover,:focus-visible) .detail-arrow-fill{opacity:1}
-.chat-media-nav-prev:is(:hover,:focus-visible) .detail-arrow-cutout{translate:-3px 0}
-.chat-media-nav-next:is(:hover,:focus-visible) .detail-arrow-cutout{translate:3px 0}
+.chat-photo-panel .chat-media-nav-button{
+ --press-scale:1;
+ transition:background var(--duration-feedback) var(--ease)
+}
+.chat-photo-panel .chat-media-nav-button:disabled{opacity:1}
+@media(hover:hover) and (pointer:fine){
+ .chat-media-nav-button:hover:not(:disabled){background:color-mix(in srgb,var(--bg) 74%,transparent)}
+}
+.chat-media-nav-button:active:not(:disabled){background:color-mix(in srgb,var(--bg) 85%,transparent)}
 .chat-media-actions {
  --panel-control-size:36px;
  --panel-row-padding-block:6px;
@@ -96,6 +113,9 @@
  .chat-media-actions{--panel-control-size:44px;--panel-row-padding-block:10px}
 }
 @media(prefers-reduced-motion:reduce){
+ .chat-photo-current[data-dim]>img{filter:none}
+ .chat-photo-current[data-motion],.chat-photo-wait{animation:none}
+ .chat-photo-current>img,.chat-photo-panel .chat-media-nav-button{transition:none}
  .panel-disclosure,.panel-action .command-row-arrow svg,.panel-subscriptions svg{transition:none}
  .panel-action:hover .command-row-arrow svg,.panel-action:hover .command-row-arrow svg:dir(rtl),
  .panel-subscriptions:hover svg,.panel-subscriptions:hover svg:dir(rtl){translate:none}

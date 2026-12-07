@@ -11,7 +11,7 @@ const reducedQuery='(prefers-reduced-motion: reduce)';
 const hoverQuery='(hover: hover)';
 const threshold=.6;
 
-export function MediaEye({variant,identity}:{variant:EyeVariant;identity:string}){
+export function MediaEye({variant,identity,forcedOpen=false}:{variant:EyeVariant;identity:string;forcedOpen?:boolean}){
  const {openedEyes}=useContext(MediaConfirmationContext)!;
  const svg=useRef<SVGSVGElement>(null);
  const maskId=useId();
@@ -40,7 +40,7 @@ export function MediaEye({variant,identity}:{variant:EyeVariant;identity:string}
   };
   const clearTimer=()=>{window.clearTimeout(timer);timer=undefined;};
   const stopWatching=()=>{clearTimer();observer?.disconnect();observer=undefined;};
-  const interactive=(open:boolean)=>{if(hover.matches&&!reduced.matches)show(Number(open));};
+  const interactive=(open:boolean)=>{if(hover.matches&&!reduced.matches)show(Number(forcedOpen||open));};
   const enter=()=>interactive(true);
   const leave=()=>interactive(row.matches(':focus-visible'));
   const focus=()=>interactive(row.matches(':hover,:focus-visible'));
@@ -48,6 +48,7 @@ export function MediaEye({variant,identity}:{variant:EyeVariant;identity:string}
   const sync=()=>{
    stopWatching();
    if(reduced.matches){show(1,true);return;}
+   if(forcedOpen){show(1);return;}
    if(hover.matches){show(Number(row.matches(':hover,:focus-visible')));return;}
    if(openedEyes.has(identity)){show(1,true);return;}
    show(0,true);
@@ -91,7 +92,7 @@ export function MediaEye({variant,identity}:{variant:EyeVariant;identity:string}
    reduced.removeEventListener('change',sync);
    document.removeEventListener('visibilitychange',sync);
   };
- },[identity,openedEyes,progress]);
+ },[identity,openedEyes,progress,forcedOpen]);
 
  return <svg ref={svg} className="panel-eye" data-eye={variant} viewBox={eye.viewBox} aria-hidden="true" focusable="false">
   <defs><mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="24" style={{maskType:'luminance'}}>

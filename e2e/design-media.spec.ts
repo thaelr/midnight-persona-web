@@ -108,7 +108,7 @@ test('server rights select the direct action, subscription branch or exhausted s
  const fixture=await media(context);
  for(const state of ['chatpass','midnight','videopass','full','midnight-pass','gift','exhausted'] as const){
   fixture.set(state);await page.goto('/#chats/chat1');await page.reload();const panel=page.locator('.chat-photo-panel').last();
-  await expect(panel.getByRole('button',{name:'More photos'})).toBeVisible();
+  await expect(panel.getByRole('button',{name:'Another photo'})).toBeVisible();
   const animate=panel.getByRole('button',{name:'Animate photo'});const initial=fixture.grants();
   if(state==='exhausted'){await expect(animate).toHaveCount(0);continue;}
   await animate.click();
@@ -134,7 +134,7 @@ test.describe('touch media eye',()=>{
   const eye=row.locator('[data-eye=video]');
   const aperture=eye.locator('mask path').first();
   const scrollAway=async()=>{
-   await page.getByRole('log').evaluate(log=>{log.scrollTop=0;});
+   await page.getByRole('log').press('Home');
    await expect(row).not.toBeInViewport();
   };
   await expect(eye).toBeAttached();
@@ -156,7 +156,7 @@ test.describe('touch media eye',()=>{
   await row.scrollIntoViewIfNeeded();
   await expect(aperture).toHaveAttribute('d',eyeMotion.eyePath.open,{timeout:500});
   const refreshed=page.waitForResponse(response=>new URL(response.url()).pathname==='/web/chats/chat1/media'&&response.ok());
-  await panel.getByRole('button',{name:'More photos'}).click();
+  await panel.getByRole('button',{name:'Another photo'}).click();
   await refreshed;
   await expect(aperture).toHaveAttribute('d',eyeMotion.eyePath.open,{timeout:500});
   await row.click();

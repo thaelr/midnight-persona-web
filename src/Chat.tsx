@@ -85,6 +85,13 @@ export function ChatView(props: ChatViewProps) {
   const [videoBusy,setVideoBusy]=useState<string|null>(null);
   const [selectedAction,setSelectedAction]=useState<string|null>(null);
   const submittedAction=useRef<string|null>(null);
+  const mediaIntent=useRef(0);
+  useEffect(()=>{
+    const cancelIntent=(event:KeyboardEvent)=>{if(event.key==='Escape')mediaIntent.current++;};
+    document.addEventListener('keydown',cancelIntent);
+    return ()=>document.removeEventListener('keydown',cancelIntent);
+  },[]);
+  const selectMediaAction=useCallback((key:string)=>{mediaIntent.current++;setSelectedAction(key);},[]);
   const clearMediaAction=useCallback((key?:string)=>{
     setSelectedAction(current=>!key||current===key?null:current);
   },[]);
@@ -158,7 +165,7 @@ export function ChatView(props: ChatViewProps) {
   const portrait = safeImage(portraitGallery[1] ?? portraitGallery[0]);
   const scene=current.sceneSessionId;
   const openedEyes=useMemo(()=>new Set<string>(),[chatCode,scene,storageScope]);
-  useLayoutEffect(()=>clearMediaAction(),[clearMediaAction,chatCode,scene,storageScope]);
+  useLayoutEffect(()=>{mediaIntent.current++;clearMediaAction();},[clearMediaAction,chatCode,scene,storageScope]);
 
   const inScene=(id:string|null|undefined)=>scene!==null&&id===scene;
   const visibleOutgoing = current.accessDenied?[]:current.outgoing.filter(o => inScene(o.scene_session_id)&&!o.matchedMessageId);
@@ -340,14 +347,16 @@ export function ChatView(props: ChatViewProps) {
   const chatBackButton=<button type="button" className="chat-back-button" aria-label={tr('Закрыть диалог','Close conversation')} onClick={onClose}><OpenArrow className="chat-arrow" direction="back"/></button>;
   return <MediaConfirmationContext.Provider value={{
     selected:selectedAction,pending:props.directPurchase?.chatCode===chatCode?submittedAction.current:null,
-    openedEyes,select:setSelectedAction,clear:clearMediaAction,
-    submit:(id,action)=>{submittedAction.current=id;clearMediaAction();action();},
+    openedEyes,revision:mediaIntent,select:selectMediaAction,clear:clearMediaAction,
+    submit:(id,action)=>{mediaIntent.current++;submittedAction.current=id;clearMediaAction();action();},
   }}><section className={`chat-shell ${chatCode ? 'chat-has-active' : ''}`} aria-label={tr('Чаты', 'Chats')}
    onClickCapture={event=>{
     if(!(event.target instanceof Element))return;
     const button=event.target.closest('button');
     if(button?.closest('.chat-media-actions,.chat-media-nav,.chat-media-nav-row'))scroll.holdPanel();
-    if(event.target.closest('button,a')&&!event.target.closest('[data-media-action]'))clearMediaAction();
+    if(event.target.closest('button,a')&&!event.target.closest('[data-media-action]')){
+      mediaIntent.current++;clearMediaAction();
+    }
    }}
    onKeyDown={event=>{
     if(event.key==='Escape'&&selectedAction&&!event.defaultPrevented){clearMediaAction();event.stopPropagation();}

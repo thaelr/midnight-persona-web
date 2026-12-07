@@ -1265,6 +1265,8 @@ export interface components {
         PhotoPanel: {
             /** Format: uuid */
             media_id: string;
+            /** @description SKU of the panel. May be absent from previously saved idempotent responses. */
+            sku?: string;
             /** Format: uri */
             photo_url: string | null;
             unlocked: boolean;

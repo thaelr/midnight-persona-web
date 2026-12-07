@@ -5,6 +5,11 @@ import {ApiError, createGateway} from '../src/lib/gateway';
 
 test('routes retain their method, prefix and discriminator boundaries', () => {
   const media = '/web/chats/c/media/p';
+  const legacyPanel={media_id:'p',photo_url:null,unlocked:false,scene_session_id:'s',
+    position:null,count:0,actions:{previous:false,next:false,more:true}};
+  assert.equal(valid(media + '/panel', legacyPanel), true);
+  assert.equal(valid(media + '/panel', {...legacyPanel,sku:'payment_media_2'}, 'POST'), true);
+  assert.equal(valid(media + '/panel', {...legacyPanel,sku:2}), false);
   const delivered = {delivery_id:'d', video_id:'v', status:'delivered', ready_at:null, access_path:'/v', video_url:'https://example.test/v'};
   assert.equal(valid(media + '/video', delivered, 'POST'), true);
   assert.equal(valid(media + '/video', delivered, 'GET'), false);
