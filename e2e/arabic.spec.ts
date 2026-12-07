@@ -33,7 +33,7 @@ test('Arabic selection survives a dictionary outage, legal navigation and login 
  await page.getByRole('button',{name:'Изменить язык'}).click();
  await page.getByRole('button',{name:'English',exact:true}).click();
  await expect(page.locator('html')).toHaveAttribute('lang','en');
- await expect(page.getByRole('heading',{name:'Who tonight?'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Who will it be tonight?'})).toBeVisible();
 });
 
 test('Arabic legal page labels the English edition and restores RTL on Back',async({context,page})=>{

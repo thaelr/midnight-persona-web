@@ -53,7 +53,7 @@ test('language links override stored preferences and the guest can still enter',
   }
   await page.getByRole('button',{name:entryCopy.en}).click();
   await expect.poll(()=>calls.guest).toBe(1);
-  await expect(page.getByRole('heading',{name:/^(?:Who tonight\?|Кто сегодня\?)$/})).toBeVisible();
+  await expect(page.getByRole('heading',{name:/^(?:Who will it be tonight\?|Кто сегодня\?)$/})).toBeVisible();
 });
 
 test('an existing session can open its chat directly under a language URL',async({page,context})=>{

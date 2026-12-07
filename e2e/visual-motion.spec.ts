@@ -387,7 +387,7 @@ test('motion: Intro finishes once, Ambient stays mounted and missing media revea
  expect([...new Set(files)]).toEqual([videoConfig.introVideo]);
  await intro.evaluate(node=>node.setAttribute('data-continuity','first'));
  release();
- await expect(page.getByRole('heading',{name:'Who tonight?'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Who will it be tonight?'})).toBeVisible();
  await expect(intro).toHaveAttribute('data-continuity','first');
  await bufferIntroToEnd(intro);
  await expect(ambient).toHaveAttribute('preload','auto');
