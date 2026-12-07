@@ -1,7 +1,7 @@
 /* Chat media: the photo or video and its gallery navigation share one local frame. */
-.chat-media-frame{position:relative;width:fit-content;max-inline-size:var(--chat-media-width,100%)}
+.chat-media-frame{position:relative;inline-size:100%}
 .chat-photo-button{display:block;width:100%;padding:0;border:0;background:none}
-.chat-photo-button img{display:block;width:auto;height:auto;max-width:100%;max-height:500px;object-fit:contain;border-radius:6px}
+.chat-photo-button img{display:block;inline-size:100%;block-size:auto;border-radius:6px}
 .chat-media-progress{position:absolute;inset-block-start:10px;inset-inline:10px;height:2px;z-index:1;background:var(--line-strong);overflow:hidden;pointer-events:none}
 .chat-media-progress span{display:block;width:100%;height:100%;background:var(--paper);transform-origin:left center;transition:transform 200ms var(--ease)}
 [dir=rtl] .chat-media-progress span{transform-origin:right center}
@@ -17,8 +17,9 @@
 .chat-media-nav-prev:is(:hover,:focus-visible) .detail-arrow-cutout{translate:-3px 0}
 .chat-media-nav-next:is(:hover,:focus-visible) .detail-arrow-cutout{translate:3px 0}
 .chat-media-actions {
- display:grid;gap:2px;inline-size:var(--panel-media-width,var(--chat-media-width,100%));
- max-inline-size:100%;min-inline-size:0;margin-block-start:var(--type-gap-story);
+ --panel-row-padding-block:6px;
+ display:grid;gap:2px;inline-size:100%;
+ max-inline-size:100%;min-inline-size:0;margin-block-start:var(--type-gap-heading);
 }
 .chat-media-actions:empty{display:none}
 .chat-photo-loading {
@@ -27,26 +28,31 @@
 }
 .panel-access,.panel-offers{display:grid;gap:2px;min-inline-size:0}
 .chat-media-actions :is(.panel-action,.popup-offer--inline){
- width:100%;min-width:0;min-block-size:36px;padding:8px 10px;
+ width:100%;min-width:0;min-block-size:36px;padding-block:var(--panel-row-padding-block);padding-inline:0;
  border:0;border-radius:6px;background:transparent;box-shadow:none;
  color:var(--type-color-secondary);text-align:start;overflow-wrap:anywhere;
- font-size:var(--type-supporting-size);line-height:var(--type-supporting-leading);
- font-weight:var(--type-supporting-weight);letter-spacing:var(--type-supporting-tracking)
+ font-size:var(--type-body-size);line-height:var(--type-body-leading);
+ font-weight:var(--type-body-weight);letter-spacing:var(--type-body-tracking)
 }
 .chat-media-actions .panel-action{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .chat-media-actions .panel-action[aria-expanded=true]{color:var(--paper)}
-.panel-offers{padding-inline-start:8px}
+.panel-offers{
+ padding-block-start:var(--type-gap-story);
+ padding-inline-start:var(--space-section)
+}
 .chat-media-actions .popup-offer--inline{column-gap:8px}
-.popup-offer--inline :is(.popup-offer-title,.popup-offer-price){
+.popup-offer--inline :is(.popup-offer-title,.popup-offer-price){font:inherit}
+.popup-offer--inline .popup-offer-price{color:var(--type-color-primary)}
+.popup-offer--inline .popup-offer-description{
  font-size:var(--type-supporting-size);line-height:var(--type-supporting-leading);
- font-weight:var(--type-supporting-weight);letter-spacing:var(--type-supporting-tracking)
+ font-weight:var(--type-supporting-weight);letter-spacing:var(--type-supporting-tracking);
+ color:color-mix(in srgb,var(--paper) 55%,transparent)
 }
-.popup-offer--inline .popup-offer-description,.popup-offer--inline .offer-price-savings{
+.popup-offer--inline .offer-price-savings{
  font-size:var(--type-metadata-size);line-height:var(--type-metadata-leading);
- font-weight:var(--type-metadata-weight);letter-spacing:var(--type-metadata-tracking)
+ font-weight:var(--type-metadata-weight);letter-spacing:var(--type-metadata-tracking);color:var(--accent)
 }
-.popup-offer--inline .offer-price-savings{color:var(--accent)}
-.popup-offer--inline .popup-offer-arrow{height:var(--type-supporting-leading)}
+.popup-offer--inline .popup-offer-arrow{height:var(--type-body-leading)}
 .popup-offer--inline:not(:has(>.popup-offer-arrow))>.popup-offer-price{grid-column:2 / -1}
 .panel-price{white-space:nowrap;color:var(--paper);font-variant-numeric:tabular-nums}
 .panel-disclosure{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows 200ms var(--ease),opacity 180ms var(--ease)}
@@ -54,23 +60,25 @@
 .panel-clip{min-height:0;overflow:hidden}
 .inline-media-action{position:relative;min-inline-size:0}
 .inline-media-action>button[data-confirming]>:not(.inline-media-confirmation,.popup-offer-description){visibility:hidden}
-.inline-media-confirmation{position:absolute;inset-block-start:8px;inset-inline:10px 44px;color:var(--accent)}
+.inline-media-confirmation{position:absolute;inset-block-start:var(--panel-row-padding-block);inset-inline:0 44px;color:var(--accent)}
 .inline-media-cancel{
  position:absolute;inset-block-start:0;inset-inline-end:0;display:grid;place-items:center;
  width:36px;min-block-size:36px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--accent)
 }
-.chat-media-actions button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.chat-media-actions :is(.panel-action,.popup-offer--inline,.inline-media-cancel):focus-visible{
+ outline:2px solid var(--accent);outline-offset:-2px
+}
 @media(hover:hover) and (pointer:fine){
- .chat-media-actions button:is(.panel-action,.popup-offer--inline,.inline-media-cancel):hover:not(:disabled){background:var(--surface-hover);color:var(--paper)}
+ .chat-media-actions :is(.panel-action,.popup-offer--inline,.inline-media-cancel):hover:not(:disabled),
+ .chat-media-actions .popup-offer--inline:hover:not(:disabled) .popup-offer-description{color:var(--type-color-primary)}
  .panel-action:hover .command-row-arrow svg,.panel-subscriptions:hover svg{translate:3px -3px}
  .panel-action:hover .command-row-arrow svg:dir(rtl),.panel-subscriptions:hover svg:dir(rtl){translate:-3px -3px}
 }
 .panel-action .command-row-arrow svg,.panel-subscriptions svg{transition:translate var(--duration-feedback) var(--ease)}
 @media(max-width:600px){
+ .chat-media-actions{--panel-row-padding-block:10px}
  .chat-media-actions :is(.panel-action,.popup-offer--inline,.inline-media-cancel){min-block-size:44px}
- .chat-media-actions :is(.panel-action,.popup-offer--inline){padding-block:12px}
  .inline-media-cancel{width:44px}
- .inline-media-confirmation{inset-block-start:12px}
 }
 @media(prefers-reduced-motion:reduce){
  .panel-disclosure,.panel-action .command-row-arrow svg,.panel-subscriptions svg{transition:none}

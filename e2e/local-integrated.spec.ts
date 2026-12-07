@@ -329,6 +329,7 @@ test('native Web opening and reset show only the active scene and retain acquire
   await expect(page.getByLabel('Quick replies').getByRole('button')).toHaveCount(3);
   const order=await log.locator('article').evaluateAll(items=>items.slice(0,3).map(item=>item.querySelector('img')?.getAttribute('src')??item.querySelector('p')?.textContent));
   expect(order).toEqual([exposition,path,greeting]);
+  await expect(log.locator('.chat-turn').filter({hasText:exposition}).locator('time')).toHaveCount(1);
  };
  await page.setViewportSize({width:390,height:720});
  await page.goto('/#characters');

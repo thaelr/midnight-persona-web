@@ -19,7 +19,7 @@ import {MediaConfirmationContext} from './components/InlineMediaAction';
 import type {PurchaseRequest} from './lib/purchaseAttempt';
 import type {Publication} from './lib/gateway';
 import { useCallback,useEffect,useLayoutEffect,useRef,useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent,ReactNode } from 'react';
 import type { Gateway } from './lib/gateway';
 import type { Character, Chat, Gallery, Message, VideoDelivery,VideoAvailability } from './lib/types';
 import './account.css';
@@ -56,6 +56,19 @@ const sceneModeLabels={
   ar:{fast:'خلّها أسخن',roleplay:'عش القصة'},
 };
 const openingOrder={exposition:0,photo:1,greeting:2};
+function ChatTurn({at,label,deferActions=false,children}:{
+  at:string;label:string;deferActions?:boolean;children:(target:HTMLDivElement|null|undefined)=>ReactNode;
+}){
+  const [actionsHost,setActionsHost]=useState<HTMLDivElement|null>(null);
+  return <div className="chat-turn">
+    <time className="chat-turn-time" dateTime={at}>{label}</time>
+    <div className="chat-turn-content">
+      {children(deferActions?actionsHost:undefined)}
+      {deferActions&&<div className="chat-media chat-turn-actions" ref={setActionsHost}/>}
+    </div>
+  </div>;
+}
+
 export function ChatView(props: ChatViewProps) {
   const { gateway, characters, chats, chatCode, onOpenChat, onClose, notify, onVideoStatus, onPurchase, onRefreshChats, language = 'ru', storageScope } = props;
   useEffect(()=>{onVideoStatus(null);return()=>onVideoStatus(null);},[chatCode,onVideoStatus]);
@@ -189,6 +202,19 @@ export function ChatView(props: ChatViewProps) {
     photoReplies.set(photo.id,reply);
     attachedReplies.add(reply.id);
   }
+  const turns:(typeof timeline)[]=[];
+  for(const item of timeline){
+    const group=turns.at(-1);
+    const previous=group?.at(-1);
+    if(item.kind==='message'&&previous?.kind==='message'){
+      const a=previous.message,b=item.message;
+      const sameOpening=a.opening_part&&b.opening_part&&a.scene_session_id===b.scene_session_id;
+      const sameReply=!a.opening_part&&!b.opening_part&&a.role==='assistant'&&b.role==='assistant'&&
+        a.scene_session_id&&a.scene_session_id===b.scene_session_id&&Number.isInteger(a.turn_no)&&a.turn_no===b.turn_no;
+      if(sameOpening||sameReply){group!.push(item);continue;}
+    }
+    turns.push([item]);
+  }
   const totalItems=timeline.length+visibleOutgoing.length;
   // Navigation and paired source photos may not have an independent gallery row.
   // Their temporary URL is usable only while the original panel is still authorized.
@@ -294,13 +320,13 @@ export function ChatView(props: ChatViewProps) {
   useEffect(()=>{setActivity('chat-pending',writer||resetBusy||!!videoBusy);return()=>setActivity('chat-pending',false);},[writer,resetBusy,videoBusy]);
   const clock = (date: string) => { try { return new Intl.DateTimeFormat(language, { hour: '2-digit', minute: '2-digit' }).format(new Date(date)); } catch { return ''; } };
 
-  function photoCard(mediaId:string,access:Gallery['media'][number]|undefined,photo:string|undefined,text:string|undefined,timestamp:string,openingPhoto=false){
+  function photoCard(mediaId:string,access:Gallery['media'][number]|undefined,photo:string|undefined,text:string|undefined,timestamp:string,openingPhoto=false,actionTarget?:HTMLDivElement|null){
     if(!chatCode)return null;
     const deliveries=access?.panel_id?sceneDeliveries.filter(d=>d.panel_id===access.panel_id):[];
     const key=JSON.stringify([chatCode,scene,access?.panel_id??mediaId,openingPhoto]);
     return <article key={key} className="chat-media"><PhotoPanelCard gateway={gateway} chatCode={chatCode}
       sceneSessionId={scene} mediaId={mediaId} anchor={access?.panel_media_id}
-      photoUrl={photo} openingPhoto={openingPhoto} text={text} timestamp={timestamp} timeLabel={clock(timestamp)} access={access} gallery={current.gallery}
+      photoUrl={photo} openingPhoto={openingPhoto} text={text} actionTarget={actionTarget} access={access} gallery={current.gallery}
       deliveries={deliveries} storageScope={storagePrefix} videoBusy={videoBusy!==null} onVideoStatus={onVideoStatus}
       onOpen={(id,url,source)=>{
         if(!galleryEntry(id,scene))setViewerExtras(old=>({...old,[id]:{id,url,createdAt:timestamp,ownerMediaId:mediaId,scene}}));
@@ -340,7 +366,7 @@ export function ChatView(props: ChatViewProps) {
         })}
       </div>
     </div>
-    {chatCode&&<div className="chat-main">
+    {chatCode&&<div className={isSystem?'chat-main':'chat-main chat-main-dialogue'}>
       {isSystem?<><header className="chat-header">{backButton}<div className="chat-title"><strong>Midnight Persona</strong><span>{tr('Новости и публикации','News and publications')}</span></div></header><SystemFeed gateway={gateway} initialPosts={props.publications??[]}/></>:<>
         <header className="chat-header chat-header-dialogue">
           {chatBackButton}
@@ -369,26 +395,42 @@ export function ChatView(props: ChatViewProps) {
             {current.windowed&&<button className="chat-history-more" onClick={()=>void loadHistory(chatCode,undefined,true)}>{tr("К последним сообщениям","Back to latest messages")}</button>}{current.nextBefore && <button className="chat-history-more" disabled={current.loading} onClick={() => void loadHistory(chatCode, current.nextBefore || undefined)}>{current.loading ? tr('Загружаем…', 'Loading…') : tr('Ранние сообщения ↑', 'Earlier messages ↑')}</button>}
             {!current.loaded && current.loading && <div className="chat-loading" role="status">{tr('Возвращаем вашу историю…', 'Loading your story…')}</div>}
             {current.loaded && !totalItems && <div className="chat-conversation-start"><span>✳</span><p>{tr('Ваша история начинается здесь.', 'Your story begins here.')}</p></div>}
-            {timeline.map(item => {
-              if(item.kind==='message'&&attachedReplies.has(item.message.id))return null;
-              if(item.kind==='video')return <article key={item.delivery.delivery_id} className="chat-media"><ChatVideo gateway={gateway} deliveryId={item.delivery.delivery_id}/><time dateTime={item.at}>{clock(item.at)}</time></article>;
-              if(item.kind==='message'&&item.message.media_kind==='video'&&item.message.video_delivery_id)return <article key={item.message.id} className="chat-media"><ChatVideo gateway={gateway} deliveryId={item.message.video_delivery_id}/>{item.message.text?.trim()&&<p className="chat-media-text" dir="auto">{item.message.role==='assistant'?<DialogueText text={item.message.text}/>:item.message.text}</p>}<time dateTime={item.at}>{clock(item.at)}</time></article>;
-              if(item.kind==='message'&&!item.message.opening_part&&!item.message.media_kind&&item.message.role==='assistant'){
-                const row=item.message,panels=panelsByReply.get(JSON.stringify([row.scene_session_id,row.id]));
-                if(panels)return panels.map((entry,index)=>photoCard(entry.media_id,entry,entry.unlocked?safeImage(entry.photo_url):undefined,index===0?row.text:undefined,row.created_at));
-              }
-              if (item.kind === 'message'&&!item.message.media_kind) return <article key={`m-${item.message.id}`} className={`chat-message chat-message-${item.message.role}`}><p dir="auto">{item.message.role==='assistant'?<DialogueText text={item.message.text}/>:item.message.text}</p><time dateTime={item.at}>{clock(item.at)}</time></article>;
-              const mediaId=item.kind==='message'?item.message.media_id!:item.media.id;
-              const access = galleryEntry(mediaId,item.kind==='message'?item.message.scene_session_id:item.media.sceneId);
-              const opening=item.kind==='message'&&item.message.opening_part==='photo';
-              const photo = opening?safeImage(item.message.photo_url):access?.unlocked?safeImage(access.photo_url):item.kind==='message'?safeImage(item.message.photo_url):undefined;
-              const reply=item.kind==='message'?photoReplies.get(item.message.id):undefined;
-              const timestamp=reply?.created_at??item.at;
-              return photoCard(mediaId,access,photo,reply?.text??(item.kind==='message'?item.message.text:undefined),timestamp,opening);
+            {turns.map(group=>{
+              const first=group[0];
+              const visible=group.filter(item=>item.kind!=='message'||!attachedReplies.has(item.message.id));
+              const message=first.kind==='message'?first.message:undefined;
+              const key=message?.opening_part?`opening-${message.scene_session_id??scene}`:first.kind==='message'?`m-${first.message.id}`:first.kind==='video'?first.delivery.delivery_id:first.media.id;
+              const deferActions=visible.length>1||Boolean(message&&
+                (panelsByReply.get(JSON.stringify([message.scene_session_id,message.id]))?.length??0)>1);
+              return <ChatTurn key={key} at={first.at} label={clock(first.at)} deferActions={deferActions}>
+                {actionTarget=>visible.map(item=>{
+                  if(item.kind==='video')return <article key={item.delivery.delivery_id} className="chat-media"><ChatVideo gateway={gateway} deliveryId={item.delivery.delivery_id}/></article>;
+                  if(item.kind==='message'&&item.message.media_kind==='video'&&item.message.video_delivery_id)return <article key={item.message.id} className="chat-media">
+                    <ChatVideo gateway={gateway} deliveryId={item.message.video_delivery_id}/>
+                    {item.message.text?.trim()&&<p className="chat-media-text" dir="auto"><DialogueText text={item.message.text}/></p>}
+                  </article>;
+                  if(item.kind==='message'&&!item.message.opening_part&&!item.message.media_kind&&item.message.role==='assistant'){
+                    const row=item.message,panels=panelsByReply.get(JSON.stringify([row.scene_session_id,row.id]));
+                    if(panels)return panels.map((entry,index)=>photoCard(entry.media_id,entry,entry.unlocked?safeImage(entry.photo_url):undefined,index===0?row.text:undefined,row.created_at,false,actionTarget));
+                  }
+                  if(item.kind==='message'&&!item.message.media_kind)return <article key={`m-${item.message.id}`} className={`chat-message chat-message-${item.message.role}`}>
+                    <p className={item.message.opening_part==='exposition'?'chat-exposition':undefined} dir="auto"><DialogueText text={item.message.text}/></p>
+                  </article>;
+                  const mediaId=item.kind==='message'?item.message.media_id!:item.media.id;
+                  const access=galleryEntry(mediaId,item.kind==='message'?item.message.scene_session_id:item.media.sceneId);
+                  const opening=item.kind==='message'&&item.message.opening_part==='photo';
+                  const photo=opening?safeImage(item.message.photo_url):access?.unlocked?safeImage(access.photo_url):item.kind==='message'?safeImage(item.message.photo_url):undefined;
+                  const reply=item.kind==='message'?photoReplies.get(item.message.id):undefined;
+                  return photoCard(mediaId,access,photo,reply?.text??(item.kind==='message'?item.message.text:undefined),reply?.created_at??item.at,opening,actionTarget);
+                })}
+              </ChatTurn>;
             })}
-            {visibleOutgoing.map(item => <article key={item.id} className="chat-message chat-message-user chat-outgoing">
-              {!item.matchedMessageId && <p dir="auto">{item.text}</p>}<div className="chat-send-state"><time dateTime={item.createdAt}>{clock(item.createdAt)}</time><span>{item.status === 'failed' ? tr('Отправка не подтверждена', 'Delivery unconfirmed') : item.status === 'sending' ? tr('Отправляем…', 'Sending…') : tr('Доставляется', 'Delivering')}</span>{item.status === 'failed' && !resetPending && <button onClick={() => void transmit(chatCode, item)}>{tr('Повторить', 'Retry')}</button>}</div>
-            </article>)}
+            {visibleOutgoing.map(item=><ChatTurn key={item.id} at={item.createdAt} label={clock(item.createdAt)}>
+              {()=> <article className="chat-message chat-message-user chat-outgoing">
+                <p dir="auto"><DialogueText text={item.text}/></p>
+                <div className="chat-send-state"><span>{item.status === 'failed' ? tr('Отправка не подтверждена', 'Delivery unconfirmed') : item.status === 'sending' ? tr('Отправляем…', 'Sending…') : tr('Доставляется', 'Delivering')}</span>{item.status === 'failed' && !resetPending && <button onClick={() => void transmit(chatCode, item)}>{tr('Повторить', 'Retry')}</button>}</div>
+              </article>}
+            </ChatTurn>)}
             {writer && <div className="chat-typing" role="status" aria-label={tr('Персонаж печатает', 'Character is typing')}><i /><i /><i /></div>}
           </div>
         </div>
@@ -397,7 +439,7 @@ export function ChatView(props: ChatViewProps) {
           {newMessages && <button className="chat-new-messages" onClick={() => { historyRef.current?.scrollTo({ top: historyRef.current.scrollHeight, behavior: 'smooth' }); nearBottom.current = true; setNewMessages(false); }}>{tr('Новые сообщения ↓', 'New messages ↓')}</button>}
           {current.loaded&&!!current.quick?.options.length && inScene(current.quick.scene_session_id) && <div className="chat-quick-replies" aria-label={tr('Быстрые ответы', 'Quick replies')}>{current.quick.options.map((reply, index) => {
             const text = typeof reply === 'string' ? reply : reply.reply_text;
-            return <button key={`${current.quick!.turn_no}-${index}`} dir="auto" disabled={resetPending} onClick={() => send(text)}>{text}</button>;
+            return <button key={`${current.quick!.turn_no}-${index}`} dir="auto" disabled={resetPending} onClick={() => send(text)}><DialogueText text={text}/></button>;
           })}</div>}
           <form className="chat-composer" onSubmit={submit}>
             <label className="chat-composer-label"><span className="chat-sr-only">{tr('Твоё сообщение', 'Your message')}</span><textarea dir="auto" ref={composerRef} value={draft} rows={1} maxLength={4000} placeholder={tr('Напиши что-нибудь…', 'Say something…')} onChange={e => { changeDraft(e.target.value); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(e.target.scrollHeight, 132)}px`; }} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia('(pointer: fine)').matches) { e.preventDefault(); send(draft); } }} /></label>

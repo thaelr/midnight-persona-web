@@ -40,8 +40,6 @@ button.popup-offer {
  font-weight:var(--type-supporting-weight);letter-spacing:var(--type-supporting-tracking);color:var(--type-color-secondary)
 }
 
-button.popup-offer--inline {padding-block:12px}
-
 .popup-offer-title {
   grid-area:1 / 1;
   min-width:0;
@@ -90,7 +88,7 @@ button.popup-offer--inline {padding-block:12px}
 }
 
 @media (hover:hover) and (pointer:fine) {
-  .command-row:hover:not(:disabled):not(:has(input:disabled)) {background:var(--surface-hover)}
+  .command-row:hover:not(:disabled):not(:has(input:disabled)):not(:where(.popup-offer--inline)) {background:var(--surface-hover)}
   .command-row:hover:not(:disabled) .command-row-arrow svg {transform:translate(3px,-3px)}
 }
 

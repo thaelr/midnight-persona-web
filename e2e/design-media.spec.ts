@@ -172,41 +172,41 @@ test('chat pairs adjacent photos only with replies in the same turn',async({cont
    message(3,2,'*She gestures* This belongs with the photo'),
    {...message(4,3,''),media_kind:'photo',media_id:photos[1],photo_url:picture(photos[1])},
    message(5,4,'This starts a different turn'),
-  ],next_before:null,event_cursor:'1',quick_replies:{scene_session_id:'scene1',turn_no:4,options:['Short reply',longReply]},
+  ],next_before:null,event_cursor:'1',quick_replies:{scene_session_id:'scene1',turn_no:4,options:['*I pause* Short reply',longReply]},
  }}));
  await page.setViewportSize({width:390,height:800});
  await page.goto('/#chats/chat1');
  const log=page.getByRole('log'),panel=log.locator('.chat-photo-panel').first();
- const caption=panel.getByText('This belongs with the photo');
- const user=log.getByText('My reply'),assistant=log.locator('.chat-message-assistant p').filter({hasText:'Before the photo'});
+ const caption=panel.locator('p.chat-media-text');
+ const user=log.locator('.chat-message-user p').filter({hasText:'My reply'}),assistant=log.locator('.chat-message-assistant p').filter({hasText:'Before the photo'});
  await expect(caption).toBeVisible();
  await expect(panel.locator('.chat-dialogue-action')).toHaveText('She gestures');
  await expect(assistant.locator('.chat-dialogue-action')).toHaveText(['She looks up','She smiles']);
- expect(await assistant.textContent()).toBe('She looks up Before the photo. She smiles Hello!\n\n*unfinished');
- await expect(assistant.locator('.chat-dialogue-action').first()).toHaveCSS('font-style','normal');
+ await expect(assistant.locator('.chat-dialogue-paragraph')).toHaveText([
+  'She looks up Before the photo. She smiles Hello!', '*unfinished',
+ ]);
+ await expect(assistant.locator('.chat-dialogue-action').first()).toHaveCSS('font-style','oblique 10deg');
  await expect(log.locator('article').filter({hasText:'This starts a different turn'})).toHaveClass(/chat-message-assistant/);
- await expect(panel.locator('time')).toHaveAttribute('datetime',at(3));
- await expect(log.locator('.chat-photo-panel').last().locator('time')).toHaveAttribute('datetime',at(4));
+ const photoTurn=log.locator('.chat-turn').filter({hasText:'This belongs with the photo'});
+ await expect(photoTurn.locator('time')).toHaveCount(1);
+ await expect(photoTurn.locator('time')).toHaveAttribute('datetime',at(2));
+ await expect(log.locator('.chat-turn').filter({hasText:'This starts a different turn'}).locator('time')).toHaveAttribute('datetime',at(5));
  for(const body of [user,assistant,caption]){
   await expect(body).toHaveCSS('font-family',/^Manrope/);
-  await expect(body).toHaveCSS('font-size','14px');
-  await expect(body).toHaveCSS('line-height','20px');
-  await expect(body).toHaveCSS('font-weight','400');
+  await expect(body).toHaveCSS('font-size','16px');
+  await expect(body).toHaveCSS('line-height','24px');
+  await expect(body).toHaveCSS('font-weight','500');
   await expect(body).toHaveCSS('color','rgb(240, 234, 244)');
  }
  await expect(user.locator('..')).toHaveCSS('border-top-width','0px');
  await expect(user.locator('..')).toHaveCSS('padding-top','0px');
  expect((await user.boundingBox())!.x).toBeGreaterThan((await assistant.boundingBox())!.x);
- await expect.poll(()=>panel.evaluate(el=>{
-  const rect=(selector:string)=>el.querySelector(selector)!.getBoundingClientRect();
-  const photo=rect('.chat-media-frame'),text=rect('p.chat-media-text'),time=rect('time'),more=rect('.chat-media-actions');
-  return [Math.round(text.top-photo.bottom),Math.round(time.top-text.bottom),Math.round(more.top-time.bottom)];
- })).toEqual([12,4,8]);
  const replies=page.getByLabel('Quick replies');
- const short=replies.getByRole('button',{name:'Short reply'});
+ const short=replies.getByRole('button',{name:'I pause Short reply'});
+ await expect(short.locator('.chat-dialogue-action')).toHaveText('I pause');
  const long=replies.getByRole('button',{name:longReply,exact:true});
- await expect(short).toHaveCSS('font-size','14px');
- await expect(long).toHaveCSS('line-height','20px');
+ await expect(short).toHaveCSS('font-size','16px');
+ await expect(long).toHaveCSS('line-height','24px');
  await expect(long).toHaveCSS('border-top-width','0px');
  expect((await long.boundingBox())!.height).toBeGreaterThan((await short.boundingBox())!.height);
  expect(await replies.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
