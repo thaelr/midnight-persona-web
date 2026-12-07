@@ -4,6 +4,7 @@ import {queryClient,serverKey,ServerContext} from './lib/queries';
 import {ErrorBoundary} from './components/ErrorBoundary';
 import {errorText,useAccountSession} from './lib/useAccountSession';
 import {useChatTransition} from './lib/useChatTransition';
+import type {ChatScrollPositions} from './lib/useChatScroll';
 import {usePurchaseRecovery} from './lib/usePurchaseRecovery';
 import {legalDocumentsReady} from './legal/content';
 import {lazy,Suspense,type ReactNode} from 'react';
@@ -14,7 +15,8 @@ import type {TurnLimitDetails} from './lib/runtimeContract';
 import {WelcomeScreen,type WelcomeContinuation} from './WelcomeScreen';
 import {LocalizationProvider,setDocumentLanguage,useCopy,useLocalization} from './lib/localization';
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {shortTransition} from './lib/motion';
+import {reducedTransition,shortTransition} from './lib/motion';
+import type {NotificationKind,Notify} from './lib/notifications';
 import {AnimatePresence,LayoutGroup,MotionConfig,motion,type Transition} from 'motion/react';
 import {config,safeUrl} from './lib/config';
 import {readTopupView,type PurchaseRequest} from './lib/purchaseAttempt';
@@ -34,9 +36,26 @@ const ProfileView=lazy(()=>import('./Account').then(m=>({default:m.ProfileView})
 const PurchaseSheet=lazy(()=>import('./components/PurchaseFlowSheet').then(m=>({default:m.PurchaseFlowSheet})));
 const gateway:Gateway=createGateway(getToken);
 export function App(){return <QueryClientProvider client={queryClient}><LocalizationProvider gateway={gateway}><AppContent/></LocalizationProvider></QueryClientProvider>;}
+const notificationDuration={confirmation:3000,info:5000,error:6000} as const;
+type Notification={id:number;message:string;kind:NotificationKind;expiresAt?:number};
+
+function NotificationMessage({message,id,needsAction,reduceMotion,onShown,onDismiss,dismissLabel}:{
+ message:string;id?:number;needsAction:boolean;reduceMotion:boolean;
+ onShown:(id:number)=>void;onDismiss:(id:number)=>void;dismissLabel:string;
+}){
+ useEffect(()=>{if(id!==undefined)onShown(id);},[id,onShown]);
+ return <motion.div className="notification-dialog" role="status" aria-atomic="true"
+  initial={{opacity:0}} animate={{opacity:1,transition:reduceMotion?reducedTransition:{duration:.18}}}
+  exit={{opacity:0,transition:reduceMotion?reducedTransition:{duration:.3}}}>
+  <Icon name="spark" size={12}/>
+  <p dir="auto">{message}</p>
+  {needsAction&&id!==undefined&&<button type="button" className="icon-button" aria-label={dismissLabel} onClick={()=>onDismiss(id)}><Icon name="close"/></button>}
+ </motion.div>;
+}
+
 function AppContent(){
  const t=useCopy();const {language,setLanguage,languages}=useLocalization();
- const [preview,setPreview]=useState(new URLSearchParams(location.search).get('preview')==='1');const [sheet,setSheet]=useState<'vote'|'support'|null>(null),[purchase,setPurchase]=useState<PurchaseRequest|null>(null),[notifications,setNotifications]=useState<string[]>([]),[videoStatus,setVideoStatus]=useState<string|null>(null),[otherDialog,setOtherDialog]=useState(false);
+ const [preview,setPreview]=useState(new URLSearchParams(location.search).get('preview')==='1');const [sheet,setSheet]=useState<'vote'|'support'|null>(null),[purchase,setPurchase]=useState<PurchaseRequest|null>(null),[notification,setNotification]=useState<Notification|null>(null),[videoStatus,setVideoStatus]=useState<string|null>(null),[otherDialog,setOtherDialog]=useState(false);
  const [commerce,setCommerce]=useState<{view:'access'|'subscriptions';chatCode?:string;panel?:PanelSubscription[]}|null>(null);
  const [directPurchase,setDirectPurchase]=useState<PurchaseRequest|null>(null);
  const directRef=useRef<PurchaseRequest|null>(null);
@@ -45,10 +64,31 @@ function AppContent(){
  const [registrationQuota,setRegistrationQuota]=useState<TurnLimitDetails>();
  const [postRegistrationOffer,setPostRegistrationOffer]=useState<{code:string;id:string}|null>(null);
  const startKey=useRef<Record<number,string>>({});
+ const chatPositions:ChatScrollPositions=useRef({});
  const resetPrivateUI=useCallback(()=>{
-   setPurchase(null);setCommerce(null);setDirectPurchase(null);directRef.current=null;setNotifications([]);setVideoStatus(null);setSheet(null);setRegistrationQuota(undefined);setPostRegistrationOffer(null);setResumedPosition(null);startKey.current={};
+   chatPositions.current={};
+   setPurchase(null);setCommerce(null);setDirectPurchase(null);directRef.current=null;setNotification(null);setVideoStatus(null);setSheet(null);setRegistrationQuota(undefined);setPostRegistrationOffer(null);setResumedPosition(null);startKey.current={};
  },[]);
- const notify=useCallback((message:string)=>setNotifications(q=>q.includes(message)?q:[...q.slice(-19),message]),[]);
+ const notificationSequence=useRef(0);
+ const notify:Notify=useCallback((message,kind='info')=>{
+   const id=++notificationSequence.current;
+   setNotification(current=>{
+     if(current?.kind==='action'&&kind!=='action')return current;
+     if(current?.message===message&&current.kind===kind)return current;
+     return {id,message,kind};
+   });
+ },[]);
+ const markNotificationShown=useCallback((id:number)=>{
+   const now=Date.now();
+   setNotification(current=>current?.id===id&&current.kind!=='action'&&current.expiresAt===undefined
+     ?{...current,expiresAt:now+notificationDuration[current.kind]}:current);
+ },[]);
+ const dismissNotification=useCallback((id:number)=>setNotification(current=>current?.id===id?null:current),[]);
+ useEffect(()=>{
+   if(!notification?.expiresAt)return;
+   const timer=window.setTimeout(()=>dismissNotification(notification.id),notification.expiresAt-Date.now());
+   return ()=>window.clearTimeout(timer);
+ },[notification,dismissNotification]);
  const account=useAccountSession(gateway,resetPrivateUI,notify);
  const {signedIn,profile,ready,profileReady,owner,isCurrentAccount,updateCurrentProfile,refreshProfile,
    booting,welcome,logout,chooseLanguage,restartBootstrap}=account;
@@ -89,7 +129,7 @@ function AppContent(){
  const characters=ready?characterQuery.data?.characters??[]:[],chats=ready?chatQuery.data?.chats??[]:[],publications=ready?publicationQuery.data?.pages.flatMap(p=>p.posts)??[]:[];
  const loading=characterQuery.isLoading,dataError=characterQuery.isError?errorText(characterQuery.error,t):null;
  useLayoutEffect(()=>{setDocumentLanguage(language);},[language]);
- useEffect(()=>{const update=()=>setOtherDialog(Boolean(document.querySelector('[role="dialog"]:not(.notification-dialog),dialog[open]')));const observer=new MutationObserver(update);observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['open']});return()=>observer.disconnect();},[]);
+ useEffect(()=>{const update=()=>setOtherDialog(Boolean(document.querySelector('[role="dialog"],dialog[open]')));update();const observer=new MutationObserver(update);observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['open']});return()=>observer.disconnect();},[]);
  useEffect(()=>{const viewport=window.visualViewport;if(!viewport)return;const update=()=>document.documentElement.style.setProperty('--viewport-height',`${viewport.height}px`);update();viewport.addEventListener('resize',update);return()=>viewport.removeEventListener('resize',update);},[]);
  const wakeConversation=useRef<(()=>void)|null>(null);
  const refreshPurchase=()=>{wakeConversation.current?.();void load();void refreshProfile();};
@@ -131,7 +171,7 @@ function AppContent(){
    const request=directRef.current;directRef.current=null;setDirectPurchase(null);
    if(!fallback)refreshPurchase();
    if(fallback&&request&&isCurrentAccount()&&(!request.chatCode||route.chat===request.chatCode)){
-     if(message)notify(message);
+     if(message)notify(message,'error');
      setPurchase(request);
    }
  };
@@ -157,7 +197,7 @@ function AppContent(){
      }
      await load();
      if(isCurrentAccount())nav(`chats/${result.chat.chat_code}`);
-   }catch(error){if(isCurrentAccount())notify(errorText(error,t));}
+   }catch(error){if(isCurrentAccount())notify(errorText(error,t),'error');}
  };
  const full=Boolean((route.character&&characters.some(c=>c?.character_i===route.character))||route.chat);const legalReady=legalDocumentsReady(language);
  const status=!profileReady&&!welcome.entering?(booting?<div className="entry-loading" role="status"><div className="loading-mark"/>{t("Возвращаемся к твоей истории…","Getting back to your story…")}</div>:signedIn?<div className="welcome-recovery"><h2>{t("Восстанавливаем доступ","Restoring access")}</h2><p>{t("Сессия сохранена. Попробуй снова через некоторое время.","Your session is saved. Try again shortly.")}</p><button className="button secondary" onClick={restartBootstrap}>{t("Повторить","Retry")}</button><button className="text-button" onClick={()=>void logout()}>{t("Выйти","Sign out")}</button></div>:null):null;
@@ -198,6 +238,13 @@ function AppContent(){
        <button type="button" className="text-button" onClick={flow.cancel}>{cancel.label}</button></>);
    }
  }
+ const notificationInChat=ready&&route.section==='chats'&&Boolean(route.chat);
+ const visibleNotification=!sheet&&!activePurchase&&!commerce&&!otherDialog?(notification?.message??videoStatus):null;
+ const notificationView=<AnimatePresence mode="wait">
+  {visibleNotification&&<NotificationMessage key={notification?.id??'video-status'} id={notification?.id}
+   message={visibleNotification} needsAction={notification?.kind==='action'} reduceMotion={Boolean(reduceMotion)}
+   onShown={markNotificationShown} onDismiss={dismissNotification} dismissLabel={t("Закрыть уведомление","Dismiss notification")}/>}
+ </AnimatePresence>;
  const content=flow.blocked?blockedEntry:<Suspense fallback={<div className="entry-loading" role="status">…</div>}><div className={`app ${entered?'entered':''} ${full?'immersive':''} ${route.chat?'in-chat':''}`} data-chat-transition={transitioning?'true':undefined} inert={transitioning}>
  <AnimatePresence mode="wait" initial={false}>
  {!entered&&<motion.div key="welcome" initial={{opacity:0}} animate={{opacity:1,transition:welcomeEnter}} exit={{opacity:0,transition:welcomeExit}}>
@@ -206,7 +253,7 @@ function AppContent(){
  {entered&&<motion.div key="catalog" initial={{opacity:0}} animate={{opacity:1,transition:catalogEnter}} exit={{opacity:0,transition:welcomeExit}}>
 <BrandHeader language={language} languages={languages} onLanguage={l=>{if(profile)void chooseLanguage(l);else setLanguage(l);}} onHome={()=>nav('characters')}/>
  {preview&&!ready&&<div className="preview-banner"><span><span className="status-dot"/>{t("Предпросмотр интерфейса · сервис не подключён","Interface preview · service is not connected")}</span><button onClick={()=>setPreview(false)}>{t("Ко входу","Back to sign-in")}</button></div>}
- <LayoutGroup><main className={`app-content ${route.section} ${route.chat?'chat-open':''}`}><div hidden={route.section!=='characters'} className="view-container"><ErrorBoundary feature="catalog" locale={language}><Characters characters={characters} language={language} selected={route.character} onSelect={id=>nav(`character/${id}`)} onBack={()=>nav('characters')} onStart={start} onVote={()=>setSheet('vote')} loading={loading} error={dataError} onRetry={()=>void load()} offline={!ready} gateway={gateway}/></ErrorBoundary></div>{ready&&route.section==='chats'?<div hidden={false} className="view-container"><ErrorBoundary feature="chat" locale={language}><Suspense fallback={<div role="status" className="entry-loading">…</div>}><ChatView onWakeRef={wakeConversation} onCommerce={openCommerce} directPurchase={directPurchase} resumedPosition={resumedPosition} onRegisterFromChat={registerFromChat} showOffersAfterRegistration={postRegistrationOffer?.code===route.chat?postRegistrationOffer?.id:undefined} key={`${config.apiBaseUrl}:${profile!.user_id}`} storageScope={`${config.apiBaseUrl}:${profile!.user_id}`} gateway={gateway} characters={characters} chats={chats} chatCode={route.section==='chats'?route.chat:null} language={language} onOpenChat={code=>nav(`chats/${code}`)} onExplore={()=>nav('characters')} onLanguage={chooseLanguage} onClose={()=>nav('chats')} notify={notify} onVideoStatus={setVideoStatus} onPurchase={openPurchase} onRefreshChats={refreshChats} publications={publications}/></Suspense></ErrorBoundary></div>:route.section==='chats'&&<section className="chat-sidebar"><header className="section-heading"><h1>{t('Твои чаты','Your chats')}</h1></header><div className="chat-preview-empty"><p>{t('Здесь пока тихо.','It’s quiet here.')}</p><button className="text-button" onClick={()=>nav('characters')}>{t('Выбрать персонажа','Pick a character')} <Icon name="arrow" size={16}/></button></div></section>}{route.section==='profile'&&(ready&&profile?<ErrorBoundary feature="profile" locale={language}><Suspense fallback={<div role="status" className="entry-loading">…</div>}><ProfileView onCommerce={()=>openCommerce()} identity={account.identity} methods={authMethods} onLogout={()=>void logout()} key={`${config.apiBaseUrl}:${profile.user_id}`} gateway={gateway} profile={profile} onProfile={updateCurrentProfile} notify={notify} onAuthMethods={flow.profileMethods} language={language} onLinked={restartBootstrap}/></Suspense></ErrorBoundary>:<section className="offline-profile"><span className="eyebrow">{t("ТВОЯ СТОРОНА ИСТОРИИ","YOUR SIDE OF THE STORY")}</span><h1>{t("Профиль","Profile")}<span className="accent-dot">.</span></h1><div className="profile-avatar"><Icon name="profile" size={44}/></div><h2>{t("Давай познакомимся","Let’s get to know you")}</h2><p>{t("Войди, чтобы сохранить своё имя, историю и настройки.","Sign in to save your name, history and preferences.")}</p><button className="button primary" onClick={()=>setPreview(false)}>{t("Перейти ко входу","Go to sign-in")}<Icon name="arrow"/></button><div className="offline-profile-settings"><button onClick={()=>setLanguage(languages[(languages.findIndex(x=>x.locale===language)+1)%languages.length]?.locale??language)}><Icon name="globe"/><span>{t("Язык","Language")}</span><b>{languages.find(l=>l.locale===language)?.display_name??language}</b></button><button onClick={()=>setSheet('support')}><Icon name="chat"/><span>{t("Поддержка","Support")}</span><Icon name="arrow"/></button></div></section>)}</main><AnimatePresence initial={false}>{!full&&<motion.nav initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} transition={shortTransition} className="main-nav" aria-label={t("Главное меню","Main navigation")}>{(['characters','chats','profile'] as const).map((tab,i)=><button key={tab} onClick={()=>nav(tab)} className={route.section===tab?'active':''} aria-current={route.section===tab?'page':undefined}><span className="underline-reveal">{[t('Персонажи','Characters'),t('Чаты','Chats'),t('Профиль','Profile')][i]}</span>{route.section===tab&&<motion.span className="nav-indicator" layoutId="nav-indicator" aria-hidden="true"><Icon name="spark" size={12}/></motion.span>}</button>)}</motion.nav>}</AnimatePresence></LayoutGroup></motion.div>}</AnimatePresence>
+ <LayoutGroup><main className={`app-content ${route.section} ${route.chat?'chat-open':''}`}><div hidden={route.section!=='characters'} className="view-container"><ErrorBoundary feature="catalog" locale={language}><Characters characters={characters} language={language} selected={route.character} onSelect={id=>nav(`character/${id}`)} onBack={()=>nav('characters')} onStart={start} onVote={()=>setSheet('vote')} loading={loading} error={dataError} onRetry={()=>void load()} offline={!ready} gateway={gateway}/></ErrorBoundary></div>{ready&&route.section==='chats'?<div hidden={false} className="view-container"><ErrorBoundary feature="chat" locale={language}><Suspense fallback={<div role="status" className="entry-loading">…</div>}><ChatView scrollPositions={chatPositions} onWakeRef={wakeConversation} onCommerce={openCommerce} directPurchase={directPurchase} resumedPosition={resumedPosition} onRegisterFromChat={registerFromChat} showOffersAfterRegistration={postRegistrationOffer?.code===route.chat?postRegistrationOffer?.id:undefined} key={`${config.apiBaseUrl}:${profile!.user_id}`} storageScope={`${config.apiBaseUrl}:${profile!.user_id}`} gateway={gateway} characters={characters} chats={chats} chatCode={route.section==='chats'?route.chat:null} language={language} onOpenChat={code=>nav(`chats/${code}`)} onExplore={()=>nav('characters')} onLanguage={chooseLanguage} onClose={()=>nav('chats')} notify={notify} notification={notificationInChat?notificationView:undefined} onVideoStatus={setVideoStatus} onPurchase={openPurchase} onRefreshChats={refreshChats} publications={publications}/></Suspense></ErrorBoundary></div>:route.section==='chats'&&<section className="chat-sidebar"><header className="section-heading"><h1>{t('Твои чаты','Your chats')}</h1></header><div className="chat-preview-empty"><p>{t('Здесь пока тихо.','It’s quiet here.')}</p><button className="text-button" onClick={()=>nav('characters')}>{t('Выбрать персонажа','Pick a character')} <Icon name="arrow" size={16}/></button></div></section>}{route.section==='profile'&&(ready&&profile?<ErrorBoundary feature="profile" locale={language}><Suspense fallback={<div role="status" className="entry-loading">…</div>}><ProfileView onCommerce={()=>openCommerce()} identity={account.identity} methods={authMethods} onLogout={()=>void logout()} key={`${config.apiBaseUrl}:${profile.user_id}`} gateway={gateway} profile={profile} onProfile={updateCurrentProfile} notify={notify} onAuthMethods={flow.profileMethods} language={language} onLinked={restartBootstrap}/></Suspense></ErrorBoundary>:<section className="offline-profile"><span className="eyebrow">{t("ТВОЯ СТОРОНА ИСТОРИИ","YOUR SIDE OF THE STORY")}</span><h1>{t("Профиль","Profile")}<span className="accent-dot">.</span></h1><div className="profile-avatar"><Icon name="profile" size={44}/></div><h2>{t("Давай познакомимся","Let’s get to know you")}</h2><p>{t("Войди, чтобы сохранить своё имя, историю и настройки.","Sign in to save your name, history and preferences.")}</p><button className="button primary" onClick={()=>setPreview(false)}>{t("Перейти ко входу","Go to sign-in")}<Icon name="arrow"/></button><div className="offline-profile-settings"><button onClick={()=>setLanguage(languages[(languages.findIndex(x=>x.locale===language)+1)%languages.length]?.locale??language)}><Icon name="globe"/><span>{t("Язык","Language")}</span><b>{languages.find(l=>l.locale===language)?.display_name??language}</b></button><button onClick={()=>setSheet('support')}><Icon name="chat"/><span>{t("Поддержка","Support")}</span><Icon name="arrow"/></button></div></section>)}</main><AnimatePresence initial={false}>{!full&&<motion.nav initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} transition={shortTransition} className="main-nav" aria-label={t("Главное меню","Main navigation")}>{(['characters','chats','profile'] as const).map((tab,i)=><button key={tab} onClick={()=>nav(tab)} className={route.section===tab?'active':''} aria-current={route.section===tab?'page':undefined}><span className="underline-reveal">{[t('Персонажи','Characters'),t('Чаты','Chats'),t('Профиль','Profile')][i]}</span>{route.section===tab&&<motion.span className="nav-indicator" layoutId="nav-indicator" aria-hidden="true"><Icon name="spark" size={12}/></motion.span>}</button>)}</motion.nav>}</AnimatePresence></LayoutGroup></motion.div>}</AnimatePresence>
  </div><ErrorBoundary feature="overlays" locale={language}><AnimatePresence>{sheet==='vote'?<VotingSheet gateway={gateway} enabled={ready} onClose={()=>setSheet(null)}/>:sheet==='support'?<Sheet title={t('Поддержка','Support')} onClose={()=>setSheet(null)}><div className="modal-group"><p className="modal-copy">{t('Контакты поддержки','Support contacts')}</p>{safeUrl(config.supportTelegram)&&<a className="modal-label" href={safeUrl(config.supportTelegram)} target="_blank" rel="noreferrer">Telegram</a>}{config.supportEmail&&<a className="modal-label" href={`mailto:${config.supportEmail}`}>{config.supportEmail}</a>}{safeUrl(config.faqUrl)&&<a className="modal-label" href={safeUrl(config.faqUrl)} target="_blank" rel="noreferrer">{t('FAQ','FAQ')}</a>}{!config.supportTelegram&&!config.supportEmail&&!config.faqUrl&&<p className="modal-copy">{t('Контакты поддержки ещё не добавлены.','Support contact details have not been added yet.')}</p>}</div></Sheet>:null}</AnimatePresence></ErrorBoundary>{authPanel}<ErrorBoundary feature="purchase" locale={language}><Suspense fallback={null}>
  {ready&&(activePurchase||commerce)&&<PurchaseSheet key={owner} {...purchaseServices} gateway={gateway} request={activePurchase}
   onClose={()=>{if(commerceAuth)flow.cancel();closeCommerce();}} onBack={goBack} onReturn={commerce?()=>setPurchase(null):undefined}
@@ -216,7 +263,7 @@ function AppContent(){
     onSelect={request=>openPurchase(request,request.sku!=='credit_topup')} onSubscriptions={()=>setCommerce({...commerce,view:'subscriptions'})}/>}/>}
  {ready&&directPurchase&&<DirectPurchase {...purchaseServices} request={directPurchase} gateway={gateway} activeChat={route.chat??undefined}
   onDone={()=>finishDirect()} onFallback={message=>finishDirect(true,message)}/>}
- </Suspense></ErrorBoundary>{videoStatus&&!sheet&&!purchase&&!otherDialog&&<div className="notification-dialog" role="status"><p>{videoStatus}</p></div>}{!videoStatus&&notifications.length>0&&!sheet&&!purchase&&!otherDialog&&<div className="notification-dialog" role="status"><p>{notifications[0]}</p><button className="icon-button" aria-label={t("Закрыть уведомление","Dismiss notification")} onClick={()=>setNotifications(q=>q.slice(1))}><Icon name="close"/></button></div>}</Suspense>;
+ </Suspense></ErrorBoundary>{!notificationInChat&&notificationView}</Suspense>;
  return <ServerContext.Provider value={{owner,locale:language,enabled:ready}}><MotionConfig reducedMotion="user">
   <Background covered={Boolean(!flow.blocked&&ready&&route.chat)} onReady={revealWorld}/>
   {content}

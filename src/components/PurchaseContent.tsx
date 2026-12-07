@@ -1,3 +1,4 @@
+import type {Notify} from '../lib/notifications';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {topupMethods} from '../lib/creditQuote';
 import {Icon} from './Icons';
@@ -14,7 +15,7 @@ export type PurchaseServices = {
   isCurrent:()=>boolean;
   wakeRecovery:()=>void;
   isPhotoPanelCurrent?:(request:PurchaseRequest)=>boolean;
-  notify:(message:string)=>void;
+  notify:Notify;
   onComplete:()=>void;
   language?:string;
   registered?:boolean;

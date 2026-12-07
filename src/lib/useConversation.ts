@@ -1,3 +1,4 @@
+import type {Notify} from './notifications';
 import {useCallback, useContext, useEffect, useRef, useState} from 'react';
 import {ApiError, type Gateway} from './gateway';
 import {startPolling} from './polling';
@@ -15,11 +16,10 @@ interface ConversationOptions {
   chats: Chat[];
   storageScope?: string;
   language: string;
-  notify: (message: string) => void;
+  notify: Notify;
   onRefreshChats: () => void;
-  onPrepend: (code: string) => void;
-  atBottom: () => boolean;
-  onNewMessage: () => void;
+  onPrepend: () => void;
+  isMessageVisible: (id:string) => boolean;
   onSend: () => void;
   closeReset: () => void;
   onTurnLimit: (code: string, quota: TurnLimitDetails | null) => void;
@@ -166,12 +166,12 @@ export function useConversation(options: ConversationOptions) {
   }
   const loadHistory = useCallback(async (code: string, before?: string,rebase=false) => {
     const signal=readAbort.current.signal;
-    if (loadBusy.current.get(code)===signal||signal.aborted||activeRef.current!==code) return;
+    if (loadBusy.current.get(code)===signal||signal.aborted||activeRef.current!==code) return false;
     loadBusy.current.set(code,signal);
     update(code, s => ({ ...s, loading: true, error: null }));
     try {
       const result = await gateway.messages(code, { before, limit: 50 },signal);
-      if(signal.aborted||!alive.current||activeRef.current!==code)return;
+      if(signal.aborted||!alive.current||activeRef.current!==code)return false;
       const state=threadsRef.current[code]??fresh();
       const fallback=optionsRef.current.chats.find(chat=>chat.chat_code===code)?.scene_session_id;
       const next=applyHistory(state,result,before,rebase,fallback);
@@ -181,11 +181,13 @@ export function useConversation(options: ConversationOptions) {
         setContinuing(false);
         void refreshGallery(code);
       }
-      if (before && (result.scene_session_id===undefined||result.scene_session_id===state.sceneSessionId)) optionsRef.current.onPrepend(code);
+      if(before&&next.messages!==state.messages)optionsRef.current.onPrepend();
       update(code, () => next);
+      return true;
     } catch {
-      if(signal.aborted||activeRef.current!==code)return;
+      if(signal.aborted||activeRef.current!==code)return false;
       update(code, s => ({ ...s, loading: false, error: copyRef.current('Не удалось загрузить переписку. Повтори попытку.', 'Could not load this conversation. Try again.') }));
+      return false;
     } finally { if(loadBusy.current.get(code)===signal)loadBusy.current.delete(code); }
   }, [gateway, update, renewSceneReads, clearResetIntent, refreshGallery]);
 
@@ -242,12 +244,10 @@ export function useConversation(options: ConversationOptions) {
     function applyEvent(code: string, event: WebEvent) {
       update(code, state => {
         const active = activeRef.current === code;
-        if (event.type === 'message' && event.data.scene_session_id===state.sceneSessionId && active && !optionsRef.current.atBottom() &&
-            !state.messages.some(message => message.id === event.data.id)) optionsRef.current.onNewMessage();
         if (event.type === 'operation_status' && ['failed', 'stale'].includes(event.data.status) &&
             state.operations[event.data.operation_id]?.status !== event.data.status) {
           queueMicrotask(() => {
-            if (alive.current) optionsRef.current.notify(tr('Операция не завершилась. Данные диалога обновлены.','The operation did not complete. Conversation state has been refreshed.'));
+            if (alive.current) optionsRef.current.notify(tr('Операция не завершилась. Данные диалога обновлены.','The operation did not complete. Conversation state has been refreshed.'),'error');
           });
         }
         return applyConversationEvent(state, event, active);
@@ -332,7 +332,7 @@ export function useConversation(options: ConversationOptions) {
   async function resetScene(mode:'fast'|'roleplay') {
     if (!chatCode || isSystem || resetting.current || pendingReset(chatCode)) return;
     const pendingMode=storagePrefix?readStorage<string|null>(`${storagePrefix}.resetmode.${chatCode}`,null):null;
-    if(pendingMode&&pendingMode!==mode){notify(tr('Предыдущий сброс ещё не подтверждён. Повтори выбранный для него режим.','The previous reset is unconfirmed. Retry its selected mode.'));return;}
+    if(pendingMode&&pendingMode!==mode){notify(tr('Предыдущий сброс ещё не подтверждён. Повтори выбранный для него режим.','The previous reset is unconfirmed. Retry its selected mode.'),'action');return;}
     setResetBusy(true);resetting.current=true;pollWake.current?.();
     resetIds.current[chatCode] ||= storagePrefix ? readStorage<string | null>(`${storagePrefix}.reset.${chatCode}`, null) || crypto.randomUUID() : crypto.randomUUID();
     if (storagePrefix) writeStorage(`${storagePrefix}.reset.${chatCode}`, resetIds.current[chatCode]);
@@ -344,18 +344,31 @@ export function useConversation(options: ConversationOptions) {
       if(activeRef.current===chatCode)pollWake.current?.();
       clearResetIntent(chatCode);
       optionsRef.current.closeReset(); onRefreshChats();
-      if (['failed', 'stale'].includes(operation.status)) notify(tr('Сервис не смог начать новую сцену.', 'The service could not start the new scene.'));
+      if (['failed', 'stale'].includes(operation.status)) notify(tr('Сервис не смог начать новую сцену.', 'The service could not start the new scene.'),'error');
     } catch (error) {
       const rejected=error instanceof ApiError&&error.status>=400&&error.status<500&&error.status!==408;
       if(rejected)clearResetIntent(chatCode);
       optionsRef.current.closeReset();
       notify(rejected?tr('Сервис не смог начать новую сцену.', 'The service could not start the new scene.'):
-        tr('Не удалось начать сцену. Повторная попытка сохранит идентификатор операции.', 'Could not start the scene. Retrying will use the same operation ID.'));
+        tr('Не удалось начать сцену. Повторная попытка сохранит идентификатор операции.', 'Could not start the scene. Retrying will use the same operation ID.'),'error');
     }
     finally { resetting.current=false;setResetBusy(false); }
   }
   const readId=useRef<Record<string,string>>({});
-  const markVisibleRead=useCallback(()=>{if(!chatCode||isSystem||document.visibilityState!=='visible'||!optionsRef.current.atBottom())return;const last=threadsRef.current[chatCode]?.messages.at(-1);if(!last||readId.current[chatCode]===last.id)return;const code=chatCode;gateway.markRead(code,last.id).then(()=>{readId.current[code]=last.id;onRefreshChats();}).catch(()=>{});},[chatCode,isSystem,gateway,onRefreshChats]);
+  const pendingRead=useRef<Record<string,string>>({});
+  const markVisibleRead=useCallback(()=>{
+    if(!chatCode||isSystem||document.visibilityState!=='visible')return;
+    const state=threadsRef.current[chatCode],last=state?.messages.at(-1);
+    if(!state?.loaded||state.windowed||!last||readId.current[chatCode]===last.id||
+      pendingRead.current[chatCode]===last.id||!optionsRef.current.isMessageVisible(last.id))return;
+    pendingRead.current[chatCode]=last.id;
+    void gateway.markRead(chatCode,last.id).then(()=>{
+      if(pendingRead.current[chatCode]===last.id)readId.current[chatCode]=last.id;
+      onRefreshChats();
+    }).catch(()=>{}).finally(()=>{
+      if(pendingRead.current[chatCode]===last.id)delete pendingRead.current[chatCode];
+    });
+  },[chatCode,isSystem,gateway,onRefreshChats]);
   useEffect(()=>{markVisibleRead();const visible=()=>markVisibleRead();document.addEventListener('visibilitychange',visible);return()=>document.removeEventListener('visibilitychange',visible);},[markVisibleRead,current.messages]);
   useEffect(()=>{setActivity('chat-draft',Object.values(drafts).some(Boolean) || Object.values(returned).some(text => text.length > 0));return()=>setActivity('chat-draft',false);},[drafts,returned]);
 

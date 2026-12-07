@@ -1,3 +1,4 @@
+import type {Notify} from './notifications';
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import type {Session} from '@supabase/supabase-js';
@@ -15,7 +16,7 @@ import type {WelcomeStep} from '../WelcomeScreen';
 export function errorText(error:unknown,t:(ru:string,en:string)=>string){if(error instanceof ApiError){if(error.status===401)return t("Сессия истекла. Войди ещё раз.","Your session expired. Please sign in again.");if(error.status===403)return t("Для продолжения нужно подтвердить возраст и условия.","Please confirm your age and accept the terms.");if(error.code==='network_error'||error.code==='request_timeout')return t("Не удалось связаться с сервисом. Проверь соединение и попробуй ещё раз.","Could not reach the service. Check your connection and try again.");}return t("Не удалось выполнить действие. Попробуй ещё раз.","That did not work. Please try again.");}
 
 /** Supabase identifies the session. Gateway bootstrap supplies the internal account used for private data. */
-export function useAccountSession(gateway:Gateway, resetPrivateUI:()=>void, notify:(text:string)=>void) {
+export function useAccountSession(gateway:Gateway, resetPrivateUI:()=>void, notify:Notify) {
  const t=useCopy();
  const {setLanguage}=useLocalization();
  const [linkReturn]=useState(()=>{
@@ -104,7 +105,7 @@ export function useAccountSession(gateway:Gateway, resetPrivateUI:()=>void, noti
    await clearPrivateQueries(gateway);
    if(epoch!==accountEpoch.current)return;
    const {error}=await auth().auth.signOut({scope});
-   if(error){if(scope==='local')throw error;notify(errorText(error,t));return;}
+   if(error){if(scope==='local')throw error;notify(errorText(error,t),'error');return;}
    if(epoch===accountEpoch.current){acceptSession(null);setProfileOwner(null);}
  };
  useEffect(()=>{
@@ -140,7 +141,7 @@ export function useAccountSession(gateway:Gateway, resetPrivateUI:()=>void, noti
    } catch(e) {
      if(epoch!==accountEpoch.current)return false;
      const message=errorText(e,t);
-     if(ready)notify(message);else setAuthError(message);
+     if(ready)notify(message,'error');else setAuthError(message);
      return false;
    } finally {if(epoch===accountEpoch.current)setAuthBusy(false);}
  };

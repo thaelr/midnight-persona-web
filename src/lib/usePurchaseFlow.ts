@@ -1,3 +1,4 @@
+import type {Notify} from './notifications';
 import {useContext,useEffect,useRef,useState} from 'react';
 import {config} from './config';
 import {ApiError,type Gateway} from './gateway';
@@ -9,7 +10,7 @@ import {creditQuote,topupMethods,type TopupSelection} from './creditQuote';
 import {watchFreePurchase} from './watchFreePurchase';
 
 type Options={
-  gateway:Gateway; request:PurchaseRequest; isCurrent:()=>boolean; notify:(message:string)=>void;
+  gateway:Gateway; request:PurchaseRequest; isCurrent:()=>boolean; notify:Notify;
   onComplete:()=>void; language:string; registered?:boolean; origin?:PurchaseRequest; wakeRecovery:()=>void;
 };
 
@@ -202,13 +203,13 @@ export function usePurchaseFlow({gateway,request,isCurrent,notify,onComplete,lan
           const saved = updateAttempt(localStorage,storageKey,current,{finished:true},isCurrent);
           if(!saved)return;
           setAttempt(saved);
-          setFinished(true); callbacks.current.onComplete(); callbacks.current.notify(t('Фотография открыта', 'Photo unlocked'));
+          setFinished(true); callbacks.current.onComplete(); callbacks.current.notify(t('Фотография открыта', 'Photo unlocked'),'confirmation');
         } else if ('available' in result) {
           if (result.fulfilled) {
             const saved = updateAttempt(localStorage,storageKey,current,{finished:true},isCurrent);
             if(!saved)return;
             setAttempt(saved);
-            setFinished(true); callbacks.current.onComplete(); callbacks.current.notify(t('Действие выполнено', 'Action completed'));
+            setFinished(true); callbacks.current.onComplete(); callbacks.current.notify(t('Действие выполнено', 'Action completed'),'confirmation');
             if (!current.provider&&sceneProduct(product))void offeredAgain(product).then(canRenew=>{if(currentAttempt(localStorage,storageKey,saved,isCurrent))setRenewableReceipt(canRenew);}).catch(()=>{});
           } else {
             const saved = updateAttempt(localStorage,storageKey,current,{pendingFeature:true,operationId:result.operation_id},isCurrent);

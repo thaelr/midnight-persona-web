@@ -14,8 +14,9 @@ import {config,safeExternalHttpsUrl} from './lib/config';
 import { Sheet } from './components/Sheet';
 import './account.css';
 
+import type {Notify} from './lib/notifications';
+
 type Language = string;
-type Notify = (message: string) => void;
 
 
 type ProfileSection = 'name'|'benefits'|'telegram'|'language'|'support';
@@ -67,7 +68,7 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
     const generation=popupGeneration.current;
     setFeedback(null);
     setBusy(true);
-    try { onProfile(await gateway.updateProfile(data)); notify(t('Сохранено', 'Saved')); requestClose(); }
+    try { onProfile(await gateway.updateProfile(data)); notify(t('Сохранено', 'Saved'),'confirmation'); requestClose(); }
     catch (error) {
       if(generation===popupGeneration.current)setFeedback({text:message(error,t('Не удалось сохранить','Could not save')),error:true});
     }

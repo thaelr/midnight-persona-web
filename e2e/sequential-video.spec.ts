@@ -6,6 +6,7 @@ import {chat,mockApp,webOrigin} from './fixtures';
 test('a receipt returning after a scene reset cannot select a clip or restore its pending status',async({context,page})=>{
  await mockApp(context,{chats:1});
  const photo='10000000-0000-4000-8000-000000000011',clip='20000000-0000-4000-8000-000000000011';
+ const nextPhoto='10000000-0000-4000-8000-000000000012';
  const url='/neutral.svg',id='30000000-0000-4000-8000-000000000011';
  const delivery={delivery_id:id,video_id:clip,panel_id:'17',scene_session_id:'scene1',requested_photo_uuid:photo,
   same_photo:false,status:'queued',ready_at:new Date(Date.now()+60_000).toISOString(),source_photo_reveal_at:new Date().toISOString(),
@@ -15,11 +16,21 @@ test('a receipt returning after a scene reset cannot select a clip or restore it
  const held=new Promise<void>(resolve=>{release=resolve;});
  const responseReleased=new Promise<void>(resolve=>{returned=resolve;});
  await context.route('**/web/chats',r=>r.fulfill({json:{chats:[{...chat(1),scene_session_id:scene}]}}));
+ await context.route('**/web/chats/chat1/messages?*',r=>r.fulfill({json:{
+  scene_session_id:scene,messages:[],next_before:null,event_cursor:scene==='scene1'?'1':'2',quick_replies:null}}));
+ await context.route('**/web/chats/chat1/events?*',r=>{
+  const after=new URL(r.request().url()).searchParams.get('after');
+  const changed=scene!=='scene1';
+  const events=changed&&after!=='2'?[{type:'scene',cursor:'2',created_at:new Date().toISOString(),
+   data:{scene_session_id:scene,scene_mode:'fast',character_i:1,turn_no:1,scene_turn_no:0}}]:[];
+  return r.fulfill({json:{events,cursor:changed?'2':'1',operations:[]}});
+ });
  await context.route('**/web/chats/chat1/media',r=>r.fulfill({json:{
-  media:[{media_id:photo,unlocked:true,media_kind:'photo',photo_url:webOrigin+url,panel_media_id:photo,
-   panel_id:'17',scene_session_id:'scene1',created_at:'2026-01-01T00:00:00Z'}],video_deliveries:[delivery]}}));
- await context.route('**/web/chats/chat1/media/*/panel*',r=>r.fulfill({json:{media_id:photo,photo_url:webOrigin+url,
-  unlocked:true,scene_session_id:'scene1',position:1,count:1,actions:{previous:false,next:false,more:false}}}));
+  media:[{media_id:scene==='scene1'?photo:nextPhoto,unlocked:true,media_kind:'photo',photo_url:webOrigin+url,
+   panel_media_id:scene==='scene1'?photo:nextPhoto,panel_id:scene==='scene1'?'17':'18',scene_session_id:scene,
+   created_at:'2026-01-01T00:00:00Z'}],video_deliveries:scene==='scene1'?[delivery]:[]}}));
+ await context.route('**/web/chats/chat1/media/*/panel*',r=>r.fulfill({json:{media_id:scene==='scene1'?photo:nextPhoto,photo_url:webOrigin+url,
+  unlocked:true,scene_session_id:scene,position:1,count:1,actions:{previous:false,next:false,more:false}}}));
  await context.route('**/web/commerce/video-deliveries/*',async r=>{
   reads++;await held;await r.fulfill({json:{...delivery,status:'delivered',video_url:'https://gateway.test/old.mp4'}}).catch(()=>{});
   returned();
@@ -39,7 +50,8 @@ test('a receipt returning after a scene reset cannot select a clip or restore it
  await expect(page.getByText('Preparing a photo for animation',{exact:true})).toHaveCount(0);
  release();await responseReleased;
  await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
- const card=page.locator('.chat-photo-panel');await expect(card.locator('[data-photo-id="'+photo+'"]')).toBeVisible();
+ const card=page.locator('.chat-photo-panel');await expect(card.locator('[data-photo-id="'+nextPhoto+'"]')).toBeVisible();
+ await expect(page.getByText('Preparing a photo for animation',{exact:true})).toHaveCount(0);
  await expect(card.locator('video')).toHaveCount(0);expect(reads).toBe(1);
 });
 
@@ -97,7 +109,10 @@ test('gift then VideoPass on the same panel: replay across tabs, both clips play
  await animate(page).click();await animate(other).click();
  await playable(page,0);await playable(other,0);
  await expect(page.getByText('Could not request the video. Retrying uses the same delivery.',{exact:true})).toBeVisible();
- await page.getByRole('button',{name:'Dismiss notification'}).click();
+ const notice=page.locator('.chat-notification-anchor .notification-dialog');
+ await expect(notice).toHaveText('Could not request the video. Retrying uses the same delivery.');
+ await expect(notice.getByRole('button')).toHaveCount(0);
+ await expect(notice).toHaveCount(0,{timeout:7500});
  expect(posts).toHaveLength(2);expect(posts[0]).toEqual(posts[1]);expect(ledger.length).toBe(1);
  await other.close();
  const prev=card(page).getByRole('button',{name:'Previous item'}),next=card(page).getByRole('button',{name:'Next item'});

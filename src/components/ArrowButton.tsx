@@ -8,7 +8,7 @@ import './arrow-button.css';
  * translation live here; each placement only supplies its own class name for
  * sizing and colour.
  */
-export function OpenArrow({className,direction='upRight',ref}:{className:string;direction?:'upRight'|'back'|'up'|'forward';ref?:Ref<HTMLSpanElement>}){
+export function OpenArrow({className,direction='upRight',ref}:{className:string;direction?:'upRight'|'back'|'up'|'down'|'forward';ref?:Ref<HTMLSpanElement>}){
  const maskId=useId();
  const backHover=className==='detail-return-arrow';
  const chat=className==='chat-arrow';

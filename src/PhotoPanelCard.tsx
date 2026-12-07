@@ -20,7 +20,7 @@ import {OpenArrow} from './components/ArrowButton';
 import {usePhotoPanel} from './lib/usePhotoPanel';
 import {usePanelVideoDelivery,pendingDelivery} from './lib/usePanelVideoDelivery';
 
-type Props={gateway:Gateway;chatCode:string;sceneSessionId:string|null;mediaId:string;anchor?:string;photoUrl?:string;openingPhoto?:boolean;text?:string;actionTarget?:HTMLDivElement|null;access?:Gallery['media'][number];gallery:Gallery['media'];deliveries:VideoDelivery[];storageScope:string|null;videoBusy:boolean;onVideoStatus:(message:string|null)=>void;onOpen:(id:string,url:string,source:PhotoLightboxSource)=>void;directPurchase?:PurchaseRequest|null;onUnlock:(id:string,sku:string)=>Promise<void>;onAnimate:(state:VideoAvailability)=>void;onPurchase:(request:PurchaseRequest)=>void;onOpenSubscriptions:OpenPanelSubscriptions;onChanged:()=>void};
+type Props={gateway:Gateway;chatCode:string;sceneSessionId:string|null;mediaId:string;anchor?:string;photoUrl?:string;openingPhoto?:boolean;text?:string;actionTarget?:HTMLDivElement|null;access?:Gallery['media'][number];gallery:Gallery['media'];deliveries:VideoDelivery[];storageScope:string|null;videoBusy:boolean;onVideoStatus:(message:string|null)=>void;onOpen:(id:string,url:string,source:PhotoLightboxSource)=>void;directPurchase?:PurchaseRequest|null;onUnlock:(id:string,sku:string)=>Promise<void>;onAnimate:(state:VideoAvailability)=>void;onPurchase:(request:PurchaseRequest)=>void;onOpenSubscriptions:OpenPanelSubscriptions;onDisclosure:(element:HTMLElement|null)=>void;onChanged:()=>void};
 
 export function PhotoPanelCard(p:Props){
  // Each panel owns its requests, timers, manual selection and media permissions.
@@ -86,7 +86,7 @@ function Panel(p:Props){
     <button type="button" className="panel-action" disabled={busy} onClick={()=>action('photo_regen')}>{t('Ещё фото','More photos')}</button>)}
    {near&&!selected&&activePanel&&p.sceneSessionId&&<PanelAccess key={`${p.sceneSessionId}:${selectedId}`} gateway={p.gateway} chatCode={p.chatCode} sceneId={p.sceneSessionId}
     availability={unlocked&&availability?.media_id===selectedId?availability:null} busy={p.videoBusy||commerceBusy} onAnimate={p.onAnimate}
-    onPurchase={p.onPurchase} onOpenSubscriptions={p.onOpenSubscriptions}/>}
+    onPurchase={p.onPurchase} onOpenSubscriptions={p.onOpenSubscriptions} onDisclosure={p.onDisclosure}/>}
   </div>
   {error&&<p className="chat-panel-error" role="alert">{error}<button onClick={()=>void reload()}>{t('Обновить','Refresh')}</button></p>}
  </>;

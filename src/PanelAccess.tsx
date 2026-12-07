@@ -1,4 +1,4 @@
-import {useContext,useId,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
+import {useContext,useId,useState,type ReactNode} from 'react';
 import type {Gateway} from './lib/gateway';
 import type {Product,VideoAvailability} from './lib/types';
 import {useServerQuery} from './lib/queries';
@@ -17,13 +17,14 @@ type Props={
  gateway:Gateway;chatCode:string;sceneId:string;availability:VideoAvailability|null;
  busy:boolean;onAnimate:(availability:VideoAvailability)=>void;onPurchase:(request:PurchaseRequest)=>void;
  onOpenSubscriptions:OpenPanelSubscriptions;
+ onDisclosure:(element:HTMLElement|null)=>void;
 };
 function Disclosure({id,open,children}:{id?:string;open:boolean;children:ReactNode}){
  return <div className="panel-disclosure" id={id} data-open={open} inert={!open} aria-hidden={!open}>
   <div className="panel-clip"><div className="panel-offers">{children}</div></div>
  </div>;
 }
-export function PanelAccess({gateway,chatCode,sceneId,availability,busy,onAnimate,onPurchase,onOpenSubscriptions}:Props){
+export function PanelAccess({gateway,chatCode,sceneId,availability,busy,onAnimate,onPurchase,onOpenSubscriptions,onDisclosure}:Props){
  const t=useCopy(),{language,copies}=useLocalization();
  const confirmation=useContext(MediaConfirmationContext);
  const catalog=useServerQuery('catalog',signal=>gateway.catalog(chatCode,signal),{context:chatCode,staleTime:15_000});
@@ -39,11 +40,10 @@ export function PanelAccess({gateway,chatCode,sceneId,availability,busy,onAnimat
  const canChat=Boolean(scene);
  const videoProducts=video&&!direct?[one,pass].filter((p):p is Product=>!!p):[];
  const [branch,setBranch]=useState<Branch|null>(null);
- const root=useRef<HTMLDivElement>(null);
  const activeBranch=branch==='chat'&&canChat?'chat':branch==='video'&&video&&!direct?'video':null;
  const canSubscribe=subscriptions.length>0;
  const id=useId();
- const open=(next:Branch)=>setBranch(branch===next?null:next);
+
  const focus=(part:string)=>requestAnimationFrame(()=>document.getElementById(id+'-'+part)?.focus({preventScroll:true}));
  const requestForOffer=(p:Product):PurchaseRequest=>{
   const useClip=activeBranch==='video'&&video;
@@ -57,21 +57,6 @@ export function PanelAccess({gateway,chatCode,sceneId,availability,busy,onAnimat
    ...(targeted?{mediaId:video.media_id,videoId:video.video_id!}:{}),
    ...(animateAfter?{animateMediaId:video.media_id,videoId:video.video_id!}:{})};
  };
- useLayoutEffect(()=>{
-  if(!activeBranch)return;
-  const el=root.current,scroller=el?.closest<HTMLElement>('.chat-history');
-  if(!el||!scroller)return;
-  const reveal=()=>{
-   const panel=el.getBoundingClientRect(),view=scroller.getBoundingClientRect();
-   const overflow=Math.min(panel.bottom-view.bottom,panel.top-view.top);
-   if(overflow>1)scroller.scrollTop+=overflow;
-  };
-  reveal();
-  const observer=new ResizeObserver(reveal);
-  observer.observe(el);
-  observer.observe(scroller);
-  return ()=>observer.disconnect();
- },[activeBranch]);
  if(!canChat&&!video&&!catalog.isError)return null;
  const panelTitle=(product:Product,kind:Branch)=>{
   const type=product.purchase_variant==='scene_unlock_upgrade'?'scene_unlock_upgrade':product.feature_key;
@@ -80,10 +65,10 @@ export function PanelAccess({gateway,chatCode,sceneId,availability,busy,onAnimat
   const days=product.duration_days??product.subscription_days;
   return contextual&&days!=null?fillDays(contextual,days)??product.title:product.title;
  };
- return <div className="panel-access" ref={root} onKeyDown={event=>{
+ return <div className="panel-access" onKeyDown={event=>{
    if(event.key!=='Escape'||!activeBranch||confirmation?.selected)return;
    event.preventDefault();event.stopPropagation();
-   setBranch(null);focus(activeBranch+'-trigger');
+   onDisclosure(null);setBranch(null);focus(activeBranch+'-trigger');
   }}>
   {canChat&&renderBranch('chat',t('Разблокировать этот чат','Unlock this chat'))}
   {video&&(direct?<button type="button" className="panel-action" disabled={busy} onClick={()=>onAnimate(video)}><span className="panel-action-label">{t('Оживить фото','Animate photo')}</span>
@@ -97,7 +82,11 @@ export function PanelAccess({gateway,chatCode,sceneId,availability,busy,onAnimat
   const hasSubscriptions=canSubscribe&&(kind==='chat'||!canChat);
   const savings=Math.max(0,...choices.map(creditSavings));
   return <div className="panel-branch">
-   <button type="button" className="panel-action" aria-expanded={expanded} id={id+'-'+kind+'-trigger'} aria-controls={id+'-'+kind} onClick={()=>open(kind)}>
+   <button type="button" className="panel-action" aria-expanded={expanded} id={id+'-'+kind+'-trigger'} aria-controls={id+'-'+kind} onClick={event=>{
+    setBranch(expanded?null:kind);
+    const section=event.currentTarget.parentElement;
+    if(!expanded&&section)onDisclosure(section);
+   }}>
     <span className="panel-action-label">{label}{savings>0&&<span className="credit-bonus">{' −'+savings+'%'}</span>}</span>
     <span className="panel-control" aria-hidden="true">{kind==='video'&&!expanded?videoEye:<Icon name={expanded?'minus':'plus'} size={18}/>}</span>
    </button>

@@ -1,8 +1,11 @@
+import {useReducedMotion} from 'motion/react';
+import {useChatScroll,type ChatScrollPositions} from './lib/useChatScroll';
 import {setActivity} from './lib/activity';
 import {useConversation, readStorage, writeStorage} from './lib/useConversation';
 import type {TurnLimitDetails} from './lib/runtimeContract';
 import {useServerQuery} from './lib/queries';
 import {useCopy,useLocalization} from './lib/localization';
+import type {Notify} from './lib/notifications';
 import {config} from './lib/config';
 import {Icon} from './components/Icons';
 import {OpenArrow} from './components/ArrowButton';
@@ -33,9 +36,11 @@ export interface ChatViewProps {
   onOpenChat: (code: string) => void;
   onWakeRef?:{current:(()=>void)|null};
   onClose: () => void;
+  scrollPositions: ChatScrollPositions;
   onExplore: () => void;
   onLanguage: (locale: string) => Promise<boolean>;
-  notify: (message: string) => void;
+  notify: Notify;
+  notification?:ReactNode;
   onVideoStatus: (message: string | null) => void;
   onPurchase: (request:PurchaseRequest) => void;
   onRefreshChats: () => void;
@@ -56,11 +61,11 @@ const sceneModeLabels={
   ar:{fast:'خلّها أسخن',roleplay:'عش القصة'},
 };
 const openingOrder={exposition:0,photo:1,greeting:2};
-function ChatTurn({at,label,deferActions=false,children}:{
-  at:string;label:string;deferActions?:boolean;children:(target:HTMLDivElement|null|undefined)=>ReactNode;
+function ChatTurn({turnKey,at,label,deferActions=false,children}:{
+  turnKey:string;at:string;label:string;deferActions?:boolean;children:(target:HTMLDivElement|null|undefined)=>ReactNode;
 }){
   const [actionsHost,setActionsHost]=useState<HTMLDivElement|null>(null);
-  return <div className="chat-turn">
+  return <div className="chat-turn" data-chat-turn={turnKey}>
     <time className="chat-turn-time" dateTime={at}>{label}</time>
     <div className="chat-turn-content">
       {children(deferActions?actionsHost:undefined)}
@@ -99,17 +104,10 @@ export function ChatView(props: ChatViewProps) {
   const [resetOpen, setResetOpen] = useState(false);
   const [lightbox, setLightbox] = useState<{id:string;chatCode:string;scene:string|null;source:PhotoLightboxSource} | null>(null);
   const [viewerExtras,setViewerExtras]=useState<Record<string,{id:string;url:string;createdAt:string;ownerMediaId:string;scene:string|null}>>({});
-  const [newMessages, setNewMessages] = useState(false);
   const historyRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const requestResetClose=useRef<(()=>void)|null>(null);
-  const nearBottom = useRef(true);
-  const positions = useRef<Record<string, number>>({});
-  const appliedResume = useRef<string|null>(null);
-  const prepend = useRef<{ code: string; height: number; top: number } | null>(null);
-  const lastRenderedCode = useRef<string | null>(null);
-  const renderedScene = useRef<string | null>(null);
   const mediaBusy = useRef(new Set<string>());
   const mediaRequestIds = useRef<Record<string, string>>({});
 
@@ -117,13 +115,20 @@ export function ChatView(props: ChatViewProps) {
     loadHistory, refreshGallery, mediaRequest, wake, transmit, send, continuing, setContinuing, modeNotice, setModeNotice, reconnect,
     hasReturnedDraft, editReturned} =
     useConversation({gateway, chatCode, chats, storageScope, language, notify, onRefreshChats,
-      onPrepend: code => {
-        const history = historyRef.current;
-        if (history) prepend.current = {code, height: history.scrollHeight, top: history.scrollTop};
+      onPrepend:()=>scroll.capturePrepend(),
+      isMessageVisible: id=>{
+        const history=historyRef.current;
+        if(!scroll.nearBottom.current||!history)return false;
+        const selector=CSS.escape(id);
+        const message=history.querySelector<HTMLElement>(`[data-chat-message="${selector}"],[data-chat-photo-message="${selector}"]`);
+        if(!message)return false;
+        const caption=message.dataset.chatPhotoMessage===id?null:message.querySelector('p.chat-media-text,.chat-message > p');
+        const target=caption??
+          message.querySelector('.chat-media-frame,.chat-video')??message;
+        const content=target.getBoundingClientRect(),view=history.getBoundingClientRect();
+        return content.height>0&&content.bottom>view.top&&content.top<view.top+history.clientHeight;
       },
-      atBottom: () => nearBottom.current,
-      onNewMessage: () => setNewMessages(true),
-      onSend: () => {nearBottom.current = true; setNewMessages(false);},
+      onSend:()=>scroll.returnToLatest(false),
       closeReset:()=>requestResetClose.current?.(),
       onTurnLimit: (code, quota) => {
         if (quota?.registration_available && props.onRegisterFromChat) props.onRegisterFromChat(code, quota, historyRef.current ? Math.max(0,Math.round(historyRef.current.scrollTop)) : undefined);
@@ -136,7 +141,7 @@ export function ChatView(props: ChatViewProps) {
     return()=>{if(ref.current===wake)ref.current=null;};
   },[props.onWakeRef,chatCode,wake]);
   useEffect(() => {
-    setCommands(false); setCommandSheet(null);requestResetClose.current=null;setResetOpen(false); setLightbox(null);setViewerExtras({}); setNewMessages(false);
+    setCommands(false); setCommandSheet(null);requestResetClose.current=null;setResetOpen(false); setLightbox(null);setViewerExtras({});
   }, [chatCode, loadHistory, refreshGallery]);
   useEffect(() => {
     if (!commands) return;
@@ -236,36 +241,30 @@ export function ChatView(props: ChatViewProps) {
     if(supplementalPhotos.length!==Object.keys(viewerExtras).length)setViewerExtras(Object.fromEntries(supplementalPhotos.map(photo=>[photo.id,photo])));
   },[current.gallery,current.messages,viewerExtras]);
   useEffect(()=>{if(lightbox&&!presentInViewer)setLightbox(null);},[lightbox,presentInViewer]);
-  useLayoutEffect(() => {
-    const element = historyRef.current;
-    if (!chatCode) {
-      lastRenderedCode.current=null;
-      renderedScene.current=null;
-      lastOpened.current?.focus({preventScroll:true});
-      return;
-    }
-    if (!element) return;
-    if(current.loaded&&lastRenderedCode.current===chatCode&&renderedScene.current!==scene){
-      renderedScene.current=scene;prepend.current=null;setNewMessages(false);
-      element.scrollTop=0;
-      nearBottom.current=element.scrollHeight-element.clientHeight<96;
-      return;
-    }
-    if(current.loaded)renderedScene.current=scene;
-    const resumed=props.resumedPosition;
-    if(resumed?.code===chatCode && resumed.id!==appliedResume.current && current.loaded){
-      element.scrollTop=resumed.top;lastRenderedCode.current=chatCode;appliedResume.current=resumed.id;
-      nearBottom.current=element.scrollHeight-element.scrollTop-element.clientHeight<96;
-      return;
-    }
-    if (lastRenderedCode.current !== chatCode) {
-      element.scrollTop = positions.current[chatCode] ?? element.scrollHeight;
-      lastRenderedCode.current = chatCode;
-      nearBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 96;
-    } else if (prepend.current?.code === chatCode) {
-      element.scrollTop = prepend.current.top + element.scrollHeight - prepend.current.height; prepend.current = null;
-    } else if (nearBottom.current) element.scrollTop = element.scrollHeight;
-  }, [chatCode, scene, totalItems, current.loaded, writer, props.resumedPosition]);
+  const turnKey=(first:(typeof timeline)[number])=>first.kind==='message'
+    ?first.message.opening_part?`opening-${first.message.scene_session_id??scene}`:`m-${first.message.id}`
+    :first.kind==='video'?first.delivery.delivery_id:first.media.id;
+  const latestReply=[...turns].reverse().find(group=>group.some(item=>item.kind==='message'&&
+    item.message.role==='assistant'&&!item.message.opening_part));
+  const openingTurn=sceneMessages.length&&sceneMessages.every(message=>message.opening_part)&&!visibleOutgoing.length
+    ?turns.find(group=>group[0].kind==='message'&&group[0].message.opening_part)
+    :undefined;
+  const reducedMotion=useReducedMotion();
+  const resizeComposer=()=>{
+    const textarea=composerRef.current;
+    if(!textarea)return;
+    textarea.style.height='auto';
+    textarea.style.height=`${Math.min(textarea.scrollHeight,132)}px`;
+  };
+  const scroll=useChatScroll({historyRef,positions:props.scrollPositions,chatCode:isSystem?null:chatCode,scene,loaded:current.loaded,
+    windowed:current.windowed,loading:current.loading,latestReply:latestReply?turnKey(latestReply[0]):null,
+    openingTurn:openingTurn?turnKey(openingTurn[0]):null,reducedMotion:Boolean(reducedMotion),
+    resumedPosition:props.resumedPosition,loadLatest:()=>chatCode?loadHistory(chatCode,undefined,true):Promise.resolve(false),
+    markVisibleRead,resizeComposer});
+  useLayoutEffect(()=>{
+    if(!chatCode)lastOpened.current?.focus({preventScroll:true});
+  },[chatCode]);
+  useLayoutEffect(resizeComposer,[chatCode,draft]);
 
   function submit(e: FormEvent) { e.preventDefault(); send(draft); }
   function openOffers() {
@@ -294,13 +293,13 @@ export function ChatView(props: ChatViewProps) {
     try {
       const result = await gateway.unlockMedia(chatCode, mediaId, { client_message_id: mediaRequestIds.current[mediaId] },owner.signal);
       if(!owner.isCurrent())return;
-      if ('unlocked' in result && result.unlocked) { if(result.media_id===mediaId&&owner.accept(result))notify(tr('Фотография открыта.', 'Photo unlocked.')); }
-      else if ('purchase_id' in result) notify(tr('Для фотографии уже создана покупка. Проверь её статус в окне оплаты.', 'A purchase has already been created for this photo. Check its payment status.'));
+      if ('unlocked' in result && result.unlocked) { if(result.media_id===mediaId&&owner.accept(result))notify(tr('Фотография открыта.', 'Photo unlocked.'),'confirmation'); }
+      else if ('purchase_id' in result) notify(tr('Для фотографии уже создана покупка. Проверь её статус в окне оплаты.', 'A purchase has already been created for this photo. Check its payment status.'),'action');
     } catch (error) {
       if(!owner.isCurrent())return;
       const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
       if (['payment_provider_required','provider_required','payment_required','credit_settlement_required','settlement_required','registration_required','insufficient_credits','price_confirmation_required'].includes(code)) onPurchase({sku,chatCode,mediaId,photoPanelScene:scene??undefined});
-      else notify(tr('Не удалось открыть фотографию. Попробуй ещё раз.', 'Could not unlock the photo. Try again.'));
+      else notify(tr('Не удалось открыть фотографию. Попробуй ещё раз.', 'Could not unlock the photo. Try again.'),'error');
     } finally { mediaBusy.current.delete(mediaId); }
   }
   function openPurchase(request:PurchaseRequest) {
@@ -316,16 +315,16 @@ export function ChatView(props: ChatViewProps) {
         await gateway.requestVideo(chatCode,mediaId,'video:'+videoId,videoId);
         if(owner.isCurrent()){await refreshGallery(chatCode);await loadHistory(chatCode);}
       }
-    }catch{if(owner.isCurrent()){await refreshGallery(chatCode);onVideoStatus(null);notify(tr('Не удалось запросить видео. Повтор использует ту же выдачу.','Could not request the video. Retrying uses the same delivery.'));}}finally{setVideoBusy(null);}
+    }catch{if(owner.isCurrent()){await refreshGallery(chatCode);onVideoStatus(null);notify(tr('Не удалось запросить видео. Повтор использует ту же выдачу.','Could not request the video. Retrying uses the same delivery.'),'error');}}finally{setVideoBusy(null);}
   }
   useEffect(()=>{setActivity('chat-pending',writer||resetBusy||!!videoBusy);return()=>setActivity('chat-pending',false);},[writer,resetBusy,videoBusy]);
   const clock = (date: string) => { try { return new Intl.DateTimeFormat(language, { hour: '2-digit', minute: '2-digit' }).format(new Date(date)); } catch { return ''; } };
 
-  function photoCard(mediaId:string,access:Gallery['media'][number]|undefined,photo:string|undefined,text:string|undefined,timestamp:string,openingPhoto=false,actionTarget?:HTMLDivElement|null){
+  function photoCard(mediaId:string,access:Gallery['media'][number]|undefined,photo:string|undefined,text:string|undefined,timestamp:string,openingPhoto=false,actionTarget?:HTMLDivElement|null,messageId?:string,photoMessageId?:string){
     if(!chatCode)return null;
     const deliveries=access?.panel_id?sceneDeliveries.filter(d=>d.panel_id===access.panel_id):[];
     const key=JSON.stringify([chatCode,scene,access?.panel_id??mediaId,openingPhoto]);
-    return <article key={key} className="chat-media"><PhotoPanelCard gateway={gateway} chatCode={chatCode}
+    return <article key={key} className="chat-media" data-chat-message={messageId} data-chat-photo-message={photoMessageId}><PhotoPanelCard gateway={gateway} chatCode={chatCode}
       sceneSessionId={scene} mediaId={mediaId} anchor={access?.panel_media_id}
       photoUrl={photo} openingPhoto={openingPhoto} text={text} actionTarget={actionTarget} access={access} gallery={current.gallery}
       deliveries={deliveries} storageScope={storagePrefix} videoBusy={videoBusy!==null} onVideoStatus={onVideoStatus}
@@ -335,7 +334,7 @@ export function ChatView(props: ChatViewProps) {
       }}
       onUnlock={unlock} onAnimate={state=>void animatePhoto(state)}
       onPurchase={openPurchase} directPurchase={props.directPurchase}
-      onOpenSubscriptions={openPanelSubscriptions} onChanged={()=>void refreshGallery(chatCode)}/></article>;
+      onOpenSubscriptions={openPanelSubscriptions} onDisclosure={scroll.openDisclosure} onChanged={()=>void refreshGallery(chatCode)}/></article>;
   }
   const backButton=<button type="button" className="chat-icon chat-back" aria-label={tr('Закрыть диалог','Close conversation')} onClick={onClose}><Icon name="back"/></button>;
   const chatBackButton=<button type="button" className="chat-back-button" aria-label={tr('Закрыть диалог','Close conversation')} onClick={onClose}><OpenArrow className="chat-arrow" direction="back"/></button>;
@@ -345,7 +344,10 @@ export function ChatView(props: ChatViewProps) {
     submit:(id,action)=>{submittedAction.current=id;clearMediaAction();action();},
   }}><section className={`chat-shell ${chatCode ? 'chat-has-active' : ''}`} aria-label={tr('Чаты', 'Chats')}
    onClickCapture={event=>{
-    if(event.target instanceof Element&&event.target.closest('button,a')&&!event.target.closest('[data-media-action]'))clearMediaAction();
+    if(!(event.target instanceof Element))return;
+    const button=event.target.closest('button');
+    if(button?.closest('.chat-media-actions,.chat-media-nav,.chat-media-nav-row'))scroll.holdPanel();
+    if(event.target.closest('button,a')&&!event.target.closest('[data-media-action]'))clearMediaAction();
    }}
    onKeyDown={event=>{
     if(event.key==='Escape'&&selectedAction&&!event.defaultPrevented){clearMediaAction();event.stopPropagation();}
@@ -368,7 +370,7 @@ export function ChatView(props: ChatViewProps) {
       </div>
     </div>
     {chatCode&&<div className={isSystem?'chat-main':'chat-main chat-main-dialogue'}>
-      {isSystem?<><header className="chat-header">{backButton}<div className="chat-title"><strong>Midnight Persona</strong><span>{tr('Новости и публикации','News and publications')}</span></div></header><SystemFeed gateway={gateway} initialPosts={props.publications??[]}/></>:<>
+      {isSystem?<><header className="chat-header">{backButton}<div className="chat-title"><strong>Midnight Persona</strong><span>{tr('Новости и публикации','News and publications')}</span></div></header><div className="chat-notification-anchor">{props.notification}</div><SystemFeed gateway={gateway} initialPosts={props.publications??[]}/></>:<>
         <header className="chat-header chat-header-dialogue">
           {chatBackButton}
           <span className="chat-avatar chat-avatar-small">{portrait ? <img src={portrait} alt="" /> : character?.name.slice(0, 1)}</span>
@@ -385,36 +387,46 @@ export function ChatView(props: ChatViewProps) {
             <button type="button" ref={commandsButton} className="chat-command-button" aria-controls={commands?'chat-actions':undefined} aria-expanded={commands} aria-label={tr('Открыть меню команд', 'Open actions menu')} onClick={()=>setCommands(open=>!open)}><Icon name="more"/></button>
           </div>
         </header>
+        <div className="chat-notification-anchor">{props.notification}</div>
         {modeNotice&&<div className="chat-connection" role="status">{modeNotice==='fast'?tr('Выбран режим «Погорячее»','The “Hotter” mode is selected'):tr('Выбран режим «История»','The “Story” mode is selected')}<button onClick={()=>setModeNotice(null)}>{tr('Закрыть','Close')}</button></div>}{current.error && <div className="chat-connection" role="status">{current.error}<button onClick={() => reconnect()}>{tr('Повторить', 'Retry')}</button></div>}
         {continuing&&<div className="chat-connection" role="status">{tr('Продолжаем вашу историю из Telegram.','Continuing your story from Telegram.')}<button onClick={()=>setContinuing(false)}>{tr('Закрыть','Close')}</button></div>}
-        <div className="chat-history" ref={historyRef} role="log" aria-label={tr('История сообщений', 'Message history')} aria-live="polite" aria-relevant="additions text" onScroll={e => {
-          const el = e.currentTarget; positions.current[chatCode] = el.scrollTop;
-          nearBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
-          if (nearBottom.current) {setNewMessages(false);markVisibleRead();}
-        }}>
-          <div className="chat-history-inner">
-            {current.windowed&&<button className="chat-history-more" onClick={()=>void loadHistory(chatCode,undefined,true)}>{tr("К последним сообщениям","Back to latest messages")}</button>}{current.nextBefore && <button className="chat-history-more" disabled={current.loading} onClick={() => void loadHistory(chatCode, current.nextBefore || undefined)}>{current.loading ? tr('Загружаем…', 'Loading…') : tr('Ранние сообщения ↑', 'Earlier messages ↑')}</button>}
+        <div className="chat-history" ref={historyRef} role="log" aria-label={tr('История сообщений', 'Message history')} aria-live="polite" aria-relevant="additions text" tabIndex={0}
+          onScroll={scroll.onScroll} onWheel={event=>{if(event.deltaY&&!event.ctrlKey)scroll.userScroll();}}
+          onTouchMove={event=>{if(event.touches.length===1)scroll.userScroll();}}
+          onPointerDown={event=>{
+            const history=event.currentTarget;
+            if(event.target===history&&event.clientX>=history.getBoundingClientRect().right-
+              (history.offsetWidth-history.clientWidth)/2)scroll.userScroll();
+          }} onKeyDown={event=>{
+            if(!event.defaultPrevented&&['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key)&&
+              !(event.target instanceof Element&&event.target.closest(event.key===' '
+                ?'input,textarea,select,[contenteditable],button,a':'input,textarea,select,[contenteditable]')))scroll.userScroll();
+          }}>
+          <div className="chat-history-inner" ref={scroll.innerRef}>
+            {current.nextBefore && <button className="chat-history-more" disabled={current.loading} onClick={() => {
+              scroll.holdPanel();void loadHistory(chatCode,current.nextBefore||undefined);
+            }}>{current.loading ? tr('Загружаем…', 'Loading…') : tr('Ранние сообщения ↑', 'Earlier messages ↑')}</button>}
             {!current.loaded && current.loading && <div className="chat-loading" role="status">{tr('Возвращаем вашу историю…', 'Loading your story…')}</div>}
             {current.loaded && !totalItems && <div className="chat-conversation-start"><span>✳</span><p>{tr('Ваша история начинается здесь.', 'Your story begins here.')}</p></div>}
             {turns.map(group=>{
               const first=group[0];
               const visible=group.filter(item=>item.kind!=='message'||!attachedReplies.has(item.message.id));
               const message=first.kind==='message'?first.message:undefined;
-              const key=message?.opening_part?`opening-${message.scene_session_id??scene}`:first.kind==='message'?`m-${first.message.id}`:first.kind==='video'?first.delivery.delivery_id:first.media.id;
+              const key=turnKey(first);
               const deferActions=visible.length>1||Boolean(message&&
                 (panelsByReply.get(JSON.stringify([message.scene_session_id,message.id]))?.length??0)>1);
-              return <ChatTurn key={key} at={first.at} label={clock(first.at)} deferActions={deferActions}>
+              return <ChatTurn key={key} turnKey={key} at={first.at} label={clock(first.at)} deferActions={deferActions}>
                 {actionTarget=>visible.map(item=>{
                   if(item.kind==='video')return <article key={item.delivery.delivery_id} className="chat-media"><ChatVideo gateway={gateway} deliveryId={item.delivery.delivery_id}/></article>;
-                  if(item.kind==='message'&&item.message.media_kind==='video'&&item.message.video_delivery_id)return <article key={item.message.id} className="chat-media">
+                  if(item.kind==='message'&&item.message.media_kind==='video'&&item.message.video_delivery_id)return <article key={item.message.id} className="chat-media" data-chat-message={item.message.id}>
                     <ChatVideo gateway={gateway} deliveryId={item.message.video_delivery_id}/>
                     {item.message.text?.trim()&&<p className="chat-media-text" dir="auto"><DialogueText text={item.message.text}/></p>}
                   </article>;
                   if(item.kind==='message'&&!item.message.opening_part&&!item.message.media_kind&&item.message.role==='assistant'){
                     const row=item.message,panels=panelsByReply.get(JSON.stringify([row.scene_session_id,row.id]));
-                    if(panels)return panels.map((entry,index)=>photoCard(entry.media_id,entry,entry.unlocked?safeImage(entry.photo_url):undefined,index===0?row.text:undefined,row.created_at,false,actionTarget));
+                    if(panels)return panels.map((entry,index)=>photoCard(entry.media_id,entry,entry.unlocked?safeImage(entry.photo_url):undefined,index===0?row.text:undefined,row.created_at,false,actionTarget,index===0?row.id:undefined));
                   }
-                  if(item.kind==='message'&&!item.message.media_kind)return <article key={`m-${item.message.id}`} className={`chat-message chat-message-${item.message.role}`}>
+                  if(item.kind==='message'&&!item.message.media_kind)return <article key={`m-${item.message.id}`} className={`chat-message chat-message-${item.message.role}`} data-chat-message={item.message.id}>
                     <p className={item.message.opening_part==='exposition'?'chat-exposition':undefined} dir="auto"><DialogueText text={item.message.text}/></p>
                   </article>;
                   const mediaId=item.kind==='message'?item.message.media_id!:item.media.id;
@@ -422,11 +434,11 @@ export function ChatView(props: ChatViewProps) {
                   const opening=item.kind==='message'&&item.message.opening_part==='photo';
                   const photo=opening?safeImage(item.message.photo_url):access?.unlocked?safeImage(access.photo_url):item.kind==='message'?safeImage(item.message.photo_url):undefined;
                   const reply=item.kind==='message'?photoReplies.get(item.message.id):undefined;
-                  return photoCard(mediaId,access,photo,reply?.text??(item.kind==='message'?item.message.text:undefined),reply?.created_at??item.at,opening,actionTarget);
+                  return photoCard(mediaId,access,photo,reply?.text??(item.kind==='message'?item.message.text:undefined),reply?.created_at??item.at,opening,actionTarget,reply?.id,item.kind==='message'?item.message.id:undefined);
                 })}
               </ChatTurn>;
             })}
-            {visibleOutgoing.map(item=><ChatTurn key={item.id} at={item.createdAt} label={clock(item.createdAt)}>
+            {visibleOutgoing.map(item=><ChatTurn key={item.id} turnKey={item.id} at={item.createdAt} label={clock(item.createdAt)}>
               {()=> <article className="chat-message chat-message-user chat-outgoing">
                 <p dir="auto"><DialogueText text={item.text}/></p>
                 <div className="chat-send-state"><span>{item.status === 'failed' ? tr('Отправка не подтверждена', 'Delivery unconfirmed') : item.status === 'sending' ? tr('Отправляем…', 'Sending…') : tr('Доставляется', 'Delivering')}</span>{item.status === 'failed' && !resetPending && <button onClick={() => void transmit(chatCode, item)}>{tr('Повторить', 'Retry')}</button>}</div>
@@ -437,13 +449,16 @@ export function ChatView(props: ChatViewProps) {
         </div>
         <div className="chat-composer-area">
           {hasReturnedDraft && <button type="button" className="text-button" onClick={() => {editReturned(); composerRef.current?.focus();}}>{tr('Открыть сохранённый черновик', 'Open saved draft')}</button>}
-          {newMessages && <button className="chat-new-messages" onClick={() => { historyRef.current?.scrollTo({ top: historyRef.current.scrollHeight, behavior: 'smooth' }); nearBottom.current = true; setNewMessages(false); }}>{tr('Новые сообщения ↓', 'New messages ↓')}</button>}
+          {scroll.showArrow&&<button type="button" className="chat-back-button chat-return-latest" disabled={current.windowed&&current.loading}
+            aria-label={tr('К последним сообщениям','Back to latest messages')} onClick={()=>scroll.returnToLatest()}>
+            <OpenArrow className="chat-arrow" direction="down"/>
+          </button>}
           {current.loaded&&!!current.quick?.options.length && inScene(current.quick.scene_session_id) && <div className="chat-quick-replies" aria-label={tr('Быстрые ответы', 'Quick replies')}>{current.quick.options.map((reply, index) => {
             const text = typeof reply === 'string' ? reply : reply.reply_text;
             return <button key={`${current.quick!.turn_no}-${index}`} dir="auto" disabled={resetPending} onClick={() => send(text)}><DialogueText text={text}/></button>;
           })}</div>}
           <form className="chat-composer" onSubmit={submit}>
-            <label className="chat-composer-label"><span className="chat-sr-only">{tr('Твоё сообщение', 'Your message')}</span><textarea dir="auto" ref={composerRef} value={draft} rows={1} maxLength={4000} placeholder={tr('Напиши что-нибудь…', 'Say something…')} onChange={e => { changeDraft(e.target.value); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(e.target.scrollHeight, 132)}px`; }} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia('(pointer: fine)').matches) { e.preventDefault(); send(draft); } }} /></label>
+            <label className="chat-composer-label"><span className="chat-sr-only">{tr('Твоё сообщение', 'Your message')}</span><textarea dir="auto" ref={composerRef} value={draft} rows={1} maxLength={4000} placeholder={tr('Напиши что-нибудь…', 'Say something…')} onChange={e=>changeDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia('(pointer: fine)').matches) { e.preventDefault(); send(draft); } }} /></label>
             <button className="chat-send" type="submit" disabled={!draft.trim()||current.accessDenied||resetPending||!current.loaded||!scene} aria-label={tr('Отправить сообщение', 'Send message')}><OpenArrow className="chat-arrow" direction="up"/></button>
           </form>
           <span className="chat-composer-foot">{tr('Персонажи созданы с помощью ИИ.', 'Characters are created with AI.')}</span>

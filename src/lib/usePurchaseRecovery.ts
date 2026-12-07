@@ -1,3 +1,4 @@
+import type {Notify} from './notifications';
 import {useCallback,useEffect,useRef} from 'react';
 import {config} from './config';
 import {reportError} from './diagnostics';
@@ -9,7 +10,7 @@ import {publishPurchaseReceipt,readPurchaseReceipt} from './queries';
 
 /** The open sheet can wake this account's poller after an explicit checkout. */
 export function usePurchaseRecovery(
- gateway:Gateway, owner:string, isCurrent:()=>boolean, notify:(text:string)=>void, onComplete:()=>void
+ gateway:Gateway, owner:string, isCurrent:()=>boolean, notify:Notify, onComplete:()=>void
 ){
  const t=useCopy();
  const wake=useRef<(()=>void)|null>(null);
@@ -24,7 +25,8 @@ export function usePurchaseRecovery(
    const prefix='mp:purchase:'+encodeURIComponent(config.apiBaseUrl)+':'+owner+':';
    const stop=startPolling(()=>recoverPurchases(receipts,localStorage,prefix,p=>{
      const {notify,onComplete,t}=callbacks.current;
-     notify(p.animation_error?t('Подписка активирована, но исходная фотопанель уже недоступна для нового видео.','Your subscription is active, but the original photo panel no longer supports a new video.'):p.review_required?t('Оплата требует проверки поддержки.','This payment needs support review.'):p.status==='fulfilled'?t('Покупка выполнена','Purchase completed'):t('Покупка не завершена','Purchase did not complete'));
+     notify(p.animation_error?t('Подписка активирована, но исходная фотопанель уже недоступна для нового видео.','Your subscription is active, but the original photo panel no longer supports a new video.'):p.review_required?t('Оплата требует проверки поддержки.','This payment needs support review.'):p.status==='fulfilled'?t('Покупка выполнена','Purchase completed'):t('Покупка не завершена','Purchase did not complete'),
+       p.animation_error?'info':p.review_required?'action':p.status==='fulfilled'?'confirmation':'error');
      onComplete();
    },active,controller.signal,receipt=>publishPurchaseReceipt(owner,receipt)),error=>{if(active())reportError('commerce','recovery',error);});
    wake.current=stop.wake;

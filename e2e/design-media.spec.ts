@@ -91,6 +91,19 @@ test('inline offer height moves through intermediate frames and Escape restores 
   await expect(trigger).toBeFocused();
  }
 });
+test('manual history scrolling cancels a media disclosure reveal',async({context,page})=>{
+ await media(context);
+ await page.setViewportSize({width:390,height:680});
+ await page.goto('/#chats/chat1');
+ const log=page.getByRole('log',{name:'Message history'});
+ const trigger=log.locator('.chat-photo-panel').last().getByRole('button',{name:'Chat access'});
+ await trigger.click();
+ const area=log.locator('.chat-photo-panel').last().locator('.panel-disclosure').first();
+ await page.mouse.wheel(0,-10000);
+ await expect.poll(()=>log.evaluate(el=>el.scrollTop)).toBe(0);
+ await area.evaluate(async el=>{await Promise.allSettled(el.getAnimations().map(animation=>animation.finished));});
+ await expect.poll(()=>log.evaluate(el=>el.scrollTop)).toBe(0);
+});
 test('server rights select the direct action, subscription branch or exhausted state',async({context,page})=>{
  const fixture=await media(context);
  for(const state of ['chatpass','midnight','videopass','full','midnight-pass','gift','exhausted'] as const){
