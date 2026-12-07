@@ -5,6 +5,7 @@ import {useServerQuery} from './lib/queries';
 import {fillDays,productTypeCopy,useCopy,useLocalization} from './lib/localization';
 import {OfferButton,subscriptionOffers} from './components/OfferButton';
 import {Icon} from './components/Icons';
+import {MediaEye} from './components/MediaEye';
 import {creditSavings} from './components/OfferPrice';
 import type {PurchaseRequest} from './lib/purchaseAttempt';
 import {MediaConfirmationContext} from './components/InlineMediaAction';
@@ -34,6 +35,7 @@ export function PanelAccess({gateway,chatCode,sceneId,availability,busy,onAnimat
  const subscriptions=subscriptionOffers(sceneProducts);
  const video=availability?.animation_available&&availability.video_id?availability:null;
  const direct=video?.direct_available;
+ const videoEye=video&&<MediaEye variant="video" identity={JSON.stringify([sceneId,video.media_id,'animate',video.video_id])}/>;
  const canChat=Boolean(scene);
  const videoProducts=video&&!direct?[one,pass].filter((p):p is Product=>!!p):[];
  const [branch,setBranch]=useState<Branch|null>(null);
@@ -84,7 +86,8 @@ export function PanelAccess({gateway,chatCode,sceneId,availability,busy,onAnimat
    setBranch(null);focus(activeBranch+'-trigger');
   }}>
   {canChat&&renderBranch('chat',t('Разблокировать этот чат','Unlock this chat'))}
-  {video&&(direct?<button type="button" className="panel-action" disabled={busy} onClick={()=>onAnimate(video)}>{t('Оживить фото','Animate photo')}</button>
+  {video&&(direct?<button type="button" className="panel-action" disabled={busy} onClick={()=>onAnimate(video)}><span className="panel-action-label">{t('Оживить фото','Animate photo')}</span>
+    <span className="panel-control">{videoEye}</span></button>
    :(videoProducts.length>0||(!canChat&&canSubscribe))&&renderBranch('video',t('Оживить фото','Animate photo')))}
   {catalog.isError&&<button type="button" className="panel-action" onClick={()=>void catalog.refetch()}>{t('Обновить предложения','Refresh offers')}</button>}
  </div>;
@@ -95,7 +98,8 @@ export function PanelAccess({gateway,chatCode,sceneId,availability,busy,onAnimat
   const savings=Math.max(0,...choices.map(creditSavings));
   return <div className="panel-branch">
    <button type="button" className="panel-action" aria-expanded={expanded} id={id+'-'+kind+'-trigger'} aria-controls={id+'-'+kind} onClick={()=>open(kind)}>
-    <span>{label}{savings>0&&<span className="credit-bonus">{' −'+savings+'%'}</span>}</span><Icon name={expanded?'minus':'plus'} size={18}/>
+    <span className="panel-action-label">{label}{savings>0&&<span className="credit-bonus">{' −'+savings+'%'}</span>}</span>
+    <span className="panel-control" aria-hidden="true">{kind==='video'&&!expanded?videoEye:<Icon name={expanded?'minus':'plus'} size={18}/>}</span>
    </button>
    <Disclosure id={id+'-'+kind} open={expanded}>
     {choices.map(p=>{
@@ -106,7 +110,8 @@ export function PanelAccess({gateway,chatCode,sceneId,availability,busy,onAnimat
     })}
     {hasSubscriptions&&<button type="button" className="panel-action panel-subscriptions" aria-haspopup="dialog" onClick={event=>
      onOpenSubscriptions(subscriptions.map(product=>({product,request:requestForOffer(product)})),event.currentTarget)}>
-     {t('Подписки','Subscriptions')}<Icon name="upRight" size={18}/>
+     <span className="panel-action-label">{t('Подписки','Subscriptions')}</span>
+     <span className="panel-control" aria-hidden="true"><Icon name="upRight" size={18}/></span>
     </button>}
    </Disclosure>
   </div>;

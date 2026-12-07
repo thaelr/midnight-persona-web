@@ -18,7 +18,7 @@ import {DialogueText} from './components/DialogueText';
 import {MediaConfirmationContext} from './components/InlineMediaAction';
 import type {PurchaseRequest} from './lib/purchaseAttempt';
 import type {Publication} from './lib/gateway';
-import { useCallback,useEffect,useLayoutEffect,useRef,useState } from 'react';
+import { useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState } from 'react';
 import type { FormEvent,ReactNode } from 'react';
 import type { Gateway } from './lib/gateway';
 import type { Character, Chat, Gallery, Message, VideoDelivery,VideoAvailability } from './lib/types';
@@ -152,6 +152,7 @@ export function ChatView(props: ChatViewProps) {
   const portraitGallery = character ? profileGallery(character) : [];
   const portrait = safeImage(portraitGallery[1] ?? portraitGallery[0]);
   const scene=current.sceneSessionId;
+  const openedEyes=useMemo(()=>new Set<string>(),[chatCode,scene,storageScope]);
   useLayoutEffect(()=>clearMediaAction(),[clearMediaAction,chatCode,scene,storageScope]);
 
   const inScene=(id:string|null|undefined)=>scene!==null&&id===scene;
@@ -340,7 +341,7 @@ export function ChatView(props: ChatViewProps) {
   const chatBackButton=<button type="button" className="chat-back-button" aria-label={tr('Закрыть диалог','Close conversation')} onClick={onClose}><OpenArrow className="chat-arrow" direction="back"/></button>;
   return <MediaConfirmationContext.Provider value={{
     selected:selectedAction,pending:props.directPurchase?.chatCode===chatCode?submittedAction.current:null,
-    select:setSelectedAction,clear:clearMediaAction,
+    openedEyes,select:setSelectedAction,clear:clearMediaAction,
     submit:(id,action)=>{submittedAction.current=id;clearMediaAction();action();},
   }}><section className={`chat-shell ${chatCode ? 'chat-has-active' : ''}`} aria-label={tr('Чаты', 'Chats')}
    onClickCapture={event=>{

@@ -6,6 +6,7 @@ import {Icon} from './Icons';
 export const MediaConfirmationContext=createContext<{
  selected:string|null;
  pending:string|null;
+ openedEyes:Set<string>;
  select:(id:string)=>void;
  clear:(id?:string)=>void;
  submit:(id:string,action:()=>void)=>void;

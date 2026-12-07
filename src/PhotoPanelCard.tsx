@@ -8,10 +8,11 @@ import {useEffect,useState} from 'react';
 import type {Gateway} from './lib/gateway';
 import type {Gallery,Money,VideoAvailability,VideoDelivery} from './lib/types';
 import {safeUrl} from './lib/config';
-import {useCopy,useLocalization} from './lib/localization';
+import {useCopy} from './lib/localization';
 import {InlineMediaAction} from './components/InlineMediaAction';
 import {DialogueText} from './components/DialogueText';
 import {Icon} from './components/Icons';
+import {MediaEye} from './components/MediaEye';
 import type {PhotoLightboxSource} from './PhotoLightbox';
 import {ChatVideo} from './ChatVideo';
 import {OpenArrow} from './components/ArrowButton';
@@ -27,7 +28,7 @@ export function PhotoPanelCard(p:Props){
 }
 
 function Panel(p:Props){
- const {ref,near}=useNearViewport(),t=useCopy(),{language}=useLocalization();
+ const {ref,near}=useNearViewport(),t=useCopy();
  const {panel,busy,error,setError,positions,selectedId,unlocked,photoUrl,activePanel,latest,reload,serverAction}=usePhotoPanel(p,near);
  const {slides,slide,select,navigateManually,sourceLoaded}=usePanelVideoDelivery(p.gateway,p.deliveries,near,p.sceneSessionId,p.onVideoStatus,p.onChanged,setError);
  const [availability,setAvailability]=useState<VideoAvailability|null>(null);
@@ -57,12 +58,14 @@ function Panel(p:Props){
   const free=offer.conditions.price_required===0||(bonus.data?.balances?.free_photo_unlocks??0)>0;
   const credit=!free&&price?.currency==='CRD'&&Number(price.amount)>0?price:undefined;
   const label=free?t('Получить фото','Get photo'):credit?t('Открыть фото','Unlock photo'):t('Посмотреть условия','View offer');
+  const eye=offer.sku==='payment_media_1'?'photo':offer.sku==='payment_media_2'?'intimate':null;
   const request:PurchaseRequest={sku:offer.sku,mediaId:offer.media_id,chatCode:p.chatCode,
    photoPanelScene:p.sceneSessionId??undefined,expectedScene:p.sceneSessionId??undefined,shownCreditPrice:credit};
   return <InlineMediaAction identity={JSON.stringify([selectedId,offer,free,request])} disabled={commerceBusy} price={credit}
    onSelect={()=>free?void p.onUnlock(offer.media_id,offer.sku):p.onPurchase(request)}>
-   <span>{label}</span>{credit?<bdi className="panel-price">{new Intl.NumberFormat(language).format(Number(credit.amount))} CRD</bdi>:
-    !free&&<span className="command-row-arrow"><Icon name="upRight" size={18}/></span>}
+   <span className="panel-action-label">{label}</span>
+   {eye?<span className="panel-control"><MediaEye variant={eye} identity={JSON.stringify([p.sceneSessionId,offer.media_id,offer.sku])}/></span>:
+    !free&&!credit&&<span className="panel-control command-row-arrow" aria-hidden="true"><Icon name="upRight" size={18}/></span>}
   </InlineMediaAction>;
  };
  const before=slides.filter(s=>positions[s.delivery.requested_photo_uuid??'']<(panel?.position??0)).length;

@@ -1,5 +1,6 @@
 import {expect,test,type BrowserContext} from '@playwright/test';
 import {mockApp,product,userId as fixtureUserId} from './fixtures';
+import eyeMotion from '../src/components/eye-morph.json' with {type:'json'};
 
 const photos=['10000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002'];
 const clip='20000000-0000-4000-8000-000000000001';
@@ -108,6 +109,48 @@ test('server rights select the direct action, subscription branch or exhausted s
    await expect.poll(fixture.grants).toBe(initial+1);await expect(panel.getByRole('button',{name:/One clip|Subscriptions/})).toHaveCount(0);
   }
  }
+});
+
+test.describe('touch media eye',()=>{
+ test.use({isMobile:true,hasTouch:true,viewport:{width:390,height:720}});
+ test('opens once after continuous row visibility and survives gallery refresh',async({context,page})=>{
+  await media(context);
+  await page.goto('/#chats/chat1');
+  const panel=page.locator('.chat-photo-panel').last();
+  const row=panel.getByRole('button',{name:'Animate photo'});
+  const eye=row.locator('[data-eye=video]');
+  const aperture=eye.locator('mask path').first();
+  const scrollAway=async()=>{
+   await page.getByRole('log').evaluate(log=>{log.scrollTop=0;});
+   await expect(row).not.toBeInViewport();
+  };
+  await expect(eye).toBeAttached();
+  await scrollAway();
+  await row.scrollIntoViewIfNeeded();
+  await expect(row).toBeInViewport({ratio:.6});
+  await expect(aperture).toHaveAttribute('d',eyeMotion.eyePath.closed);
+  await scrollAway();
+  await page.waitForTimeout(1100);
+  await expect(aperture).toHaveAttribute('d',eyeMotion.eyePath.closed);
+  await row.scrollIntoViewIfNeeded();
+  await row.click();
+  await expect(eye).toHaveCount(0);
+  await page.waitForTimeout(1100);
+  await row.click();
+  await expect(aperture).toHaveAttribute('d',eyeMotion.eyePath.closed,{timeout:500});
+  await expect(aperture).toHaveAttribute('d',eyeMotion.eyePath.open);
+  await scrollAway();
+  await row.scrollIntoViewIfNeeded();
+  await expect(aperture).toHaveAttribute('d',eyeMotion.eyePath.open,{timeout:500});
+  const refreshed=page.waitForResponse(response=>new URL(response.url()).pathname==='/web/chats/chat1/media'&&response.ok());
+  await panel.getByRole('button',{name:'More photos'}).click();
+  await refreshed;
+  await expect(aperture).toHaveAttribute('d',eyeMotion.eyePath.open,{timeout:500});
+  await row.click();
+  await expect(row.locator('[data-icon=minus]')).toBeVisible();
+  await row.click();
+  await expect(aperture).toHaveAttribute('d',eyeMotion.eyePath.open,{timeout:500});
+ });
 });
 
 test('Full from the video branch keeps its captured photo and clip through checkout',async({context,page})=>{
@@ -299,7 +342,7 @@ for(const outcome of ['immediate','recovery','changed price'] as const)test(
  await mockApp(context,{chats:recovery?2:1,authMethods:['email'],photoSize:100});
  const id=photos[1],scene='scene1',time='2026-02-01T00:00:00Z',title='This reply owns the credit photo.';
  const detail={media_id:id,media_kind:'photo',scene_session_id:scene,panel_id:'52',panel_media_id:id,anchor_message_id:'t:3'};
- const locked={...detail,unlocked:false,sku:'paid-photo',conditions:{price:{amount:'10',currency:'CRD'},price_required:10},created_at:time};
+ const locked={...detail,unlocked:false,sku:recovery?'payment_media_2':'payment_media_1',conditions:{price:{amount:'10',currency:'CRD'},price_required:10},created_at:time};
  const reply={id:'t:3',role:'assistant',source:'web',text:title,scene_session_id:scene,turn_no:3,created_at:time};
  const plan={...product,kind:'photo',sku:locked.sku,title:'Photo',price:{amount:'10',currency:'RUB'},providers:[],
   settlement_methods:['credits'],credit_price:10,requires_chat:true,scene_session_id:scene,free_available:false};
@@ -325,12 +368,17 @@ for(const outcome of ['immediate','recovery','changed price'] as const)test(
  });
  await page.goto('/#chats/chat1');
  const card=page.locator('article.chat-media').filter({hasText:title});
- const photoAction=card.getByRole('button',{name:/Unlock photo.*10 CRD/});
- await expect(photoAction).toBeVisible();expect(posts).toHaveLength(0);
+ const photoAction=card.getByRole('button',{name:'Unlock photo',exact:true});
+ await expect(photoAction).toBeVisible();
+ await expect(photoAction).not.toContainText('10 CRD');
+ const eye=card.locator(`[data-eye=${recovery?'intimate':'photo'}]`);
+ await expect(eye).toBeVisible();
+ expect(posts).toHaveLength(0);
  const sheet=page.getByRole('dialog');
  await photoAction.click();
  const pay=card.getByRole('button',{name:'Pay 10 CRD',exact:true});
  await expect(pay).toBeVisible();
+ await expect(eye).toBeHidden();
  await expect(sheet).toHaveCount(0);
  expect(posts).toHaveLength(0);
  await card.getByRole('button',{name:'Cancel',exact:true}).click();
