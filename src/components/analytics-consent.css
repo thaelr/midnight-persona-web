@@ -1,3 +1,4 @@
+.modal-sheet:has(.cookie-preferences)>header>h2[tabindex="-1"]:focus {outline:none}
 .cookie-preferences .modal-copy {margin:0}
 .cookie-policy-link {justify-self:start;text-underline-offset:.18em}
 .cookie-preferences .command-row {font-family:var(--font)}
