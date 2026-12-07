@@ -4,11 +4,12 @@ Last updated: September 4, 2026
 
 This Privacy Policy explains how Midnight Persona processes user information.
 
-Midnight Persona is a software service available through a Telegram bot and related interfaces. It allows users to chat with virtual AI characters and use other features offered by the Service.
+Midnight Persona is a software service available through a web application and a Telegram bot. It provides interactive storytelling and conversations with fictional AI characters, accompanied by AI-generated visual content.
 
 Support contact:
 
 https://t.me/Midnight_Persona_Support
+hello@midnightpersona.app
 
 1. General Terms
 
@@ -41,6 +42,8 @@ Such information is processed by the relevant bank, payment system, or payment p
 
 2.3. You must not share another person's personal data through the Service unless you have a lawful basis for doing so.
 
+2.4. When you choose Google Sign-In, the Service uses Google OAuth through Supabase Auth to authenticate you or link your Google identity to an existing account. This process may involve your Google account identifier, email address, email verification status, name, and profile picture URL, as well as other basic account profile information provided by Google for authentication. Authentication and session information is processed to maintain access to the Service.
+
 3. How We Use Information
 
 We may use information to:
@@ -56,6 +59,8 @@ We may use information to:
 - Moderate user requests and maintain safety;
 - Comply with legal requirements;
 - Analyze and improve the Service.
+
+Information received through Google Sign-In is used for authentication, account identification, account linking, and management of authenticated sessions.
 
 4. User Content
 
@@ -80,6 +85,8 @@ We may use information to:
 
 5.3. Information is shared with technical providers only to the extent necessary to perform the relevant function.
 
+5.4. Google Sign-In data is processed through Supabase Auth, which provides authentication infrastructure for the Service. The general restrictions on sharing and selling personal information established by this Privacy Policy also apply to information received through Google Sign-In.
+
 6. Payments
 
 6.1. Paid features of Midnight Persona may be purchased using Telegram Stars and/or other payment methods available in the Service.
@@ -102,13 +109,15 @@ We may use information to:
 
 7.3. Data that is no longer needed may be deleted or anonymized.
 
+7.4. Google account identity information and authentication session data may be stored as necessary to maintain your account and authenticated access to the Service. Account information is retained in accordance with the retention provisions of this section.
+
 8. Data Security
 
 8.1. The Service takes reasonable technical and organizational measures to protect information against unauthorized access, modification, disclosure, or destruction.
 
 8.2. However, no method of transmitting or storing information online can guarantee complete security.
 
-8.3. You are responsible for keeping your Telegram account and the devices you use to access the Service secure.
+8.3. You are responsible for keeping the accounts and devices you use to access the Service secure.
 
 9. Your Rights
 
@@ -119,8 +128,9 @@ We may use information to:
 9.3. To request information about your data or ask for its deletion, contact support:
 
 https://t.me/Midnight_Persona_Support
+hello@midnightpersona.app
 
-9.4. We may ask you to verify that you own the relevant Telegram account before processing your request.
+9.4. We may ask you to verify that you own the relevant account before processing your request.
 
 10. Third-Party Services
 
@@ -153,3 +163,4 @@ When you purchase paid features, the terms of payment, access, refunds, and use 
 For questions about data processing, data deletion, or the Service:
 
 https://t.me/Midnight_Persona_Support
+hello@midnightpersona.app

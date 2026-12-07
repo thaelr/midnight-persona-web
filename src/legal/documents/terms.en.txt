@@ -230,7 +230,7 @@ d) "Loli," "shota," or similar terms used to bypass age restrictions;
 
 e) Any attempt to hide, disguise, or bypass age restrictions.
 
-10.5. Users may not use the Service to create, imitate, or sexualize real people without their explicit consent.
+10.5. Users may not use the Service to create, imitate, or sexualize real people without their explicit consent. The creation, generation, solicitation, distribution, or publication of AI-generated non-consensual intimate imagery (NCII) is strictly prohibited.
 
 10.6. The following are prohibited:
 
@@ -439,3 +439,4 @@ f) Do not violate applicable laws, third-party rights, Telegram rules, or this O
 For questions about the Service, access, restrictions, data deletion, legal documents, or other matters, Users may contact support:
 
 https://t.me/Midnight_Persona_Support
+hello@midnightpersona.app
