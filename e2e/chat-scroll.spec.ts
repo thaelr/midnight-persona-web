@@ -12,7 +12,7 @@ const metrics=(log:Locator)=>log.evaluate(el=>({
 
 test('dialogue follows media and composer resize, preserves reading, and opens a long reply at its start',async({context,page})=>{
  await mockApp(context,{chats:1});
- await page.setViewportSize({width:390,height:760});
+ await page.setViewportSize({width:390,height:900});
  await page.emulateMedia({reducedMotion:'reduce'});
  const rows=Array.from({length:24},(_,i)=>message(i+1));
  let currentScene=scene,snapshot:object[]=rows;
@@ -52,7 +52,8 @@ test('dialogue follows media and composer resize, preserves reading, and opens a
  await expect.poll(()=>log.locator('img').last().evaluate((img:HTMLImageElement)=>img.naturalHeight)).toBe(140);
  await assertAtEnd();
  await page.getByRole('textbox').fill('a draft that wraps onto a few lines '.repeat(12));
- await page.setViewportSize({width:390,height:660});
+ // Keep the square photo shorter than the resized history viewport.
+ await page.setViewportSize({width:390,height:810});
  await assertAtEnd();
 
  await log.hover();await page.mouse.wheel(0,-550);
@@ -87,7 +88,10 @@ test('dialogue follows media and composer resize, preserves reading, and opens a
 
  currentScene='scene-after-fast-skip';
  const beginning='A new scene starts at this line. '.repeat(40).trim();
- snapshot=[{...message(1,beginning),id:'new-opening',scene_session_id:currentScene,opening_part:'exposition'}];
+ snapshot=[
+  {...message(1,beginning),id:'new-opening',scene_session_id:currentScene,opening_part:'exposition'},
+  {...message(2,'Welcome to the new scene.'),id:'new-greeting',scene_session_id:currentScene,opening_part:'greeting'},
+ ];
  await emit('scene',{scene_session_id:currentScene,scene_mode:'fast',character_i:1,turn_no:0,scene_turn_no:0});
  await expect(log.getByText(beginning,{exact:true})).toBeAttached();
  await expect.poll(async()=>(await metrics(log)).top).toBeLessThan(35);

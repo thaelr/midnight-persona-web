@@ -147,3 +147,73 @@ for(const paid of [true,false])test(`another photo ${paid?'reuses the offer afte
  expect(regens).toBe(1);expect(spent).toBe(paid?1:0);expect(unlocks).toBe(paid?0:1);
  await expect(page.getByRole('dialog',{name:'Purchase'})).toHaveCount(0);
 });
+
+for(const long of [false,true])test(`photo navigation keeps panel geometry in a ${long?'long':'short'} dialogue`,async({context,page})=>{
+ await mockApp(context,{chats:1});
+ await page.setViewportSize({width:1280,height:1000});
+ let current=before,releaseAvailability!:()=>void;
+ const holdAvailability=new Promise<void>(resolve=>{releaseAvailability=resolve;});
+ const history=Array.from({length:long?30:1},(_,index)=>({
+  id:`layout-${index}`,role:'assistant',text:`A message in the dialogue ${index}`,source:'web',scene_session_id:scene,
+  turn_no:index+1,created_at:new Date(Date.UTC(2026,0,1,0,0,index)).toISOString(),
+ }));
+ await context.route('**/web/chats/chat1/messages?*',route=>route.fulfill({json:{
+  scene_session_id:scene,messages:history,next_before:null,event_cursor:'1',quick_replies:null,
+ }}));
+ await context.route('**/panel-photo-*.svg',route=>route.fulfill({contentType:'image/svg+xml',body:svg}));
+ await context.route('**/web/chats/chat1/media',route=>route.fulfill({json:{media:[photo(before),photo(after)],video_deliveries:[]}}));
+ await context.route('**/web/chats/chat1/media/*/panel*',route=>{
+  const action=route.request().method()==='POST'?route.request().postDataJSON().action:null;
+  if(action==='photo_next')current=after;
+  if(action==='photo_prev')current=before;
+  return route.fulfill({json:{sku,media_id:current,unlocked:true,photo_url:url(current),scene_session_id:scene,
+   position:current===before?1:2,count:2,actions:{previous:true,next:true,more:current===before}}});
+ });
+ await context.route('**/web/chats/chat1/media/*/video',async route=>{
+  const id=new URL(route.request().url()).pathname.split('/').at(-2);
+  if(id===after)await holdAvailability;
+  const available=id===before||!long;
+  return route.fulfill({json:{media_id:id,scene_session_id:scene,
+   video_id:available?'20000000-0000-4000-8000-000000000001':null,
+   animation_available:available,direct_available:available,full_active:false,video_pass_active:false,panel_delivered:false}});
+ });
+ await context.route('**/web/commerce/catalog*',route=>route.fulfill({json:{products:[{
+  ...product,sku:'unlock-fixture',title:'Scene access',kind:'feature',feature_key:'scene_unlock',
+  subscription_action:undefined,requires_chat:true,scene_session_id:scene,
+ }],providers:['test'],pricing_requires_chat:false}}));
+ await page.goto('/#chats/chat1');
+ const panel=page.locator('.chat-photo-panel');
+ const animate=panel.getByRole('button',{name:'Animate photo',exact:true});
+ const unlock=panel.getByRole('button',{name:'Chat access'});
+ const another=panel.getByRole('button',{name:'Another photo',exact:true});
+ const next=panel.getByRole('button',{name:'Next item'});
+ const frame=panel.locator('.chat-media-frame'),actions=panel.locator('.chat-media-actions');
+ const measure=async()=>{
+  const [photo,rows]=await Promise.all([frame.boundingBox(),actions.boundingBox()]);
+  return {top:Math.round(photo!.y),bottom:Math.round(photo!.y+photo!.height),rows:Math.round(rows!.height)};
+ };
+ await expect(animate).toBeEnabled();
+ await expect(unlock).toBeEnabled();
+ await expect(another).toBeVisible();
+ await expect(next).toBeEnabled();
+ const geometry=await measure(),trigger=await unlock.getAttribute('id');
+ try{
+  await next.click();
+  await expect(panel.locator('.chat-photo-current img')).toHaveAttribute('src',url(after));
+  await expect(animate).toBeDisabled();
+  await expect(animate).toHaveAttribute('aria-busy','true');
+  await expect(another).toHaveCount(0);
+  await expect(unlock).toHaveAttribute('id',trigger!);
+  expect(await measure()).toEqual(geometry);
+ }finally{releaseAvailability();}
+ if(long)await expect(animate).toHaveCount(0);
+ else await expect(animate).toBeEnabled();
+ expect(await measure()).toEqual(geometry);
+
+ await unlock.click();
+ await expect(unlock).toHaveAttribute('aria-expanded','true');
+ await panel.getByRole('button',{name:'Previous item'}).click();
+ await expect(panel.locator('.chat-photo-current img')).toHaveAttribute('src',url(before));
+ await expect(unlock).toHaveAttribute('aria-expanded','true');
+ await expect(unlock).toHaveAttribute('id',trigger!);
+});

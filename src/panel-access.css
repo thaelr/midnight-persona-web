@@ -45,6 +45,7 @@
  color:var(--type-color-secondary);font-size:var(--type-supporting-size);line-height:var(--type-supporting-leading);
  font-weight:var(--type-supporting-weight);letter-spacing:var(--type-supporting-tracking)
 }
+.panel-action-hidden{visibility:hidden}
 .panel-access,.panel-offers{display:grid;gap:2px;min-inline-size:0}
 .chat-media-actions :is(.panel-action,.popup-offer--inline){
  display:grid;align-items:start;column-gap:var(--type-gap-story);

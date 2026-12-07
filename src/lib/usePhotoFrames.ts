@@ -82,5 +82,5 @@ export function usePhotoFrames<T>(candidate:PhotoCandidate<T>|null,enabled:boole
  const retryPhoto=()=>{setFailed(null);setRetry(value=>value+1);};
  const info=current&&candidate?.id===current.id?candidate.info:current&&snapshot.current?.id===current.id
   ?snapshot.current.info:current?.info;
- return {current,previous,info,waiting,phase:waiting?phase:null,motion:layers.motion,finish,retryPhoto};
+ return {current,previous,info,waiting,failed:Boolean(key&&key===failed),phase:waiting?phase:null,motion:layers.motion,finish,retryPhoto};
 }

@@ -1,4 +1,4 @@
-import {useContext,useId,useState,type ReactNode} from 'react';
+import {useContext,useId,useLayoutEffect,useState,type ReactNode} from 'react';
 import type {Gateway} from './lib/gateway';
 import type {Product,VideoAvailability} from './lib/types';
 import {useServerQuery} from './lib/queries';
@@ -15,6 +15,7 @@ export type PanelSubscription={product:Product;request:PurchaseRequest};
 export type OpenPanelSubscriptions=(offers:PanelSubscription[],trigger:HTMLButtonElement)=>void;
 type Props={
  gateway:Gateway;chatCode:string;sceneId:string;availability:VideoAvailability|null;
+ mediaIdentity:string;reserveRows:boolean;near:boolean;visible:boolean;videoPending:boolean;
  busy:boolean;onAnimate:(availability:VideoAvailability)=>void;onPurchase:(request:PurchaseRequest)=>void;
  onOpenSubscriptions:OpenPanelSubscriptions;
  onDisclosure:(element:HTMLElement|null)=>void;
@@ -24,10 +25,10 @@ function Disclosure({id,open,children}:{id?:string;open:boolean;children:ReactNo
   <div className="panel-clip"><div className="panel-offers">{children}</div></div>
  </div>;
 }
-export function PanelAccess({gateway,chatCode,sceneId,availability,busy,onAnimate,onPurchase,onOpenSubscriptions,onDisclosure}:Props){
+export function PanelAccess({gateway,chatCode,sceneId,availability,mediaIdentity,reserveRows,near,visible,videoPending,busy,onAnimate,onPurchase,onOpenSubscriptions,onDisclosure}:Props){
  const t=useCopy(),{language,copies}=useLocalization();
  const confirmation=useContext(MediaConfirmationContext);
- const catalog=useServerQuery('catalog',signal=>gateway.catalog(chatCode,signal),{context:chatCode,staleTime:15_000});
+ const catalog=useServerQuery('catalog',signal=>gateway.catalog(chatCode,signal),{context:chatCode,enabled:near,staleTime:15_000});
  const products=catalog.data?.products??[];
  const sceneProducts=products.filter(p=>p.show_in_panel && (!p.scene_session_id||p.scene_session_id===sceneId));
  const scene=sceneProducts.find(p=>p.feature_key==='scene_unlock');
@@ -40,8 +41,10 @@ export function PanelAccess({gateway,chatCode,sceneId,availability,busy,onAnimat
  const canChat=Boolean(scene);
  const videoProducts=video&&!direct?[one,pass].filter((p):p is Product=>!!p):[];
  const [branch,setBranch]=useState<Branch|null>(null);
- const activeBranch=branch==='chat'&&canChat?'chat':branch==='video'&&video&&!direct?'video':null;
  const canSubscribe=subscriptions.length>0;
+ const canOpenVideo=Boolean(video&&!direct&&(videoProducts.length||(!canChat&&canSubscribe)));
+ const activeBranch=branch==='chat'&&canChat?'chat':branch==='video'&&canOpenVideo?'video':null;
+ useLayoutEffect(()=>setBranch(value=>value==='video'?null:value),[mediaIdentity]);
  const id=useId();
 
  const focus=(part:string)=>requestAnimationFrame(()=>document.getElementById(id+'-'+part)?.focus({preventScroll:true}));
@@ -57,7 +60,7 @@ export function PanelAccess({gateway,chatCode,sceneId,availability,busy,onAnimat
    ...(targeted?{mediaId:video.media_id,videoId:video.video_id!}:{}),
    ...(animateAfter?{animateMediaId:video.media_id,videoId:video.video_id!}:{})};
  };
- if(!canChat&&!video&&!catalog.isError)return null;
+ if(!reserveRows&&!canChat&&!video&&!catalog.isError)return null;
  const panelTitle=(product:Product,kind:Branch)=>{
   const type=product.purchase_variant==='scene_unlock_upgrade'?'scene_unlock_upgrade':product.feature_key;
   if(!type)return product.title;
@@ -65,15 +68,13 @@ export function PanelAccess({gateway,chatCode,sceneId,availability,busy,onAnimat
   const days=product.duration_days??product.subscription_days;
   return contextual&&days!=null?fillDays(contextual,days)??product.title:product.title;
  };
- return <div className="panel-access" onKeyDown={event=>{
+ return <div className={visible?'panel-access':'panel-access panel-action-hidden'} inert={!visible} aria-hidden={!visible||undefined} onKeyDown={event=>{
    if(event.key!=='Escape'||!activeBranch||confirmation?.selected)return;
    event.preventDefault();event.stopPropagation();
    onDisclosure(null);setBranch(null);focus(activeBranch+'-trigger');
   }}>
-  {canChat&&renderBranch('chat',t('Разблокировать этот чат','Unlock this chat'))}
-  {video&&(direct?<button type="button" className="panel-action" disabled={busy} onClick={()=>onAnimate(video)}><span className="panel-action-label">{t('Оживить фото','Animate photo')}</span>
-    <span className="panel-control">{videoEye}</span></button>
-   :(videoProducts.length>0||(!canChat&&canSubscribe))&&renderBranch('video',t('Оживить фото','Animate photo')))}
+  {(canChat||reserveRows)&&renderBranch('chat',t('Разблокировать этот чат','Unlock this chat'))}
+  {(direct||canOpenVideo||videoPending||reserveRows)&&renderBranch('video',t('Оживить фото','Animate photo'))}
   {catalog.isError&&<button type="button" className="panel-action" onClick={()=>void catalog.refetch()}>{t('Обновить предложения','Refresh offers')}</button>}
  </div>;
  function renderBranch(kind:Branch,label:string){
@@ -81,12 +82,18 @@ export function PanelAccess({gateway,chatCode,sceneId,availability,busy,onAnimat
   const choices=kind==='chat'?[scene,pass].filter((p):p is Product=>!!p):videoProducts;
   const hasSubscriptions=canSubscribe&&(kind==='chat'||!canChat);
   const savings=Math.max(0,...choices.map(creditSavings));
-  return <div className="panel-branch">
-   <button type="button" className="panel-action" aria-expanded={expanded} id={id+'-'+kind+'-trigger'} aria-controls={id+'-'+kind} onClick={event=>{
-    setBranch(expanded?null:kind);
-    const section=event.currentTarget.parentElement;
-    if(!expanded&&section)onDisclosure(section);
-   }}>
+  const canExpand=kind==='chat'?canChat:canOpenVideo;
+  const hidden=kind==='chat'?!canChat:!direct&&!canOpenVideo&&!videoPending;
+  const disabled=hidden||(kind==='video'&&(videoPending||busy));
+  return <div className={hidden?'panel-branch panel-action-hidden':'panel-branch'} inert={hidden} aria-hidden={hidden||undefined}>
+   <button type="button" className="panel-action" disabled={disabled} id={id+'-'+kind+'-trigger'}
+    aria-expanded={canExpand?expanded:undefined} aria-controls={canExpand?id+'-'+kind:undefined}
+    aria-busy={kind==='video'&&videoPending||undefined} onClick={event=>{
+     if(kind==='video'&&direct&&video){onAnimate(video);return;}
+     setBranch(expanded?null:kind);
+     const section=event.currentTarget.parentElement;
+     if(!expanded&&section)onDisclosure(section);
+    }}>
     <span className="panel-action-label">{label}{savings>0&&<span className="credit-bonus">{' −'+savings+'%'}</span>}</span>
     <span className="panel-control" aria-hidden="true">{kind==='video'&&!expanded?videoEye:<Icon name={expanded?'minus':'plus'} size={18}/>}</span>
    </button>

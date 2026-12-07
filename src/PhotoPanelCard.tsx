@@ -4,7 +4,7 @@ import {PanelAccess,type OpenPanelSubscriptions} from './PanelAccess';
 import type {PurchaseRequest} from './lib/purchaseAttempt';
 import './panel-access.css';
 import {useNearViewport} from './lib/nearViewport';
-import {useCallback,useContext,useEffect,useState} from 'react';
+import {useCallback,useContext,useEffect,useLayoutEffect,useState} from 'react';
 import type {Gateway} from './lib/gateway';
 import type {Gallery,Money,PhotoPanel,VideoAvailability,VideoDelivery} from './lib/types';
 import {safeUrl} from './lib/config';
@@ -20,7 +20,7 @@ import {usePhotoPanel,type PhotoPanelAction} from './lib/usePhotoPanel';
 import {usePhotoFrames,type PhotoCandidate} from './lib/usePhotoFrames';
 import {usePanelVideoDelivery,pendingDelivery} from './lib/usePanelVideoDelivery';
 
-type Props={gateway:Gateway;chatCode:string;sceneSessionId:string|null;mediaId:string;anchor?:string;photoUrl?:string;openingPhoto?:boolean;text?:string;actionTarget?:HTMLDivElement|null;access?:Gallery['media'][number];gallery:Gallery['media'];deliveries:VideoDelivery[];storageScope:string|null;videoBusy:boolean;onVideoStatus:(message:string|null)=>void;onOpen:(id:string,url:string,source:PhotoLightboxSource)=>void;directPurchase?:PurchaseRequest|null;onUnlock:(id:string,sku:string)=>Promise<void>;onAnimate:(state:VideoAvailability)=>void;onPurchase:(request:PurchaseRequest)=>void;onOpenSubscriptions:OpenPanelSubscriptions;onDisclosure:(element:HTMLElement|null)=>void;onChanged:()=>void};
+type Props={gateway:Gateway;chatCode:string;sceneSessionId:string|null;mediaId:string;anchor?:string;photoUrl?:string;openingPhoto?:boolean;onOpeningFrame?:(code:string,scene:string,mediaId:string,ready:boolean)=>void;text?:string;actionTarget?:HTMLDivElement|null;access?:Gallery['media'][number];gallery:Gallery['media'];deliveries:VideoDelivery[];storageScope:string|null;videoBusy:boolean;onVideoStatus:(message:string|null)=>void;onOpen:(id:string,url:string,source:PhotoLightboxSource)=>void;directPurchase?:PurchaseRequest|null;onUnlock:(id:string,sku:string)=>Promise<void>;onAnimate:(state:VideoAvailability)=>void;onPurchase:(request:PurchaseRequest)=>void;onOpenSubscriptions:OpenPanelSubscriptions;onDisclosure:(element:HTMLElement|null)=>void;onChanged:()=>void};
 
 export function PhotoPanelCard(p:Props){
  // Each panel owns its requests, timers, manual selection and media permissions.
@@ -46,7 +46,7 @@ function Panel(p:Props){
  const confirmation=useContext(MediaConfirmationContext)!;
  const {panel,busyAction,error,setError,positions,selectedId,unlocked,photoUrl,activePanel,latest,reload,serverAction,deniedId}=usePhotoPanel(p,near);
  const {slides,slide,select,navigateManually,sourceLoaded}=usePanelVideoDelivery(p.gateway,p.deliveries,near,p.sceneSessionId,p.onVideoStatus,p.onChanged,setError);
- const [availability,setAvailability]=useState<VideoAvailability|null>(null);
+ const [availability,setAvailability]=useState<{mediaId:string;value:VideoAvailability|null}|null>(null);
  const [generated,setGenerated]=useState<{offer:Offer;revision:number}|null>(null);
  const [freePending,setFreePending]=useState<string|null>(null);
  const extrasFor=(id:string)=>slides.filter(s=>s.delivery.requested_photo_uuid===id);
@@ -75,10 +75,16 @@ function Panel(p:Props){
   if(baseId===selectedId&&!unlocked&&!source)return false;
   return !source||p.deliveries.some(item=>item.delivery_id===source.delivery_id);
  };
- const frames=usePhotoFrames(candidate,near,waitingForRequest,allowed,()=>{
+ const frames=usePhotoFrames(candidate,near||Boolean(p.onOpeningFrame),waitingForRequest,allowed,()=>{
   sourceLoaded(source?.delivery_id);
   setError(t('Не удалось загрузить фотографию. Попробуй ещё раз.','Could not load the photo. Try again.'));
  });
+ const openingReady=frames.current?.id===p.mediaId&&!showingVideo;
+ useLayoutEffect(()=>{
+  if(p.openingPhoto&&p.sceneSessionId&&(openingReady||frames.failed)){
+   p.onOpeningFrame?.(p.chatCode,p.sceneSessionId,p.mediaId,openingReady);
+  }
+ },[p.openingPhoto,p.sceneSessionId,p.chatCode,p.mediaId,p.onOpeningFrame,openingReady,frames.failed]);
  const displayed=showingVideo?info:frames.info??info;
  const displayedBase=displayed.baseId,displayedPanel=displayed.panel;
  const availableOffer=displayedPanel?.offer??(p.access&&!p.access.unlocked?p.access:undefined);
@@ -93,21 +99,30 @@ function Panel(p:Props){
  const displayingSelected=displayedBase===selectedId;
  const hasVisual=showingVideo||Boolean(frames.current)||Boolean(unlocked&&(!source||url));
  const canShowActions=activePanel&&!showingVideo&&!frames.info?.source&&(!unlocked||Boolean(frames.current));
- const currentAvailability=availability?.media_id===displayedBase&&availability.scene_session_id===p.sceneSessionId&&
-  !p.deliveries.some(item=>item.requested_photo_uuid===displayedBase&&item.video_id===availability.video_id)
-  ?availability:null;
+ const reserveRows=activePanel&&hasVisual;
+ const visibleAccess=near&&canShowActions;
+ const requestingVideo=visibleAccess&&Boolean(frames.current)&&!p.deliveries.some(pendingDelivery);
+ const videoPending=requestingVideo&&availability?.mediaId!==displayedBase;
+ const availableVideo=availability?.mediaId===displayedBase?availability.value:null;
+ const currentAvailability=availableVideo&&availableVideo.scene_session_id===p.sceneSessionId&&
+  !p.deliveries.some(item=>item.requested_photo_uuid===displayedBase&&item.video_id===availableVideo.video_id)
+  ?availableVideo:null;
+ const mediaIdentity=JSON.stringify([displayedBase,displayed.source?.delivery_id,showingVideo?selected.delivery.delivery_id:null]);
+ useLayoutEffect(()=>{setAvailability(null);},[displayedBase]);
 
  useEffect(()=>{
   if(frames.info?.source)sourceLoaded(frames.info.source.delivery_id);
  },[frames.current?.key]);
  useEffect(()=>{let live=true;
-  if(near&&activePanel&&frames.current&&!displayed.source&&!showingVideo&&!p.deliveries.some(pendingDelivery)){
+  if(requestingVideo){
    void p.gateway.videoAvailability(p.chatCode,displayedBase).then(value=>{
-    if(live&&value.media_id===displayedBase&&value.scene_session_id===p.sceneSessionId)setAvailability(value);
-   }).catch(()=>{});
+    if(!live)return;
+    setAvailability({mediaId:displayedBase,
+     value:value.media_id===displayedBase&&value.scene_session_id===p.sceneSessionId?value:null});
+   }).catch(()=>{if(live)setAvailability(current=>current?.mediaId===displayedBase?current:{mediaId:displayedBase,value:null});});
   }
   return()=>{live=false;};
- },[near,activePanel,Boolean(frames.current),displayedBase,displayed.source?.delivery_id,showingVideo,latest?.delivery_id,latest?.status,p.gallery,p.gateway,p.chatCode,p.sceneSessionId]);
+ },[requestingVideo,displayedBase,latest?.delivery_id,latest?.status,p.gallery,p.gateway,p.chatCode,p.sceneSessionId]);
 
  const isFree=(offer:Offer)=>offer.conditions.price_required===0||(bonus.data?.balances?.free_photo_unlocks??0)>0;
  const creditPrice=(offer:Offer)=>{
@@ -186,13 +201,16 @@ function Panel(p:Props){
   </button>:hasVisual&&!error?<p className="chat-photo-loading" role="status">{t('Фотография загружается','Loading photo')}</p>:null;
  const actions=<>
   <div className="chat-media-actions">
-   {canShowActions&&(lockedOffer?photoButton(lockedOffer):more&&
+   {canShowActions&&lockedOffer?photoButton(lockedOffer):canShowActions&&more?
     <InlineMediaAction identity={JSON.stringify([displayedBase,'photo_regen'])} disabled={commerceBusy} onSelect={()=>void formOffer()}>
      <span className="panel-action-label">{t('Ещё фото','Another photo')}</span>
      {eye(displayedPanel?.sku,displayedBase,busyAction==='photo_regen')}
-    </InlineMediaAction>)}
-   {near&&canShowActions&&p.sceneSessionId&&<PanelAccess key={`${p.sceneSessionId}:${displayedBase}`} gateway={p.gateway} chatCode={p.chatCode} sceneId={p.sceneSessionId}
-    availability={currentAvailability} busy={p.videoBusy||commerceBusy}
+    </InlineMediaAction>:reserveRows&&<div className="panel-action panel-action-hidden" inert aria-hidden="true">
+     <span className="panel-action-label">{t('Ещё фото','Another photo')}</span>
+    </div>}
+   {p.sceneSessionId&&(reserveRows||visibleAccess)&&<PanelAccess gateway={p.gateway} chatCode={p.chatCode} sceneId={p.sceneSessionId}
+    mediaIdentity={mediaIdentity} reserveRows={reserveRows} near={near} visible={visibleAccess}
+    videoPending={videoPending} availability={currentAvailability} busy={p.videoBusy||commerceBusy}
     onAnimate={state=>{if(displayingSelected)p.onAnimate(state);}}
     onPurchase={p.onPurchase} onOpenSubscriptions={p.onOpenSubscriptions} onDisclosure={p.onDisclosure}/>}
   </div>

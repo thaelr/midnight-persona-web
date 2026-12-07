@@ -96,9 +96,15 @@ test('VideoPass panel keeps the selected photo, its paired video and one card af
   alternate=alternative;started=0;requests=0;activeScene=scene;
   await page.goto('/#chats/chat1');await page.reload();
   await expect(card).toHaveCount(1);await visiblePhoto(photos[0]);await next.click();await visiblePhoto(photos[1]);
+  const actions=card.locator('.chat-media-actions');
+  const height=(await actions.boundingBox())!.height;
   await card.getByRole('button',{name:/Animate photo/}).click();
-  if(alternate)await expect(card.locator('[data-photo-id]')).toHaveAttribute('data-photo-id',source,{timeout:5000});
+  if(alternate){
+   await expect(card.locator('[data-photo-id]')).toHaveAttribute('data-photo-id',source,{timeout:5000});
+   expect((await actions.boundingBox())!.height).toBe(height);
+  }
   await expect(card.locator('video')).toHaveCount(1,{timeout:12_000});
+  expect((await actions.boundingBox())!.height).toBe(height);
   await next.click();await visiblePhoto(photos[2]);await prev.click();await expect(card.locator('video')).toHaveCount(1);
   if(alternate){await prev.click();await visiblePhoto(source);}
   await prev.click();await visiblePhoto(photos[1]);await prev.click();await visiblePhoto(photos[0]);
