@@ -1,0 +1,18 @@
+.cookie-preferences .modal-copy {margin:0}
+.cookie-policy-link {justify-self:start;text-underline-offset:.18em}
+.cookie-preferences .command-row {font-family:var(--font)}
+.cookie-preferences .command-row:active {scale:var(--press-scale)}
+.cookie-preferences .command-row svg {flex:none}
+.cookie-policy-link:focus-visible,.cookie-policy-settings :is(a,button):focus-visible {
+ outline:2px solid var(--accent);outline-offset:3px
+}
+.cookie-policy-settings {margin-block:var(--type-gap-group);scroll-margin-block:var(--type-gap-group)}
+.cookie-policy-settings button {justify-self:start;text-align:start;text-decoration:underline;text-underline-offset:.18em}
+.cookie-policy-settings p {margin:0}
+.cookie-policy-settings a {text-underline-offset:.18em}
+/* About has no application reset. The canonical sheet uses border-box dimensions. */
+.about-page :where(.drawer-sheet-viewport,.modal-sheet,.modal-sheet *) {box-sizing:border-box}
+.about-page .modal-sheet header h2 {margin:0}
+.about-page .modal-sheet button {font-family:var(--font);cursor:pointer}
+.about-page .modal-sheet .icon-button {display:grid;place-items:center}
+@media(prefers-reduced-motion:reduce){.cookie-preferences .command-row:active{scale:1}}

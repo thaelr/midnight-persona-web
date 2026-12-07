@@ -5,6 +5,7 @@ import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {loadConfig} from './lib/config';
 import {App} from './App';
+import {AnalyticsConsent} from './components/AnalyticsConsent';
 import {setDocumentLanguage,translatePair} from './lib/localization';
 import './styles.css';
 // A restored tab may already have a waiting worker. Read identity/drafts before voting.
@@ -16,6 +17,7 @@ async function bootstrap(){
  createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
    {legalDocument?<LegalPage document={legalDocument}/>:<App/>}
+   <AnalyticsConsent/>
   </React.StrictMode>,
  );
  if('serviceWorker' in navigator&&import.meta.env.PROD)void registerPwa();

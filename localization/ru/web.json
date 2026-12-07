@@ -459,5 +459,13 @@
       }
     }
   },
-  "Unlock photo": "Открыть фото"
+  "Unlock photo": "Открыть фото",
+  "Cookie settings": "Настройки cookie",
+  "Necessary cookies keep the site working. With your permission, we also collect visit statistics. Without them, it’s harder for us to spot problems and improve the site.": "Необходимые cookie нужны для работы сайта. С вашего разрешения мы также собираем статистику посещений. Без неё нам сложнее замечать, где у посетителей возникают трудности, и улучшать сайт.",
+  "Accept": "Принять",
+  "Accept only necessary": "Принять только необходимые",
+  "Decline": "Отклонить",
+  "If you allow analytics cookies, visit statistics are shared with": "Если разрешить аналитические cookie, статистику посещений получают",
+  "and": "и",
+  "Yandex Metrica": "Яндекс Метрика"
 }

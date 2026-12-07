@@ -459,5 +459,13 @@
       }
     }
   },
-  "Unlock photo": "فتح الصورة"
+  "Unlock photo": "فتح الصورة",
+  "Cookie settings": "إعدادات ملفات تعريف الارتباط",
+  "Necessary cookies keep the site working. With your permission, we also collect visit statistics. Without them, it’s harder for us to spot problems and improve the site.": "ملفات تعريف الارتباط الضرورية مطلوبة لتشغيل الموقع. وبموافقتك، نجمع أيضًا إحصاءات الزيارات. ومن دونها يصعب علينا تحديد المشكلات التي يواجهها الزوار وتحسين الموقع.",
+  "Accept": "قبول",
+  "Accept only necessary": "قبول الضروري فقط",
+  "Decline": "رفض",
+  "If you allow analytics cookies, visit statistics are shared with": "إذا سمحت بملفات تعريف الارتباط التحليلية، تُشارك إحصاءات الزيارات مع",
+  "and": "و",
+  "Yandex Metrica": "ياندكس متريكا"
 }

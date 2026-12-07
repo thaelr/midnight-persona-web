@@ -134,18 +134,18 @@
   const yandex = metrikaId(counter);
   const key = 'mp.analytics.v1.' + (yandex || 'ga');
   let entry = screen() ? {...campaign(), referrer:cleanReferrer(document.referrer)} : {};
+  // Private hash routes can return to the catalogue. An OAuth/payment callback
+  // must finish its navigation without an overlay adding a history entry.
+  const canPromptAfterNavigation = Boolean(screen()) || (!location.search && location.pathname === '/' &&
+    /^#(?:chats\/[\w-]+|character\/\d+|profile)$/.test(location.hash));
   const remember = () => {
-    try { return localStorage.getItem(key); } catch { return null; }
+    try {
+      const saved = localStorage.getItem(key);
+      return ['yes', 'necessary', 'no'].includes(saved) ? saved : null;
+    } catch { return null; }
   };
   let choice = remember();
   let frame;
-  let dialog;
-  let manage;
-  let accept;
-  let deny;
-  let notice;
-  let links;
-
   function stop() {
     if (!frame) return;
     frame.contentWindow?.mpAnalyticsStop?.();
@@ -153,7 +153,7 @@
     frame = null;
   }
   function sync() {
-    if (!dialog) return;
+    if (!document.body) return;
     const name = screen();
     if (choice !== 'yes' || !name) { stop(); return; }
     if (!frame) {
@@ -198,84 +198,24 @@
       stop();
       clearIdentifiers();
     }
-    if (dialog) {
-      dialog.hidden = next === 'yes' || next === 'no';
-      manage.hidden = !dialog.hidden;
-      if (persist && !manage.hidden) manage.focus();
-      sync();
-    }
-  }
-  function language() {
-    try {
-      const stored = localStorage.getItem('mp.language');
-      if (stored) return stored.startsWith('ru') ? 'ru' : 'en';
-    } catch { /* Fall back to the page or browser language. */ }
-    const onAbout = location.pathname.startsWith('/about');
-    return (onAbout ? document.documentElement.lang : navigator.language).startsWith('ru') ? 'ru' : 'en';
-  }
-  function updateLabels() {
-    const ru = language() === 'ru';
-    const providers = yandex ? (ru ? 'Google Аналитика и Яндекс Метрика' : 'Google Analytics and Yandex Metrica')
-      : (ru ? 'Google Аналитика' : 'Google Analytics');
-    notice.textContent = ru
-      ? providers + '. Разрешить подсчёт посещений открытых страниц с помощью cookie? Выбор можно изменить.'
-      : providers + '. Allow cookies to count visits to public pages? You can change your choice.';
-    accept.textContent = ru ? 'Разрешить' : 'Allow';
-    deny.textContent = ru ? 'Отклонить' : 'Decline';
-    manage.textContent = ru ? 'Настройки аналитики' : 'Analytics settings';
-    dialog.setAttribute('aria-label', manage.textContent);
-  }
-  function setup() {
-    const host = document.createElement('div');
-    const ui = host.attachShadow({mode: 'open'});
-    const style = document.createElement('style');
-    style.textContent = ':host{position:fixed;bottom:max(8px,env(safe-area-inset-bottom));right:8px;max-width:calc(100vw - 16px);z-index:10001;font:14px/1.45 system-ui;color:#f7f5fa}section,button{box-sizing:border-box}section{max-width:25rem;padding:14px;background:#211c29;border:1px solid #9b90a8;border-radius:10px}p{margin:0 0 8px}button{font:inherit;min-height:36px;padding:5px 10px;color:#f7f5fa;background:#302a39;border:1px solid #a79ab5;border-radius:5px;cursor:pointer}button+button{margin-inline-start:6px}button:focus-visible{outline:3px solid white;outline-offset:2px}[hidden]{display:none!important}';
-    dialog = document.createElement('section');
-    dialog.setAttribute('role', 'region');
-    notice = document.createElement('p');
-    links = document.createElement('p');
-    function policy(label, url) {
-      const link = document.createElement('a');
-      link.textContent = label;
-      link.href = url;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      link.style.color = '#e4ccff';
-      return link;
-    }
-    links.append(policy('Google', 'https://policies.google.com/technologies/partner-sites'));
-    if (yandex) links.append(' · ', policy('Яндекс / Yandex', 'https://yandex.ru/legal/confidential/'));
-    function button(onClick) {
-      const el = document.createElement('button');
-      el.type = 'button';
-      el.addEventListener('click', onClick);
-      return el;
-    }
-    accept = button(() => setChoice('yes', true));
-    deny = button(() => setChoice('no', true));
-    manage = button(() => {
-      updateLabels();
-      dialog.hidden = false;
-      manage.hidden = true;
-      deny.focus();
-    });
-    dialog.append(notice, links, accept, deny);
-    ui.append(style, dialog, manage);
-    document.body.append(host);
-    updateLabels();
-    dialog.hidden = choice === 'yes' || choice === 'no';
-    manage.hidden = !dialog.hidden;
     sync();
-    const observer = new MutationObserver(updateLabels);
-    observer.observe(document.documentElement, {attributes:true, attributeFilter:['lang']});
+    window.dispatchEvent(new Event('mp-analytics-choice'));
   }
+  // Preserve existing choices and let the shared site dialog manage the interface.
+  window.mpAnalyticsConsent = {
+    getChoice: () => choice,
+    choose(next) {
+      if (['yes', 'necessary', 'no'].includes(next)) setChoice(next, true);
+    },
+    canPromptHere: () => canPromptAfterNavigation && Boolean(screen())
+  };
   window.addEventListener('storage', e => {
     if (e.key === key || e.key === null) setChoice(remember(), false);
   });
   window.addEventListener('hashchange', sync);
   window.addEventListener('popstate', sync);
   window.addEventListener('pagehide', stop);
-  window.addEventListener('pageshow', () => { if (dialog) sync(); });
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setup, {once:true});
-  else setup();
+  window.addEventListener('pageshow', sync);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', sync, {once:true});
+  else sync();
 })();
