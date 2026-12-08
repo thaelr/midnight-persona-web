@@ -3,7 +3,7 @@ import {useChatScroll,type ChatScrollPositions} from './lib/useChatScroll';
 import {setActivity} from './lib/activity';
 import {useConversation, readStorage, writeStorage} from './lib/useConversation';
 import type {TurnLimitDetails} from './lib/runtimeContract';
-import {useServerQuery} from './lib/queries';
+import {queryClient,ServerContext,serverKey,useServerQuery} from './lib/queries';
 import {useCopy,useLocalization} from './lib/localization';
 import type {Notify} from './lib/notifications';
 import {config} from './lib/config';
@@ -21,7 +21,7 @@ import {DialogueText} from './components/DialogueText';
 import {MediaConfirmationContext} from './components/InlineMediaAction';
 import type {PurchaseRequest} from './lib/purchaseAttempt';
 import type {Publication} from './lib/gateway';
-import { useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState } from 'react';
+import { useCallback,useContext,useEffect,useLayoutEffect,useMemo,useRef,useState } from 'react';
 import type { FormEvent,ReactNode } from 'react';
 import type { Gateway } from './lib/gateway';
 import type { Character, Chat, Gallery, Message, VideoDelivery,VideoAvailability } from './lib/types';
@@ -183,6 +183,10 @@ export function ChatView(props: ChatViewProps) {
   const portraitGallery = character ? profileGallery(character) : [];
   const portrait = safeImage(portraitGallery[1] ?? portraitGallery[0]);
   const scene=current.sceneSessionId;
+  const {owner,locale:catalogLocale}=useContext(ServerContext);
+  useEffect(()=>{
+    if(chatCode&&scene)void queryClient.invalidateQueries({queryKey:serverKey(owner,catalogLocale,'catalog',chatCode),exact:true});
+  },[chatCode,scene,owner,catalogLocale]);
   const openedEyes=useMemo(()=>new Set<string>(),[chatCode,scene,storageScope]);
   useLayoutEffect(()=>{mediaIntent.current++;clearMediaAction();},[clearMediaAction,chatCode,scene,storageScope]);
 
@@ -400,7 +404,7 @@ export function ChatView(props: ChatViewProps) {
     const key=JSON.stringify([chatCode,scene,access?.panel_id??mediaId,openingPhoto]);
     return <article key={key} className="chat-media" data-chat-message={messageId} data-chat-photo-message={photoMessageId}><PhotoPanelCard gateway={gateway} chatCode={chatCode}
       sceneSessionId={scene} mediaId={mediaId} anchor={access?.panel_media_id}
-      photoUrl={photo} openingPhoto={openingPhoto} onOpeningFrame={openingPhoto&&waitingForPhoto?onOpeningFrame:undefined} text={text} actionTarget={actionTarget} access={access} gallery={current.gallery}
+      photoUrl={photo} openingPhoto={openingPhoto} fastScene={chat?.scene_mode==='fast'} onOpeningFrame={openingPhoto&&waitingForPhoto?onOpeningFrame:undefined} text={text} actionTarget={actionTarget} access={access} gallery={current.gallery}
       deliveries={deliveries} storageScope={storagePrefix} videoBusy={videoBusy!==null} onVideoStatus={onVideoStatus}
       onOpen={(id,url,source)=>{
         if(!galleryEntry(id,scene))setViewerExtras(old=>({...old,[id]:{id,url,createdAt:timestamp,ownerMediaId:mediaId,scene}}));

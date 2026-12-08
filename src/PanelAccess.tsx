@@ -5,17 +5,17 @@ import {useServerQuery} from './lib/queries';
 import {fillDays,productTypeCopy,useCopy,useLocalization} from './lib/localization';
 import {OfferButton,subscriptionOffers} from './components/OfferButton';
 import {Icon} from './components/Icons';
-import {MediaEye} from './components/MediaEye';
+import {MediaEye,MediaFlame} from './components/MediaEye';
 import {creditSavings} from './components/OfferPrice';
 import type {PurchaseRequest} from './lib/purchaseAttempt';
-import {MediaConfirmationContext} from './components/InlineMediaAction';
+import {InlineMediaAction,MediaConfirmationContext} from './components/InlineMediaAction';
 
 type Branch='chat'|'video';
 export type PanelSubscription={product:Product;request:PurchaseRequest};
 export type OpenPanelSubscriptions=(offers:PanelSubscription[],trigger:HTMLButtonElement)=>void;
 type Props={
  gateway:Gateway;chatCode:string;sceneId:string;availability:VideoAvailability|null;
- mediaIdentity:string;reserveRows:boolean;near:boolean;visible:boolean;videoPending:boolean;
+ replaceChatUnlock:boolean;mediaIdentity:string;reserveRows:boolean;near:boolean;visible:boolean;videoPending:boolean;
  busy:boolean;onAnimate:(availability:VideoAvailability)=>void;onPurchase:(request:PurchaseRequest)=>void;
  onOpenSubscriptions:OpenPanelSubscriptions;
  onDisclosure:(element:HTMLElement|null)=>void;
@@ -25,13 +25,16 @@ function Disclosure({id,open,children}:{id?:string;open:boolean;children:ReactNo
   <div className="panel-clip"><div className="panel-offers">{children}</div></div>
  </div>;
 }
-export function PanelAccess({gateway,chatCode,sceneId,availability,mediaIdentity,reserveRows,near,visible,videoPending,busy,onAnimate,onPurchase,onOpenSubscriptions,onDisclosure}:Props){
+export function PanelAccess({gateway,chatCode,sceneId,availability,replaceChatUnlock,mediaIdentity,reserveRows,near,visible,videoPending,busy,onAnimate,onPurchase,onOpenSubscriptions,onDisclosure}:Props){
  const t=useCopy(),{language,copies}=useLocalization();
  const confirmation=useContext(MediaConfirmationContext);
  const catalog=useServerQuery('catalog',signal=>gateway.catalog(chatCode,signal),{context:chatCode,enabled:near,staleTime:15_000});
  const products=catalog.data?.products??[];
  const sceneProducts=products.filter(p=>p.show_in_panel && (!p.scene_session_id||p.scene_session_id===sceneId));
  const scene=sceneProducts.find(p=>p.feature_key==='scene_unlock');
+ // Older Gateways already return this Fast-only offer without the panel flag.
+ const skip=replaceChatUnlock?products.find(p=>p.feature_key==='fast_scene_skip'&&p.scene_session_id===sceneId&&
+  (p.free_available||p.credit_price||p.providers.length)):undefined;
  const pass=sceneProducts.find(p=>p.feature_key==='video_pass');
  const one=sceneProducts.find(p=>p.feature_key==='video_unlock');
  const subscriptions=subscriptionOffers(sceneProducts);
@@ -43,7 +46,7 @@ export function PanelAccess({gateway,chatCode,sceneId,availability,mediaIdentity
  const [branch,setBranch]=useState<Branch|null>(null);
  const canSubscribe=subscriptions.length>0;
  const canOpenVideo=Boolean(video&&!direct&&(videoProducts.length||(!canChat&&canSubscribe)));
- const activeBranch=branch==='chat'&&canChat?'chat':branch==='video'&&canOpenVideo?'video':null;
+ const activeBranch=branch==='chat'&&canChat&&!replaceChatUnlock?'chat':branch==='video'&&canOpenVideo?'video':null;
  useLayoutEffect(()=>setBranch(value=>value==='video'?null:value),[mediaIdentity]);
  const id=useId();
 
@@ -60,7 +63,7 @@ export function PanelAccess({gateway,chatCode,sceneId,availability,mediaIdentity
    ...(targeted?{mediaId:video.media_id,videoId:video.video_id!}:{}),
    ...(animateAfter?{animateMediaId:video.media_id,videoId:video.video_id!}:{})};
  };
- if(!reserveRows&&!canChat&&!video&&!catalog.isError)return null;
+ if(!reserveRows&&!skip&&(!canChat||replaceChatUnlock)&&!video&&!catalog.isError)return null;
  const panelTitle=(product:Product,kind:Branch)=>{
   const type=product.purchase_variant==='scene_unlock_upgrade'?'scene_unlock_upgrade':product.feature_key;
   if(!type)return product.title;
@@ -73,10 +76,19 @@ export function PanelAccess({gateway,chatCode,sceneId,availability,mediaIdentity
    event.preventDefault();event.stopPropagation();
    onDisclosure(null);setBranch(null);focus(activeBranch+'-trigger');
   }}>
-  {(canChat||reserveRows)&&renderBranch('chat',t('Разблокировать этот чат','Unlock this chat'))}
+  {replaceChatUnlock?renderSkip():(canChat||reserveRows)&&renderBranch('chat',t('Разблокировать этот чат','Unlock this chat'))}
   {(direct||canOpenVideo||videoPending||reserveRows)&&renderBranch('video',t('Оживить фото','Animate photo'))}
   {catalog.isError&&<button type="button" className="panel-action" onClick={()=>void catalog.refetch()}>{t('Обновить предложения','Refresh offers')}</button>}
  </div>;
+ function renderSkip(){
+  if(!skip)return reserveRows&&<div className="panel-action panel-action-hidden" inert aria-hidden="true"/>;
+  const request=requestForOffer(skip);
+  return <InlineMediaAction identity={JSON.stringify(request)} price={request.shownCreditPrice}
+   disabled={busy} onSelect={()=>onPurchase(request)}>
+   <span className="panel-action-label">{t('Пропустить прелюдию','Skip foreplay')}</span>
+   <span className="panel-control"><MediaFlame identity={JSON.stringify([sceneId,'fast_scene_skip',skip.sku])}/></span>
+  </InlineMediaAction>;
+ }
  function renderBranch(kind:Branch,label:string){
   const expanded=activeBranch===kind;
   const choices=kind==='chat'?[scene,pass].filter((p):p is Product=>!!p):videoProducts;

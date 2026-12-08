@@ -70,6 +70,10 @@
  margin-block:calc(-1 * var(--panel-row-padding-block));
 }
 .panel-eye{display:block;inline-size:22px;block-size:auto;color:var(--accent);pointer-events:none}
+.panel-flame{
+ inline-size:22px;aspect-ratio:1;color:var(--accent);background:currentColor;
+ mask:url('/assets/mode-fast.svg') center / contain no-repeat;pointer-events:none
+}
 .chat-media-actions .panel-action[aria-expanded=true]{color:var(--paper)}
 .panel-offers{
  padding-block-start:var(--type-gap-story);

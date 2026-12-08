@@ -1,6 +1,6 @@
 import {resolve} from 'node:path';
 import {expect,test,type BrowserContext,type Page} from '@playwright/test';
-import {mockApp,product,profile} from './fixtures';
+import {chat,mockApp,product,profile} from './fixtures';
 
 const basePlan={...product,credit_price:160,settlement_methods:['credits','external'],providers:['platega'],external_prices:{platega:{amount:'20.00',currency:'RUB'}}};
 const topup={...product,sku:'credit_topup',title:'Credit top-up',kind:'credit_topup',price:null,providers:['platega','paymentwings'],settlement_methods:['external']};
@@ -228,6 +228,105 @@ for(const gift of [false,true])test(gift?'a concrete feature gift stays free':'a
     expect(bodies[0]).toMatchObject({settlement:'credits',expected_scene_session_id:'scene1',expected_price:{amount:'35',currency:'CRD'}});
   }
   expect(bodies).toHaveLength(1);expect(bodies[0]).not.toHaveProperty('provider');
+});
+
+test('the opening Fast panel confirms a scene skip and retains the appropriate action after reload and a scene change',async({context,page})=>{
+  await mockApp(context,{chats:1,authMethods:['email']});
+  let scene='scene1',mode:'fast'|'roleplay'='fast';
+  const at='2026-02-01T00:00:00Z';
+  await page.setViewportSize({width:1280,height:1450});
+  const openingId='10000000-0000-4000-8000-000000000101';
+  const laterId='10000000-0000-4000-8000-000000000102';
+  const messages=()=>[openingId,laterId].map((media_id,index)=>({
+    id:index?'later-photo':'opening-photo',role:'assistant',source:'web',text:'',
+    scene_session_id:scene,turn_no:index,created_at:at,media_kind:'photo',media_id,
+    ...(index?{}:{opening_part:'photo'}),photo_url:'https://gateway.test/neutral.svg?photo='+media_id,
+  }));
+  await context.route('**/web/chats',r=>r.fulfill({json:{chats:[{...chat(1),scene_session_id:scene,scene_mode:mode}]}}));
+  await context.route('**/web/chats/chat1/messages?*',r=>r.fulfill({json:{
+    scene_session_id:scene,messages:messages(),event_cursor:scene.slice(-1),next_before:null,quick_replies:null,
+  }}));
+  await context.route('**/web/chats/chat1/media',r=>r.fulfill({json:{
+    media:messages().map(row=>({media_id:row.media_id,media_kind:'photo',scene_session_id:scene,
+      unlocked:true,photo_url:row.photo_url,created_at:at})),video_deliveries:[],
+  }}));
+  await context.route('**/web/chats/chat1/events?*',r=>{
+    const after=new URL(r.request().url()).searchParams.get('after');
+    const cursor=scene.slice(-1);
+    return r.fulfill({json:{cursor,operations:[],events:scene!=='scene1'&&after!==cursor?
+      [{type:'scene',cursor,created_at:at,data:{scene_session_id:scene,scene_mode:mode,character_i:1,turn_no:0,scene_turn_no:0}}]:[]}});
+  });
+  await context.route('**/web/chats/chat1/reset',r=>{
+    expect(r.request().postDataJSON().scene_mode).toBe('fast');
+    scene='scene2';
+    return r.fulfill({json:{operation_id:'reset-test',event_id:'reset-test',action:'reset',chat_code:'chat1',status:'completed'}});
+  });
+  const sku='fixture-opening-skip';
+  const offer=(feature_key:string,sku:string,scene_session_id:string)=>({
+    ...product,sku,feature_key,kind:'feature',requires_chat:true,scene_session_id,
+    settlement_methods:['credits'],providers:[],credit_price:35,free_available:false,
+  });
+  await context.route('**/web/commerce/catalog*',r=>r.fulfill({json:{
+    products:[offer('scene_unlock','fixture-unlock',scene),
+      { ...offer('fast_scene_skip',sku,mode==='fast'?scene:'scene2'),show_in_panel:false },topup],
+    credit_topup,providers:['platega'],pricing_requires_chat:false,
+  }}));
+  await context.route('**/web/commerce/entitlements',r=>r.fulfill({json:{
+    subscription_sku:null,subscription_until:null,balances:{},credit_eligible:true,credit_hold:false,credit_balance:50,
+  }}));
+  const bodies:Record<string,unknown>[]=[];
+  await context.route('**/web/commerce/purchases**',r=>{
+    if(r.request().method()==='POST')bodies.push(r.request().postDataJSON());
+    return r.fulfill({json:{purchase_id:'skip-id',kind:'feature',sku,status:'fulfillment_pending',provider:'credits',
+      settlement:'credits',price:{amount:'35',currency:'CRD'},checkout_url:null}});
+  });
+  await page.goto('/#chats/chat1');
+  const opening=page.locator('[data-chat-photo-message="opening-photo"]');
+  const later=page.locator('[data-chat-photo-message="later-photo"]');
+  const skip=opening.getByRole('button',{name:'Skip foreplay',exact:true});
+  const unlock='Chat access';
+  await opening.scrollIntoViewIfNeeded();
+  await expect(skip).toBeVisible();
+  await expect(opening.locator('.chat-media-actions > .panel-action-hidden')).toHaveCount(0);
+  await expect(opening.getByText('35 CRD',{exact:false})).toHaveCount(0);
+  await expect(opening.getByRole('button',{name:unlock})).toHaveCount(0);
+  await later.scrollIntoViewIfNeeded();
+  await expect(later.getByRole('button',{name:unlock})).toBeVisible();
+  await expect(later.getByRole('button',{name:'Skip foreplay'})).toHaveCount(0);
+  await skip.hover();
+  await expect(skip.locator('.panel-flame')).toHaveCSS('opacity','1');
+  await skip.click();
+  const confirm=opening.getByRole('button',{name:'Pay 35 CRD'});
+  await expect(confirm).toBeVisible();
+  expect(bodies).toHaveLength(0);
+  await opening.getByRole('button',{name:'Cancel'}).click();
+  await expect(skip).toBeFocused();
+
+  await page.reload();
+  await opening.scrollIntoViewIfNeeded();
+  await expect(skip).toBeVisible();
+  await expect(confirm).toHaveCount(0);
+
+  await page.getByRole('button',{name:'Open actions menu'}).click();
+  await page.getByRole('button',{name:'New scene',exact:true}).click();
+  await page.getByRole('dialog',{name:'A new scene'}).getByRole('button',{name:'Turn up the heat'}).click();
+  await expect(page.locator('[data-chat-turn="opening-scene2"]')).toBeAttached();
+  await opening.scrollIntoViewIfNeeded();
+  await expect(skip).toBeVisible();
+  await skip.click();
+  await confirm.click();
+  await expect.poll(()=>bodies.length).toBe(1);
+  expect(bodies[0]).toMatchObject({sku,chat_code:'chat1',settlement:'credits',expected_scene_session_id:'scene2',
+    expected_price:{amount:'35',currency:'CRD'}});
+
+  scene='scene3';mode='roleplay';
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await expect(page.locator('[data-chat-turn="opening-scene3"]')).toBeAttached();
+  await opening.scrollIntoViewIfNeeded();
+  await expect(opening.getByRole('button',{name:unlock})).toBeVisible();
+  await later.scrollIntoViewIfNeeded();
+  await expect(later.getByRole('button',{name:unlock})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Skip foreplay'})).toHaveCount(0);
 });
 
 for(const mode of ['guest','hold','external','held external','guest external'] as const)test(mode+' checkout shows only permitted actions',async({context,page})=>{

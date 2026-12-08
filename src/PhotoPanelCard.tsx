@@ -20,7 +20,7 @@ import {usePhotoPanel,type PhotoPanelAction} from './lib/usePhotoPanel';
 import {usePhotoFrames,type PhotoCandidate} from './lib/usePhotoFrames';
 import {usePanelVideoDelivery,pendingDelivery} from './lib/usePanelVideoDelivery';
 
-type Props={gateway:Gateway;chatCode:string;sceneSessionId:string|null;mediaId:string;anchor?:string;photoUrl?:string;openingPhoto?:boolean;onOpeningFrame?:(code:string,scene:string,mediaId:string,ready:boolean)=>void;text?:string;actionTarget?:HTMLDivElement|null;access?:Gallery['media'][number];gallery:Gallery['media'];deliveries:VideoDelivery[];storageScope:string|null;videoBusy:boolean;onVideoStatus:(message:string|null)=>void;onOpen:(id:string,url:string,source:PhotoLightboxSource)=>void;directPurchase?:PurchaseRequest|null;onUnlock:(id:string,sku:string)=>Promise<void>;onAnimate:(state:VideoAvailability)=>void;onPurchase:(request:PurchaseRequest)=>void;onOpenSubscriptions:OpenPanelSubscriptions;onDisclosure:(element:HTMLElement|null)=>void;onChanged:()=>void};
+type Props={gateway:Gateway;chatCode:string;sceneSessionId:string|null;mediaId:string;anchor?:string;photoUrl?:string;openingPhoto?:boolean;fastScene:boolean;onOpeningFrame?:(code:string,scene:string,mediaId:string,ready:boolean)=>void;text?:string;actionTarget?:HTMLDivElement|null;access?:Gallery['media'][number];gallery:Gallery['media'];deliveries:VideoDelivery[];storageScope:string|null;videoBusy:boolean;onVideoStatus:(message:string|null)=>void;onOpen:(id:string,url:string,source:PhotoLightboxSource)=>void;directPurchase?:PurchaseRequest|null;onUnlock:(id:string,sku:string)=>Promise<void>;onAnimate:(state:VideoAvailability)=>void;onPurchase:(request:PurchaseRequest)=>void;onOpenSubscriptions:OpenPanelSubscriptions;onDisclosure:(element:HTMLElement|null)=>void;onChanged:()=>void};
 
 export function PhotoPanelCard(p:Props){
  // Each panel owns its requests, timers, manual selection and media permissions.
@@ -100,6 +100,7 @@ function Panel(p:Props){
  const hasVisual=showingVideo||Boolean(frames.current)||Boolean(unlocked&&(!source||url));
  const canShowActions=activePanel&&!showingVideo&&!frames.info?.source&&(!unlocked||Boolean(frames.current));
  const reserveRows=activePanel&&hasVisual;
+ const fastOpening=Boolean(p.openingPhoto&&p.fastScene);
  const visibleAccess=near&&canShowActions;
  const requestingVideo=visibleAccess&&Boolean(frames.current)&&!p.deliveries.some(pendingDelivery);
  const videoPending=requestingVideo&&availability?.mediaId!==displayedBase;
@@ -205,11 +206,11 @@ function Panel(p:Props){
     <InlineMediaAction identity={JSON.stringify([displayedBase,'photo_regen'])} disabled={commerceBusy} onSelect={()=>void formOffer()}>
      <span className="panel-action-label">{t('Ещё фото','Another photo')}</span>
      {eye(displayedPanel?.sku,displayedBase,busyAction==='photo_regen')}
-    </InlineMediaAction>:reserveRows&&<div className="panel-action panel-action-hidden" inert aria-hidden="true">
+    </InlineMediaAction>:reserveRows&&!fastOpening&&<div className="panel-action panel-action-hidden" inert aria-hidden="true">
      <span className="panel-action-label">{t('Ещё фото','Another photo')}</span>
     </div>}
    {p.sceneSessionId&&(reserveRows||visibleAccess)&&<PanelAccess gateway={p.gateway} chatCode={p.chatCode} sceneId={p.sceneSessionId}
-    mediaIdentity={mediaIdentity} reserveRows={reserveRows} near={near} visible={visibleAccess}
+    replaceChatUnlock={fastOpening} mediaIdentity={mediaIdentity} reserveRows={reserveRows} near={near} visible={visibleAccess}
     videoPending={videoPending} availability={currentAvailability} busy={p.videoBusy||commerceBusy}
     onAnimate={state=>{if(displayingSelected)p.onAnimate(state);}}
     onPurchase={p.onPurchase} onOpenSubscriptions={p.onOpenSubscriptions} onDisclosure={p.onDisclosure}/>}

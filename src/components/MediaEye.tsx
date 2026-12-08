@@ -11,18 +11,14 @@ const reducedQuery='(prefers-reduced-motion: reduce)';
 const hoverQuery='(hover: hover)';
 const threshold=.6;
 
-export function MediaEye({variant,identity,forcedOpen=false}:{variant:EyeVariant;identity:string;forcedOpen?:boolean}){
+function useMediaControlProgress<T extends Element>(identity:string,forcedOpen=false){
  const {openedEyes}=useContext(MediaConfirmationContext)!;
- const svg=useRef<SVGSVGElement>(null);
- const maskId=useId();
+ const icon=useRef<T>(null);
  const progress=useMotionValue(matchMedia(reducedQuery).matches||
   (!matchMedia(hoverQuery).matches&&openedEyes.has(identity))?1:0);
- const aperture=useTransform(progress,apertureAt);
- const apertureOpacity=useTransform(progress,value=>Number(value>0));
- const lidOpacity=useTransform(progress,value=>variant==='intimate'?1-value:Number(value===0));
 
  useEffect(()=>{
-  const row=svg.current?.closest('button');
+  const row=icon.current?.closest('button');
   if(!row)return;
   const hover=matchMedia(hoverQuery);
   const reduced=matchMedia(reducedQuery);
@@ -94,7 +90,22 @@ export function MediaEye({variant,identity,forcedOpen=false}:{variant:EyeVariant
   };
  },[identity,openedEyes,progress,forcedOpen]);
 
- return <svg ref={svg} className="panel-eye" data-eye={variant} viewBox={eye.viewBox} aria-hidden="true" focusable="false">
+ return {icon,progress};
+}
+
+export function MediaFlame({identity}:{identity:string}){
+ const {icon,progress}=useMediaControlProgress<HTMLSpanElement>(identity);
+ return <motion.span ref={icon} className="panel-flame" aria-hidden="true" style={{opacity:progress}}/>;
+}
+
+export function MediaEye({variant,identity,forcedOpen=false}:{variant:EyeVariant;identity:string;forcedOpen?:boolean}){
+ const {icon,progress}=useMediaControlProgress<SVGSVGElement>(identity,forcedOpen);
+ const maskId=useId();
+ const aperture=useTransform(progress,apertureAt);
+ const apertureOpacity=useTransform(progress,value=>Number(value>0));
+ const lidOpacity=useTransform(progress,value=>variant==='intimate'?1-value:Number(value===0));
+
+ return <svg ref={icon} className="panel-eye" data-eye={variant} viewBox={eye.viewBox} aria-hidden="true" focusable="false">
   <defs><mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="24" style={{maskType:'luminance'}}>
    <motion.path d={aperture} fill="white"/>
    {variant==='intimate'&&<path d={eye.pupil.intimate.cutoutPath} fill="black"/>}
