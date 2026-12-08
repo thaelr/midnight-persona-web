@@ -163,9 +163,13 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
         <Row method="telegram" className="settings-row" title={t('Telegram','Telegram')}
           subtitle={[telegramSignInStatus,productLink.data?.linked?t('Связан с профилем','Product account linked'):null].filter(Boolean).join(' · ')}
           disabled={confirmed('telegram')||!methods.telegram} onClick={()=>onAuthMethods('telegram')}/>
-        <button type="button" className="profile-product-link" aria-haspopup="dialog" onClick={()=>setSection('telegram')}>
-          {productLink.data?.linked?t('Telegram','Telegram'):titles.telegram} · {t('История, подписка и воспоминания','History, subscription and memories')}
-        </button>
+        <a className="profile-product-link" href="https://t.me/midnight_persona_bot" target="_blank" rel="noopener noreferrer">
+          {t('Telegram','Telegram')} · {t('История, подписка и воспоминания','History, subscription and memories')}
+        </a>
+        {!productLink.isPending && !productLink.data?.linked &&
+          <button type="button" className="profile-product-link" aria-haspopup="dialog" onClick={()=>setSection('telegram')}>
+            {titles.telegram}
+          </button>}
       </div>
       <div className="account-card">
         <Row title={titles.language} subtitle={languages.find(item=>item.locale===language)?.display_name??language} opensDialog onClick={()=>setSection('language')}/>

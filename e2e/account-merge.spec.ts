@@ -85,7 +85,7 @@ test('a product-link completion with a lost reply recovers the confirmed merge f
     linked=true;completions++;return r.abort();
   });
   await page.goto('/#profile');
-  await page.getByRole('button',{name:/Link Telegram.*History/}).click();
+  await page.getByRole('button',{name:'Link Telegram',exact:true}).click();
   await page.getByRole('button',{name:'Confirm Telegram'}).click();
   await expect.poll(()=>completions).toBe(1);
   await expect.poll(()=>bootstraps).toBeGreaterThan(1);

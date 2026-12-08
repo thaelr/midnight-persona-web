@@ -38,7 +38,7 @@
 .account-footer-actions {display:flex;flex-wrap:wrap;gap:12px 24px;margin-block-start:32px}
 .settings-row:disabled{opacity:1;cursor:default}
 .settings-row:disabled .profile-open-arrow{opacity:.4;pointer-events:none}
-.profile-product-link{display:block;margin-block-start:8px;min-height:32px;padding:0;border:0;background:none;color:var(--type-color-secondary);font-size:var(--type-supporting-size);line-height:var(--type-supporting-leading);font-weight:var(--type-supporting-weight);letter-spacing:var(--type-supporting-tracking);text-align:start}
+.profile-product-link{display:flex;align-items:center;width:fit-content;max-width:100%;text-decoration:none;margin-block-start:8px;min-height:32px;padding:0;border:0;background:none;color:var(--type-color-secondary);font-size:var(--type-supporting-size);line-height:var(--type-supporting-leading);font-weight:var(--type-supporting-weight);letter-spacing:var(--type-supporting-tracking);text-align:start}
 .profile-product-link:is(:hover,:focus-visible){color:var(--paper);text-decoration:underline;text-underline-offset:3px}
 .account-footer-actions :is(a,button) {
   padding:0;border:0;background:none;color:var(--type-color-secondary);font-size:var(--type-metadata-size);line-height:var(--type-metadata-leading);font-weight:var(--type-metadata-weight);letter-spacing:var(--type-metadata-tracking);text-decoration:none
