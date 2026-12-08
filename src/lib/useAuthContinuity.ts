@@ -64,6 +64,7 @@ export function useAuthContinuity(gateway:Gateway,account:Account,nav:(route:str
  const [resendAt,setResendAt]=useState(0);
  const current=useRef(intent),latest=useRef(account),running=useRef<string|null>(null);
  const confirmedEmail=useRef<string|null>(null);
+ const otpSignIn=useRef<{intent:string;identity:string}|null>(null);
  const callback=useRef(boot.callback),detached=useRef('detached' in boot && boot.detached===true);
  latest.current=account;
  const put=useCallback((next:AuthIntent|null)=>{
@@ -211,6 +212,10 @@ export function useAuthContinuity(gateway:Gateway,account:Account,nav:(route:str
     const result=await auth().auth.verifyOtp({type:'email',email,token:token.trim()});
     if(result.error)throw result.error;
     if(!result.data.session){fail(i,'retry');return;}
+    const user=result.data.session.user;
+    if((result.data.user&&result.data.user.id!==user.id)||
+       confirmedAddress(user)?.toLowerCase()!==email.trim().toLowerCase()){fail(i,'conflict');return;}
+    otpSignIn.current={intent:i.id,identity:user.id};
    }
    if(!live(i)||!own(i))return;
    confirmedEmail.current=i.id;
@@ -241,7 +246,9 @@ export function useAuthContinuity(gateway:Gateway,account:Account,nav:(route:str
   const identity=account.identity,profile=account.profile;
   const stillHere=()=>live(i)&&latest.current.identity===identity&&latest.current.profile?.user_id===profile.user_id;
   void action(i,async()=>{
-   if(!own(i)||i.phase==='consent'&&i.authId&&(i.authId!==identity||i.owner!==profile.user_id)){fail(i,'conflict');return;}
+   const changedTelegramOwner=i.phase==='verify' && i.operation==='link' && i.method==='telegram' &&
+     i.authId===identity && i.owner!==profile.user_id;
+   if((!own(i)&&!changedTelegramOwner)||i.phase==='consent'&&i.authId&&(i.authId!==identity||i.owner!==profile.user_id)){fail(i,'conflict');return;}
    if(i.phase==='verify'){
     if(i.method!=='email'){
      if(!callback.current.code||callback.current.id!==i.id||activeOAuth()!==i.id){fail(i,'expired');return;}
@@ -249,7 +256,22 @@ export function useAuthContinuity(gateway:Gateway,account:Account,nav:(route:str
      if(!stillHere())return;
      if(!exchanged||activeOAuth()!==i.id){fail(i,'retry');return;}
     }else if(confirmedEmail.current!==i.id){fail(i,'expired');return;}
-    if(!i.method||profile.registered!==true||!i.manageEmail&&!profile.auth_methods?.includes(i.method)){fail(i,'conflict');return;}
+    // GoTrue can deliver an OTP to a verified Google mailbox without adding a
+    // permanent email identity. Its proof belongs only to this sign-in and UID.
+    const emailSignIn=i.operation==='signin'&&i.method==='email';
+    const verifiedMethod=emailSignIn ? otpSignIn.current?.intent===i.id&&otpSignIn.current.identity===identity :
+      i.manageEmail||!!i.method&&profile.auth_methods?.includes(i.method);
+    if(!i.method||profile.registered!==true||!verifiedMethod){fail(i,'conflict');return;}
+    if(changedTelegramOwner){
+     if(profile.pending_account_merge?.previous_user_id!==i.owner){
+      // Another tab may have acknowledged the merge. Only the verified current
+      // session survives. No action, chat or purchase from the old owner resumes.
+      finish(i);nav('profile');return;
+     }
+     // A verified Telegram return can retire an empty web profile. An intent to
+     // spend on that profile cannot be carried over to its successor.
+     put({...i,owner:profile.user_id,purchase:undefined,scrollTop:undefined});return;
+    }
    }
    if(i.chat){
     try{
@@ -291,6 +313,12 @@ export function useAuthContinuity(gateway:Gateway,account:Account,nav:(route:str
  };
  const retry=()=>{
   const old=current.current;if(!old)return;
+  const verifiedReturn=old.method==='email'?confirmedEmail.current===old.id:
+    callback.current.id===old.id&&callback.current.code&&activeOAuth()===old.id;
+  if(old.phase==='failed'&&account.identity&&account.bootstrapError&&!account.profileReady&&verifiedReturn&&
+     (old.operation!=='link'||account.identity===old.authId)){
+   setError(null);account.restartBootstrap();put({...old,phase:'verify'});return;
+  }
   const i=makeAuthIntent(old.operation,old.target,old.chat,old.authId,old.owner);
   i.method=old.method;i.scrollTop=old.scrollTop;i.purchase=old.purchase;i.manageEmail=old.manageEmail;
   if(!own(i)){cancel();return;}

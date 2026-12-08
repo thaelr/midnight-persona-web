@@ -153,6 +153,9 @@ export function createGateway(getToken: () => Promise<string | null>, options: G
     localizations: (signal?:AbortSignal) => request<{languages:Array<{locale:string;display_name:string}>}>('GET','/web/localizations',undefined,undefined,true,signal),
     localization: (locale:string, namespace:string,signal?:AbortSignal) => request<{locale:string;namespace:string;copy:Record<string,unknown>}>('GET',`/web/localizations/${encodeURIComponent(locale)}/${encodeURIComponent(namespace)}`,undefined,undefined,true,signal),
     bootstrap: () => request<WebProfile>('POST', '/web/auth/bootstrap', {}),
+    acknowledgeAccountMerge: (mergeId: string) => request<{acknowledged:true}>('POST','/web/me/account-merge/ack',{merge_id:mergeId}),
+    recordContentView: (code:string,kind:'photo'|'video',contentId:string,viewId:string,signal?:AbortSignal) =>
+      request<{recorded:true}>('POST',`${chatPath(code)}/content-views`,{view_id:viewId,kind,content_id:contentId},undefined,false,signal),
     me: (signal?:AbortSignal) => request<WebProfile>('GET', '/web/me',undefined,undefined,false,signal),
     updateProfile: (input: ProfilePatch) => request<WebProfile>('PATCH', '/web/me', input),
     confirmAge: () => request<WebProfile>('POST', '/web/me/confirm-age', { confirmed: true }),

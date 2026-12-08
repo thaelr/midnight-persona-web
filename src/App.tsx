@@ -10,6 +10,7 @@ import {legalDocumentsReady} from './legal/content';
 import {lazy,Suspense,useMemo,type ReactNode} from 'react';
 import {VotingSheet} from './Community';
 import {AuthFlow,useAuthErrorText} from './components/AuthFlow';
+import {AccountMergeNotice} from './components/AccountMergeNotice';
 import {useAuthContinuity} from './lib/useAuthContinuity';
 import type {TurnLimitDetails} from './lib/runtimeContract';
 import {WelcomeScreen,type WelcomeContinuation} from './WelcomeScreen';
@@ -319,6 +320,15 @@ function AppContent(){
  return <ServerContext.Provider value={{owner,locale:language,enabled:ready}}><MotionConfig reducedMotion="user">
   <Background covered={Boolean(!flow.blocked&&ready&&route.chat)} onReady={revealWorld}/>
   {content}
+  {ready && account.identity && profile?.pending_account_merge && !flow.blocked &&
+    <AccountMergeNotice key={`${account.identity}:${owner}:${profile.pending_account_merge.merge_id}`}
+      receiptKey={`mp.merge.${config.apiBaseUrl}.${account.identity}.${owner}.${profile.pending_account_merge.merge_id}`}
+      canShow={!flow.intent&&!otherDialog&&!sheet&&!activePurchase&&!commerce&&!directPurchase&&!transitioning}
+      acknowledge={()=>account.acknowledgeAccountMerge(profile.pending_account_merge!.merge_id)}
+      onShow={()=>{
+        const selected=profile.pending_account_merge?.selected_chat_id;
+        if(selected && (!location.hash||location.hash==='#characters') && !route.character)resumeRoute('chats/'+selected);
+      }}/>}
   {waitingForChat&&<div className="entry-loading" role="status" style={{position:'fixed',inset:0}}>
    <div className="loading-mark"/>{t('Возвращаем вашу историю…','Loading your story…')}
   </div>}

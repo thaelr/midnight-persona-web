@@ -19,6 +19,7 @@ type Props = {
   selectedId: string;
   source: PhotoLightboxSource;
   onSelect: (id: string) => void;
+  onView?: (id:string)=>void;
   onClose: () => void;
 };
 
@@ -49,14 +50,20 @@ function sourceTransform(source: DOMRect, target: DOMRect) {
     scaleX: source.width / target.width, scaleY: source.height / target.height, opacity: 1};
 }
 
-function PhotoFrame({photo, thumbnail, direction, onFailure}: {
-  photo: AuthorizedPhoto; thumbnail?: string; direction: number; onFailure: () => void;
+function PhotoFrame({photo, thumbnail, direction, onFailure,onVisible}: {
+  photo: AuthorizedPhoto; thumbnail?: string; direction: number; onFailure: () => void;onVisible:()=>void;
 }) {
   const t = useCopy();
   const reduced = useReducedMotion();
   const image = useRef<HTMLImageElement>(null);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
+  useLayoutEffect(()=>{
+    if(!ready)return;
+    const visible=()=>{if(document.visibilityState==='visible')onVisible();};
+    visible();document.addEventListener('visibilitychange',visible);
+    return ()=>document.removeEventListener('visibilitychange',visible);
+  },[ready,onVisible]);
   useLayoutEffect(() => {
     if (image.current?.complete && image.current.naturalWidth) setReady(true);
   }, []);
@@ -74,7 +81,7 @@ function PhotoFrame({photo, thumbnail, direction, onFailure}: {
   </motion.div>;
 }
 
-export function PhotoLightbox({photos, selectedId, source, onSelect, onClose}: Props) {
+export function PhotoLightbox({photos, selectedId, source, onSelect, onClose,onView}: Props) {
   const t = useCopy();
   const reduced = useReducedMotion();
   const axis = isArabic(useLocalization().language) ? -1 : 1;
@@ -83,6 +90,7 @@ export function PhotoLightbox({photos, selectedId, source, onSelect, onClose}: P
   const controls = useAnimationControls();
   const alive = useRef(true);
   const closingRef = useRef(false);
+  const lastViewed=useRef<string|null>(null);
   const [closing, setClosing] = useState(false);
   const [direction, setDirection] = useState(0);
   const failedUrl = useRef<string | null>(null);
@@ -162,7 +170,11 @@ export function PhotoLightbox({photos, selectedId, source, onSelect, onClose}: P
           if (Math.abs(info.offset.x) > 45 && Math.abs(info.offset.x) > Math.abs(info.offset.y) * 1.25) move(info.offset.x * axis < 0 ? 1 : -1);
         }}>
         {photo && <PhotoFrame key={`${photo.id}:${photo.url}`} photo={photo} thumbnail={thumbnail}
-          direction={direction * axis} onFailure={() => {failedUrl.current = photo.url;}}/>}
+          direction={direction * axis} onVisible={()=>{
+            if(!closingRef.current && current.current.photo?.id===photo.id && lastViewed.current!==photo.id){
+              lastViewed.current=photo.id;onView?.(photo.id);
+            }
+          }} onFailure={() => {failedUrl.current = photo.url;}}/>}
       </motion.div>
     </motion.div>
     {photos.length > 1 && <nav className="chat-lightbox-navigation" aria-label={t('Полученные фотографии', 'Received photos')}>

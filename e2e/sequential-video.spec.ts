@@ -58,6 +58,10 @@ test('a receipt returning after a scene reset cannot select a clip or restore it
 test('gift then VideoPass on the same panel: replay across tabs, both clips play after reload and URL expiry',async({context,page})=>{
  test.setTimeout(45_000);
  await mockApp(context,{chats:1,photoSize:240});
+ const videoViews:Array<{view_id:string;kind:string;content_id:string}>=[];
+ await context.route('**/web/chats/*/content-views',route=>{
+  videoViews.push(route.request().postDataJSON());return route.fulfill({json:{recorded:true}});
+ });
  const photo='10000000-0000-4000-8000-000000000001',source='10000000-0000-4000-8000-000000000002';
  const clips=['20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002'];
  const ids=['30000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000002'];
@@ -125,8 +129,11 @@ test('gift then VideoPass on the same panel: replay across tabs, both clips play
  expired=true;await prev.click();
  const first=await playable(page,0),old=await first.getAttribute('src');
  expect(expiredUrls.has(old!)).toBe(true);
+ expect(videoViews).toHaveLength(0);
  expired=false;await first.evaluate(v=>(v as HTMLVideoElement).play());
  await expect(first).not.toHaveAttribute('src',old!);
+ await expect.poll(()=>videoViews.length).toBe(1);
+ expect(videoViews[0]).toMatchObject({kind:'video',content_id:ids[0]});
  await prev.click();await expect(card(page).locator('[data-photo-id="'+photo+'"]')).toBeVisible();
  await expect(animate(page)).toHaveCount(0);await next.click();await playable(page,0);
  expect(ledger.map(row=>row.delivered)).toEqual([true,true]);expect(gift).toBe(0);expect(checkouts).toBe(0);expect(receipts).toBeGreaterThan(2);

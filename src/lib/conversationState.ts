@@ -52,18 +52,18 @@ export function switchScene(state:ThreadState, sceneSessionId:string|null):Threa
   return {...state,sceneSessionId,messages:[],media:[],quick:null,nextBefore:null,loaded:false,loading:false,windowed:false,unread:0};
 }
 
-export function applyHistory(state: ThreadState, page: History, before?: string, rebase = false, chatScene?: string|null, galleryAtRequest=state.gallery): ThreadState {
+export function applyHistory(state: ThreadState, page: History, before?: string, rebase = false, chatScene?: string|null, galleryAtRequest=state.gallery, archived=false): ThreadState {
   const scene=page.scene_session_id===undefined
     ? page.messages.at(-1)?.scene_session_id??state.sceneSessionId??chatScene??null : page.scene_session_id;
   if(scene!==state.sceneSessionId&&(before||(state.loaded&&!rebase)))return {...state,loading:false};
   state=switchScene(state,scene);
-  const messages = mergeMessages(rebase ? [] : state.messages, page.messages.filter(row=>scene!=null&&row.scene_session_id===scene));
+  const messages = mergeMessages(rebase ? [] : state.messages, archived?page.messages:page.messages.filter(row=>scene!=null&&row.scene_session_id===scene));
   const snapshot = !before && (!state.loaded || rebase);
   return {
     ...state,
     messages: before ? messages.slice(0, 1000) : messages.slice(-1000),
     gallery: page.panel_media?.length
-      ? reconcileGallery(state.gallery,galleryAtRequest,page.panel_media.filter(row=>row.scene_session_id===scene),'partial')
+      ? reconcileGallery(state.gallery,galleryAtRequest,archived?page.panel_media:page.panel_media.filter(row=>row.scene_session_id===scene),'partial')
       : state.gallery,
     windowed: !rebase && (Boolean(before && messages.length > 1000) || state.windowed),
     cursor: snapshot ? page.event_cursor ?? state.cursor : state.cursor,

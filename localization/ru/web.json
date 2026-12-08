@@ -468,5 +468,10 @@
   "Decline": "Отклонить",
   "If you allow analytics cookies, visit statistics are shared with": "Если разрешить аналитические cookie, статистику посещений получают",
   "and": "и",
-  "Yandex Metrica": "Яндекс Метрика"
+  "Yandex Metrica": "Яндекс Метрика",
+  "We found your two accounts and merged them into one": "Мы нашли два ваших аккаунта и объединили их в один",
+  "Got it": "Понятно",
+  "Archive": "Архив",
+  "This conversation is read-only.": "Этот диалог доступен для чтения.",
+  "Could not load the photo. Try again.": "Не удалось загрузить фотографию. Попробуй ещё раз."
 }

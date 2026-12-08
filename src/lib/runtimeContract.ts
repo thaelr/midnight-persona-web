@@ -105,6 +105,9 @@ function profile(v: Row) {
   return string(v.user_id) && nullable(v.language) && nullable(v.age_confirmed_at) &&
     nullable(v.terms_accepted_at) && boolean(v.needs_language_selection) && record(v.entitlements) &&
     optional(v.registered, boolean) && optional(v.message_quota, validTurnLimit) &&
+    optional(v.pending_account_merge, m => m === null || (record(m) && string(m.merge_id) && m.merge_id.length > 0 &&
+      string(m.previous_user_id) && m.previous_user_id.length > 0 && (m.selected_chat_id === null ||
+      string(m.selected_chat_id) && /^c[a-z0-9]{7}$/.test(m.selected_chat_id)))) &&
     optional(v.auth_methods, a => Array.isArray(a) && a.every(m => m === 'email' || m === 'google' || m === 'telegram'));
 }
 
@@ -149,6 +152,8 @@ export function validCriticalResponse(path: string, value: unknown, method = 'GE
   if (path.endsWith('/messages') && method === 'GET') return history(value);
   if (path.endsWith('/continuation')) return historyMessages(value);
   if (path === '/web/me' || path === '/web/auth/bootstrap') return profile(value);
+  if (path === '/web/me/account-merge/ack') return value.acknowledged === true;
+  if (path.endsWith('/content-views')) return value.recorded === true;
   if (path === '/web/commerce/entitlements') return entitlements(value);
   if (/^\/web\/commerce\/purchases(?:\/[^/]+)?$/.test(path)) return purchase(value);
   if (path.endsWith('/events')) return cursor(value.cursor) && Array.isArray(value.events) && value.events.every(event);
