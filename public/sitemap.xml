@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://midnightpersona.app/</loc>
+  </url>
+  <url>
+    <loc>https://midnightpersona.app/en/</loc>
+  </url>
+  <url>
+    <loc>https://midnightpersona.app/ru/</loc>
+  </url>
+  <url>
+    <loc>https://midnightpersona.app/ar/</loc>
+  </url>
+  <url>
+    <loc>https://midnightpersona.app/about</loc>
+  </url>
+  <url>
+    <loc>https://midnightpersona.app/about/ru</loc>
+  </url>
+  <url>
+    <loc>https://midnightpersona.app/about/ar</loc>
+  </url>
+  <url>
+    <loc>https://midnightpersona.app/terms?lang=ru</loc>
+  </url>
+  <url>
+    <loc>https://midnightpersona.app/terms?lang=en</loc>
+  </url>
+  <url>
+    <loc>https://midnightpersona.app/privacy?lang=ru</loc>
+  </url>
+  <url>
+    <loc>https://midnightpersona.app/privacy?lang=en</loc>
+  </url>
+</urlset>

@@ -46,12 +46,14 @@ export function useAccountSession(gateway:Gateway, resetPrivateUI:()=>void, noti
    [ready,epoch,identity,owner]
  );
  const onProfile=useCallback((p:WebProfile)=>{queryClient.setQueryData(['private',config.apiBaseUrl,identity,'profile'],p);},[identity]);
- const updateCurrentProfile=(next:WebProfile)=>{
-   if(isCurrentAccount() && next.user_id===owner)onProfile(next);
+ const updateCurrentProfile=(next:WebProfile,selectedLanguage?:string)=>{
+   if(!isCurrentAccount()||next.user_id!==owner)return;
+   if(selectedLanguage)setLanguage(next.language||selectedLanguage);
+   onProfile(next);
  };
  const restartBootstrap=()=>{setProfileOwner(null);setBootAttempt(n=>n+1);};
  useEffect(()=>{setActivity('initialization',!authResolved||Boolean(session&&(booting||profileOwner!==identity)));},[authResolved,booting,identity,profileOwner]);
- useLayoutEffect(()=>{if(profile?.language&&profile.language_confirmed_at)setLanguage(profile.language);},[profile?.language,profile?.language_confirmed_at,setLanguage]);
+ useLayoutEffect(()=>{if(profile?.language&&profile.language_confirmed_at)setLanguage(profile.language,false);},[profile?.language,profile?.language_confirmed_at,setLanguage]);
  useEffect(()=>{
    if(!isConfigured())return;
    let active=true,observedSession=false;
@@ -141,6 +143,7 @@ export function useAccountSession(gateway:Gateway, resetPrivateUI:()=>void, noti
    try {
      const p=await gateway.updateProfile({language:l});
      if(epoch!==accountEpoch.current)return false;
+     setLanguage(p.language||l);
      onProfile(p);return true;
    } catch(e) {
      if(epoch!==accountEpoch.current)return false;

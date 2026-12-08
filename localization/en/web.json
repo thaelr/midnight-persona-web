@@ -216,7 +216,7 @@
   "What are you looking for?": "What are you looking for?",
   "What should we call you?": "What should we call you?",
   "Who should join next?": "Who should join next?",
-  "Who tonight?": "Who tonight?",
+  "Who will it be tonight?": "Who will it be tonight?",
   "Your conversation will continue where you left off.": "Your conversation will continue where you left off.",
   "Your conversations will appear here after sign-in.": "Your conversations will appear here after sign-in.",
   "Your language?": "Your language?",
@@ -460,5 +460,13 @@
       }
     }
   },
-  "Unlock photo": "Unlock photo"
+  "Unlock photo": "Unlock photo",
+  "Cookie settings": "Cookie settings",
+  "Necessary cookies keep the site working. With your permission, we also collect visit statistics. Without them, it’s harder for us to spot problems and improve the site.": "Necessary cookies keep the site working. With your permission, we also collect visit statistics. Without them, it’s harder for us to spot problems and improve the site.",
+  "Accept": "Accept",
+  "Accept only necessary": "Accept only necessary",
+  "Decline": "Decline",
+  "If you allow analytics cookies, visit statistics are shared with": "If you allow analytics cookies, visit statistics are shared with",
+  "and": "and",
+  "Yandex Metrica": "Yandex Metrica"
 }

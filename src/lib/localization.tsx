@@ -4,11 +4,12 @@ import englishWeb from '../../localization/en/web.json';
 import englishCommerce from '../../localization/en/commerce.json';
 import russianWeb from '../../localization/ru/web.json';
 import russianCommerce from '../../localization/ru/commerce.json';
-import {createContext,useCallback,useContext,useMemo,useState,type ReactNode} from 'react';
+import {createContext,useCallback,useContext,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import type {Gateway} from './gateway';
 import {config} from './config';
 import {localeLanguage} from './auth';
+import {homeChooserCopy,homeCopy,homeLocales,homeOrigin} from '../homeCopy';
 export type EnabledLanguage={locale:string;display_name:string};
 type Dictionary=Record<string,unknown>;
 const fallback=[{locale:'ru',display_name:'Русский'},{locale:'en',display_name:'English'},{locale:'ar',display_name:'العربية'}];
@@ -24,6 +25,35 @@ export function setDocumentLanguage(language:string){
  document.documentElement.lang=language;
  document.documentElement.dir=isArabic(language)?'rtl':'ltr';
 }
+function homeLanguage(pathname:string){
+ return homeLocales.find(locale=>pathname==='/'+locale+'/'||pathname==='/'+locale||pathname==='/'+locale+'/index.html');
+}
+export function initialLanguage(){
+ const fixed=homeLanguage(location.pathname);
+ if(fixed)return fixed;
+ try{
+  const saved=localStorage.getItem('mp.language');
+  if(saved)return saved;
+ }catch{/* Browser preferences also work when storage is disabled. */}
+ return localeLanguage(navigator.language)||'en';
+}
+function rememberLanguage(language:string){
+ try{localStorage.setItem('mp.language',language);}catch{/* The current tab can still switch languages. */}
+}
+function updateHomePath(pathname:string){
+ if(location.pathname===pathname)return;
+ history.replaceState(history.state,'',pathname+location.search+location.hash);
+ window.dispatchEvent(new Event('mp-home-path'));
+}
+function updateHomeMetadata(language:string){
+ const fixed=homeLanguage(location.pathname);
+ if(!fixed&&location.pathname!=='/'&&location.pathname!=='/index.html')return;
+ const active=homeLocales.find(locale=>locale===language)??'en';
+ const copy=fixed?homeCopy[fixed]:homeChooserCopy[active];
+ document.title=copy.title;
+ document.querySelector('meta[name="description"]')?.setAttribute('content',copy.description);
+ document.querySelector('link[rel="canonical"]')?.setAttribute('href',homeOrigin+(fixed?'/'+fixed+'/':'/'));
+}
 export function translatePair(locale:string,copy:Dictionary,ru:string,en:string,namespace='web'):string{
  const value=copy[en];
  if(typeof value==='string'&&value.trim())return value;
@@ -34,8 +64,31 @@ export function translatePair(locale:string,copy:Dictionary,ru:string,en:string,
 }
 export function LocalizationProvider({gateway,children}:{gateway:Gateway;children:ReactNode}){
  const [manual,setManual]=useState(()=>{try{return !!localStorage.getItem('mp.language');}catch{return false;}});
- const [language,change]=useState(()=>{try{return localStorage.getItem('mp.language')||localeLanguage(navigator.language)||'en';}catch{return 'en';}});
- const setLanguage=useCallback((value:string,explicit=true)=>{change(value);if(explicit){setManual(true);try{localStorage.setItem('mp.language',value);}catch{/* Rendering remains available without storage. */}}},[]);
+ const [language,change]=useState(initialLanguage);
+ const chosenPath=useRef<string|null>(null);
+ useLayoutEffect(()=>{
+  const initial=homeLanguage(location.pathname);
+  if(initial)rememberLanguage(initial);
+  updateHomeMetadata(initialLanguage());
+  // Closing a sheet or going back through app tabs can restore an older same-document URL.
+  // Public language links do a full navigation and get their own document.
+  const restorePath=()=>{if(chosenPath.current)updateHomePath(chosenPath.current);};
+  window.addEventListener('popstate',restorePath,true);
+  return ()=>window.removeEventListener('popstate',restorePath,true);
+ },[]);
+ const setLanguage=useCallback((value:string,explicit=true)=>{
+  const fixed=homeLanguage(location.pathname);
+  if(fixed&&!explicit)return;
+  if(explicit&&(fixed||location.pathname==='/'||location.pathname==='/index.html')){
+   const locale=homeLocales.find(locale=>locale===value);
+   chosenPath.current=locale?'/'+locale+'/':'/';
+   updateHomePath(chosenPath.current);
+  }
+  updateHomeMetadata(value);
+  change(value);
+  setManual(true);
+  rememberLanguage(value);
+ },[]);
  const list=useQuery({queryKey:['public',config.apiBaseUrl,'languages'],queryFn:({signal})=>gateway.localizations(signal),enabled:!!config.apiBaseUrl,staleTime:300_000,gcTime:600_000,refetchInterval:60_000});
  const web=useQuery({queryKey:['public',config.apiBaseUrl,'copy',language,'web'],queryFn:({signal})=>gateway.localization(language,'web',signal),enabled:!!config.apiBaseUrl,staleTime:60_000,gcTime:300_000});
  const commerce=useQuery({queryKey:['public',config.apiBaseUrl,'copy',language,'commerce'],queryFn:({signal})=>gateway.localization(language,'commerce',signal),enabled:!!config.apiBaseUrl,staleTime:60_000,gcTime:300_000});

@@ -22,10 +22,13 @@ type SheetProps = {
  layout?:'voting';
  blur?:boolean;
  titleRef?:Ref<HTMLHeadingElement>;
+ closeLabel?:string;
+ initialFocus?:Drawer.Popup.Props['initialFocus'];
+ finalFocus?:Drawer.Popup.Props['finalFocus'];
  checkoutHeader?:{onBack?:()=>void;backRef?:Ref<HTMLButtonElement>;hideTitle?:boolean};
 };
 
-export function Sheet({title,onClose,children,layout,blur=true,titleRef,checkoutHeader}:SheetProps){
+export function Sheet({title,onClose,children,layout,blur=true,titleRef,closeLabel,initialFocus,finalFocus,checkoutHeader}:SheetProps){
  const t=useCopy();
  const [open,setOpen]=useState(true);
  const closing=useRef(false),closed=useRef(false),close=useRef(onClose),afterClose=useRef<(()=>void)|undefined>(undefined);
@@ -50,12 +53,12 @@ export function Sheet({title,onClose,children,layout,blur=true,titleRef,checkout
   <Drawer.VirtualKeyboardProvider><Drawer.Portal>
    <Drawer.Backdrop className="drawer-sheet-backdrop" data-layout={layout} data-no-blur={blur?undefined:''}/>
    <Drawer.Viewport className="drawer-sheet-viewport" data-layout={layout}>
-    <Drawer.Popup className="modal-sheet" data-layout={layout} onPointerDownCapture={guardSwipe} onTouchStartCapture={guardSwipe}>
+    <Drawer.Popup className="modal-sheet" data-layout={layout} initialFocus={initialFocus} finalFocus={finalFocus} onPointerDownCapture={guardSwipe} onTouchStartCapture={guardSwipe}>
      <div className="sheet-grip" aria-hidden="true"/>
      <header className={checkoutHeader?'sheet-checkout-header':undefined}>
       {checkoutHeader?.onBack&&<button type="button" ref={checkoutHeader.backRef} className="icon-button sheet-checkout-back" aria-label={t('Назад','Back')} onClick={checkoutHeader.onBack} data-base-ui-swipe-ignore><Icon name="back" size={18}/></button>}
       <Drawer.Title render={<h2 ref={titleRef} tabIndex={titleRef?-1:undefined} className={checkoutHeader?.hideTitle?'sheet-checkout-name':undefined}/>}>{title}</Drawer.Title>
-      <Drawer.Close className="icon-button" aria-label={t('Закрыть','Close')} data-base-ui-swipe-ignore><Icon name="close" size={voting?22:18}/></Drawer.Close>
+      <Drawer.Close className="icon-button" aria-label={closeLabel??t('Закрыть','Close')} data-base-ui-swipe-ignore><Icon name="close" size={voting?22:18}/></Drawer.Close>
      </header>
      <Drawer.Content className="sheet-content" data-base-ui-swipe-ignore="x">{typeof children==='function'?children(requestClose,leaveBeforeNavigation,open):children}</Drawer.Content>
     </Drawer.Popup>

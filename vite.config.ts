@@ -1,11 +1,13 @@
 import {fileURLToPath} from 'node:url';
 import {defineConfig} from 'vite';
+import {appEntries, publicHomePages} from './scripts/home-pages';
 
 export default defineConfig({
+ plugins:[publicHomePages(fileURLToPath(new URL('.',import.meta.url)))],
  build:{
   target:'es2022',
   rollupOptions:{
-   input:['index.html','about.html','about/ru.html','about/ar.html']
+   input:[...appEntries,'about.html','about/ru.html','about/ar.html']
     .map(file=>fileURLToPath(new URL(file,import.meta.url))),
   },
  },

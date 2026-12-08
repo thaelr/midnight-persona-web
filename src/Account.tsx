@@ -29,7 +29,7 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
   profile: Profile;
   identity: string | null;
   methods: Record<AuthMethod,boolean>;
-  onProfile: (profile: Profile) => void;
+  onProfile: (profile: Profile,selectedLanguage?:string) => void;
   onCommerce:()=>void;
   notify: Notify;
   onAuthMethods: (method:AuthMethod) => void;
@@ -60,7 +60,7 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
     const generation=popupGeneration.current;
     setFeedback(null);
     setBusy(true);
-    try { onProfile(await gateway.updateProfile(data)); notify(t('Сохранено', 'Saved'),'confirmation'); requestClose(); }
+    try { onProfile(await gateway.updateProfile(data),data.language); notify(t('Сохранено', 'Saved'),'confirmation'); requestClose(); }
     catch (error) {
       if(generation===popupGeneration.current)setFeedback({text:message(error,t('Не удалось сохранить','Could not save')),error:true});
     }

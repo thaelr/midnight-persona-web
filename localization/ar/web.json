@@ -216,7 +216,7 @@
   "What are you looking for?": "عمّ تبحث؟",
   "What should we call you?": "بماذا نناديك؟",
   "Who should join next?": "من تود أن ينضم لاحقًا؟",
-  "Who tonight?": "مع من تودّ أن تلتقي الليلة؟",
+  "Who will it be tonight?": "مع من تودّ أن تلتقي الليلة؟",
   "Your conversation will continue where you left off.": "ستتابع المحادثة من حيث توقفت.",
   "Your conversations will appear here after sign-in.": "ستظهر محادثاتك هنا بعد تسجيل الدخول.",
   "Your language?": "ما لغتك؟",
@@ -460,5 +460,13 @@
       }
     }
   },
-  "Unlock photo": "فتح الصورة"
+  "Unlock photo": "فتح الصورة",
+  "Cookie settings": "إعدادات ملفات تعريف الارتباط",
+  "Necessary cookies keep the site working. With your permission, we also collect visit statistics. Without them, it’s harder for us to spot problems and improve the site.": "ملفات تعريف الارتباط الضرورية مطلوبة لتشغيل الموقع. وبموافقتك، نجمع أيضًا إحصاءات الزيارات. ومن دونها يصعب علينا تحديد المشكلات التي يواجهها الزوار وتحسين الموقع.",
+  "Accept": "قبول",
+  "Accept only necessary": "قبول الضروري فقط",
+  "Decline": "رفض",
+  "If you allow analytics cookies, visit statistics are shared with": "إذا سمحت بملفات تعريف الارتباط التحليلية، تُشارك إحصاءات الزيارات مع",
+  "and": "و",
+  "Yandex Metrica": "ياندكس متريكا"
 }
