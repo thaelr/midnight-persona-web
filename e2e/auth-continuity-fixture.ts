@@ -11,7 +11,7 @@ export function session(methods:Method[],id=authId,email?:string){
  const token=[{alg:'HS256',typ:'JWT'},{sub:id,exp,is_anonymous:!methods.length}].map(x=>Buffer.from(JSON.stringify(x)).toString('base64url')).join('.')+'.fixture';
  return {user:{id,...(confirmed?{email,email_confirmed_at:profile.age_confirmed_at}:{}),aud:'authenticated',role:'authenticated',is_anonymous:!methods.length,app_metadata:{provider},user_metadata:{},identities:methods.map(method=>({user_id:id,provider:method==='telegram'?'custom:telegram':method,identity_data:method==='email'?{email}:{}})),created_at:profile.age_confirmed_at},access_token:token,expires_in:3600,expires_at:exp,refresh_token:'fixture-refresh',token_type:'bearer'};
 }
-export async function fixture(context:BrowserContext,initial:'guest'|'member'|'none',options:{consent?:boolean;ownedStatus?:number;callback?:'cancel'|'stale'|'foreign';providerConflict?:boolean|Method|'callback';exhausted?:boolean;language?:'ru'|'en'|'ar';memberMethods?:Method[];email?:string}={}){
+export async function fixture(context:BrowserContext,initial:'guest'|'member'|'none',options:{consent?:boolean;ownedStatus?:number;callback?:'cancel'|'stale'|'foreign';providerConflict?:boolean|Method|'callback';exhausted?:boolean;language?:'ru'|'en'|'ar'|null;memberMethods?:Method[];email?:string}={}){
  const result=await mockApp(context,{session:false,chats:1,language:options.language});
  const methods:Method[]=initial==='member'?[...(options.memberMethods??['telegram'])]:[];
  const otherAuth='00000000-0000-4000-8000-000000000088',otherOwner='u8765432';

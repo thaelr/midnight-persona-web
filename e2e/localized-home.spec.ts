@@ -1,5 +1,6 @@
-import {expect,test} from '@playwright/test';
+import {expect,test,type Request} from '@playwright/test';
 import {code,fixture,historical} from './auth-continuity-fixture';
+import {profile} from './fixtures';
 
 const origin='https://midnightpersona.app';
 const homes={en:'/en/',ru:'/ru/',ar:'/ar/','x-default':'/'} as const;
@@ -31,37 +32,112 @@ test.describe('Public home documents',()=>{
       await expect(page).toHaveTitle(script);
       await expect(page.locator('meta[name="description"]')).toHaveAttribute('content',script);
       await expect(page.locator('main p').first()).toHaveText(script);
+      expect(await page.locator('main').evaluate(main=>getComputedStyle(main).backgroundImage)).toBe('none');
       if(language==='ar')await expect(page.locator('html')).toHaveAttribute('dir','rtl');
     });
   }
 });
 
-test('language links override stored preferences and the guest can still enter',async({page,context})=>{
-  const {calls}=await fixture(context,'none',{language:'ru'});
+test('language URLs localize the invitation for a new visitor',async({page,context})=>{
+  await fixture(context,'none',{language:null});
   await page.setViewportSize({width:320,height:568});
   await page.emulateMedia({reducedMotion:'reduce'});
-  await page.goto('/');
   for(const language of ['ar','ru','en'] as const){
-    await page.locator(`a[href="${homes[language]}"]`).first().click();
-    await expect(page).toHaveURL(url=>url.pathname===homes[language]);
+    await page.goto(homes[language]);
+    await expect(page.getByRole('heading',{name:'Midnight Persona'})).toBeVisible();
     await expect(page.getByRole('button',{name:entryCopy[language]})).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('lang',language);
     await expect(page.locator('html')).toHaveAttribute('dir',language==='ar'?'rtl':'ltr');
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     await page.getByRole('button',{name:entryCopy[language]}).click({trial:true});
-    await page.locator(`a[href="${language==='en'?'/about':'/about/'+language}"]`).click({trial:true});
+    await expect(page.locator('.home-intro, .home-links')).toHaveCount(0);
+    expect(await page.evaluate(()=>localStorage.getItem('mp.language'))).toBeNull();
   }
-  await page.getByRole('button',{name:entryCopy.en}).click();
-  await expect.poll(()=>calls.guest).toBe(1);
-  await expect(page.getByRole('heading',{name:/^(?:Who will it be tonight\?|Кто сегодня\?)$/})).toBeVisible();
 });
 
-test('an existing session can open its chat directly under a language URL',async({page,context})=>{
-  const {calls}=await fixture(context,'guest');
+test('a new guest enters, chooses a language, then confirms age and terms',async({page,context})=>{
+  const {calls}=await fixture(context,'none',{language:null});
+  let account={...profile,language_confirmed_at:null as string|null,age_confirmed_at:null as string|null,
+    terms_accepted_at:null as string|null,needs_language_selection:true};
+  const writes:string[]=[];
+  await context.route('**/web/auth/bootstrap',route=>route.fulfill({json:account}));
+  await context.route('**/web/me',route=>{
+    if(route.request().method()==='PATCH'){
+      writes.push('language');
+      account={...account,language:route.request().postDataJSON().language,
+        language_confirmed_at:profile.language_confirmed_at,needs_language_selection:false};
+    }
+    return route.fulfill({json:account});
+  });
+  await context.route('**/web/me/confirm-age',route=>{
+    writes.push('age');
+    account={...account,age_confirmed_at:profile.age_confirmed_at};
+    return route.fulfill({json:account});
+  });
+  await context.route('**/web/me/accept-terms',route=>{
+    writes.push('terms');
+    account={...account,terms_accepted_at:profile.terms_accepted_at};
+    return route.fulfill({json:account});
+  });
+  await page.goto('/en/');
+  await expect(page.getByRole('button',{name:'English',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await page.getByRole('button',{name:entryCopy.en}).click();
+  await expect.poll(()=>calls.guest).toBe(1);
+  const english=page.getByRole('button',{name:'English',exact:true});
+  await expect(english).toBeVisible();
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  expect(writes).toEqual([]);
+  await english.click();
+  const begin=page.getByRole('button',{name:'BEGIN'});
+  await expect(begin).toBeDisabled();
+  expect(writes).toEqual(['language']);
+  const consent=page.getByRole('checkbox');
+  await consent.press('Space');
+  await expect(consent).toBeChecked();
+  await begin.click();
+  await expect(page.getByRole('navigation',{name:'Main navigation'})).toBeVisible();
+  expect(writes).toEqual(['language','age','terms']);
+});
+
+test('a confirmed account language takes priority on a localized chat URL',async({page,context})=>{
+  const {calls}=await fixture(context,'member',{language:null});
   await page.goto('/ru/#chats/'+code);
   await expect(page.getByRole('log').getByText(historical.text)).toBeVisible();
-  await expect(page.locator('html')).toHaveAttribute('lang','ru');
+  await expect(page.locator('html')).toHaveAttribute('lang','en');
+  await expect(page.locator('head link[rel="canonical"]')).toHaveAttribute('href',origin+'/ru/');
+  await expect(page).toHaveURL(url=>url.pathname==='/ru/' && url.hash==='#chats/'+code);
   expect(calls.guest).toBe(0);
+});
+
+test('reload paints only the solid background while the app config is pending',async({page,context})=>{
+  await fixture(context,'none');
+  await page.goto('/ar/');
+  await expect(page.getByRole('button',{name:entryCopy.en})).toBeVisible();
+  let release!:()=>void;
+  const pending=new Promise<void>(resolve=>{release=resolve;});
+  await page.route('**/config.json',async route=>{
+    await pending;
+    await route.fallback();
+  });
+  const config=page.waitForRequest('**/config.json');
+  const earlyImages:string[]=[];
+  const recordImage=(request:Request)=>{
+    if(request.resourceType()==='image')earlyImages.push(request.url());
+  };
+  page.on('request',recordImage);
+  try{
+    await page.reload({waitUntil:'domcontentloaded'});
+    await config;
+    await expect(page.locator('html')).toHaveCSS('background-color','rgb(9, 7, 13)');
+    await expect(page.locator('#root')).toBeEmpty();
+    await expect(page.getByRole('heading')).toHaveCount(0);
+    expect(earlyImages.some(url=>url.includes('midnight-violet-hero.webp'))).toBe(false);
+  }finally{
+    page.off('request',recordImage);
+    release();
+  }
+  await expect(page.getByRole('button',{name:entryCopy.en})).toBeVisible();
 });
 
 test('legal documents and About retain their own content and metadata',async({page,context})=>{

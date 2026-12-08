@@ -29,13 +29,11 @@ function homeLanguage(pathname:string){
  return homeLocales.find(locale=>pathname==='/'+locale+'/'||pathname==='/'+locale||pathname==='/'+locale+'/index.html');
 }
 export function initialLanguage(){
- const fixed=homeLanguage(location.pathname);
- if(fixed)return fixed;
  try{
   const saved=localStorage.getItem('mp.language');
   if(saved)return saved;
  }catch{/* Browser preferences also work when storage is disabled. */}
- return localeLanguage(navigator.language)||'en';
+ return homeLanguage(location.pathname)||localeLanguage(navigator.language)||'en';
 }
 function rememberLanguage(language:string){
  try{localStorage.setItem('mp.language',language);}catch{/* The current tab can still switch languages. */}
@@ -67,8 +65,6 @@ export function LocalizationProvider({gateway,children}:{gateway:Gateway;childre
  const [language,change]=useState(initialLanguage);
  const chosenPath=useRef<string|null>(null);
  useLayoutEffect(()=>{
-  const initial=homeLanguage(location.pathname);
-  if(initial)rememberLanguage(initial);
   updateHomeMetadata(initialLanguage());
   // Closing a sheet or going back through app tabs can restore an older same-document URL.
   // Public language links do a full navigation and get their own document.
@@ -78,7 +74,6 @@ export function LocalizationProvider({gateway,children}:{gateway:Gateway;childre
  },[]);
  const setLanguage=useCallback((value:string,explicit=true)=>{
   const fixed=homeLanguage(location.pathname);
-  if(fixed&&!explicit)return;
   if(explicit&&(fixed||location.pathname==='/'||location.pathname==='/index.html')){
    const locale=homeLocales.find(locale=>locale===value);
    chosenPath.current=locale?'/'+locale+'/':'/';

@@ -34,14 +34,17 @@ export function publicHomePages(root: string): Plugin {
         const requestPath = context.originalUrl?.split('?')[0];
         const isRoot = entry === 'index.html' && (!requestPath || requestPath === '/' || requestPath === '/index.html');
         if (!language && !isRoot) {
-          return template.replace('<!-- entry-head -->', '<title>Midnight Persona</title>').replace('<!-- entry-content -->', '');
+          return template.replace('<!-- entry-background -->', '')
+            .replace('<!-- entry-head -->', '<title>Midnight Persona</title>').replace('<!-- entry-content -->', '');
         }
         const locale = language ?? 'en';
         const path = language ? '/' + language + '/' : '/';
         return template
           .replace('<html lang="en">', `<html lang="${locale}" dir="${locale === 'ar' ? 'rtl' : 'ltr'}">`)
+          .replace('<!-- entry-background -->', '<style>html{background:#09070D}</style>')
           .replace('<!-- entry-head -->', homeHead(locale, path))
-          .replace('<!-- entry-content -->', renderToStaticMarkup(createElement(StaticHome, {locale, activePath: path})));
+          .replace('<!-- entry-content -->', '<noscript>' +
+            renderToStaticMarkup(createElement(StaticHome, {locale, activePath: path})) + '</noscript>');
       },
     },
   };
