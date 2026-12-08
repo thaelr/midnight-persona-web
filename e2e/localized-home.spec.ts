@@ -4,7 +4,7 @@ import {profile} from './fixtures';
 
 const origin='https://midnightpersona.app';
 const homes={en:'/en/',ru:'/ru/',ar:'/ar/','x-default':'/'} as const;
-const entryCopy={en:/Continue as a guest/,ru:/Не хочу оставлять данные/,ar:/المتابعة كزائر/};
+const entryCopy={en:/Continue as a guest/,ru:/Продолжить без регистрации/i,ar:/المتابعة كزائر/};
 
 test.describe('Public home documents',()=>{
   test.use({javaScriptEnabled:false});
@@ -45,7 +45,8 @@ test('language URLs localize the invitation for a new visitor',async({page,conte
   for(const language of ['ar','ru','en'] as const){
     await page.goto(homes[language]);
     await expect(page.getByRole('heading',{name:'Midnight Persona'})).toBeVisible();
-    await expect(page.getByRole('button',{name:entryCopy[language]})).toBeVisible();
+    const entry=page.getByRole('button',{name:entryCopy[language]});
+    await expect(entry).toHaveText({en:'ENTER',ru:'Продолжить без регистрации',ar:'دخول'}[language]);
     await expect(page.locator('html')).toHaveAttribute('lang',language);
     await expect(page.locator('html')).toHaveAttribute('dir',language==='ar'?'rtl':'ltr');
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
@@ -55,7 +56,13 @@ test('language URLs localize the invitation for a new visitor',async({page,conte
   }
 });
 
-test('a new guest enters, chooses a language, then confirms age and terms',async({page,context})=>{
+for(const locale of ['en','ru','ar'] as const){
+ test(`a new guest completes onboarding in ${locale}`,async({page,context})=>{
+  const labels={
+    en:{language:'English',begin:'BEGIN',nav:'Main navigation'},
+    ru:{language:'Русский',begin:'Выбрать персонажа',nav:'Главное меню'},
+    ar:{language:'العربية',begin:'ابدأ',nav:'التنقل الرئيسي'},
+  }[locale];
   const {calls}=await fixture(context,'none',{language:null});
   let account={...profile,language_confirmed_at:null as string|null,age_confirmed_at:null as string|null,
     terms_accepted_at:null as string|null,needs_language_selection:true};
@@ -79,26 +86,32 @@ test('a new guest enters, chooses a language, then confirms age and terms',async
     account={...account,terms_accepted_at:profile.terms_accepted_at};
     return route.fulfill({json:account});
   });
-  await page.goto('/en/');
-  await expect(page.getByRole('button',{name:'English',exact:true})).toHaveCount(0);
+  await context.route('**/web/localizations',route=>route.fulfill({json:{languages:[
+    {locale:'en',display_name:'English'},{locale:'ru',display_name:'Русский'},{locale:'ar',display_name:'العربية'},
+  ]}}));
+  await context.route('**/web/localizations/ru/web',route=>route.fulfill({json:{locale:'ru',namespace:'web',copy:{ENTER:'ENTER',BEGIN:'BEGIN'}}}));
+  await page.goto(homes[locale]);
+  const languageOption=page.getByRole('button',{name:labels.language,exact:true});
+  await expect(languageOption).toHaveCount(0);
   await expect(page.getByRole('checkbox')).toHaveCount(0);
-  await page.getByRole('button',{name:entryCopy.en}).click();
+  await page.getByRole('button',{name:entryCopy[locale]}).click();
   await expect.poll(()=>calls.guest).toBe(1);
-  const english=page.getByRole('button',{name:'English',exact:true});
-  await expect(english).toBeVisible();
+  await expect(languageOption).toBeVisible();
   await expect(page.getByRole('checkbox')).toHaveCount(0);
   expect(writes).toEqual([]);
-  await english.click();
-  const begin=page.getByRole('button',{name:'BEGIN'});
+  await languageOption.click();
+  const begin=page.getByRole('button',{name:labels.begin});
+  await expect(begin).toHaveText(labels.begin);
   await expect(begin).toBeDisabled();
   expect(writes).toEqual(['language']);
   const consent=page.getByRole('checkbox');
   await consent.press('Space');
   await expect(consent).toBeChecked();
   await begin.click();
-  await expect(page.getByRole('navigation',{name:'Main navigation'})).toBeVisible();
+  await expect(page.getByRole('navigation',{name:labels.nav})).toBeVisible();
   expect(writes).toEqual(['language','age','terms']);
-});
+ });
+}
 
 test('a confirmed account language takes priority on a localized chat URL',async({page,context})=>{
   const {calls}=await fixture(context,'member',{language:null});

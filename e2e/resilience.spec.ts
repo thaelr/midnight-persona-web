@@ -27,7 +27,25 @@ test('A21 failed catalog render leaves profile navigation usable',async({context
  await mockApp(context,{crash:true});await page.goto('/#characters');await expect(page.getByText('This screen is temporarily unavailable')).toBeVisible();await page.getByRole('button',{name:'Profile',exact:true}).click();await expect(page.getByRole('heading',{name:'Profile',exact:true})).toBeVisible();
 });
 test('A24 narrow viewport and overlay Back retain usable composer',async({context,page})=>{
- await mockApp(context);await page.setViewportSize({width:320,height:568});await page.goto('/#chats/chat1');await expect(page.getByRole('textbox')).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);await page.getByRole('textbox').fill('Neutral fixture message');await page.getByRole('button',{name:'Send message'}).click();await expect(page.getByText('Neutral fixture message').last()).toBeVisible();
+ await mockApp(context);
+ await page.setViewportSize({width:320,height:568});
+ await page.goto('/#chats/chat1');
+ const field=page.getByRole('textbox');
+ const send=page.getByRole('button',{name:'Send message'});
+ const back=page.getByRole('button',{name:'Close conversation'});
+ await expect(field).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+ for(const button of [send,back]){
+  await expect(button).toHaveCSS('width','50px');
+  await expect(button).toHaveCSS('height','50px');
+  await expect(button.locator('.chat-arrow')).toHaveCSS('width','32px');
+ }
+ await field.fill('Neutral fixture message');
+ // Tap outside the visible arrow, but inside the button.
+ await send.click({position:{x:2,y:2}});
+ await expect(page.getByText('Neutral fixture message').last()).toBeVisible();
+ await back.click({position:{x:48,y:48}});
+ await expect(page.getByRole('heading',{name:'Your chats'})).toBeVisible();
 });
 test('A01 empty dictionaries and a pending namespace never block sign-in',async({context,page})=>{
  await mockApp(context,{session:false});await context.route('**/web/localizations',r=>r.fulfill({json:{languages:[]}}));await context.route('**/web/localizations/en/web',r=>r.abort('timedout'));await page.goto('/');await expect(page.getByRole('button',{name:'Continue with Google'})).toBeEnabled();await expect(page.getByRole('button',{name:'Continue as a guest'})).toBeEnabled();
