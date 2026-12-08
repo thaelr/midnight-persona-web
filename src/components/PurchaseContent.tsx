@@ -160,14 +160,14 @@ export function PurchaseContent({gateway,request,isCurrent,isPhotoPanelCurrent,o
         <strong className="popup-offer-title modal-amount">{numeral(pack.total_credits)} CRD</strong>
         <span className="popup-offer-price modal-amount">{priceLabel(pack.price)}</span>
         <span className="popup-offer-arrow command-row-arrow"><Icon name="upRight" size={18}/></span>
-        <small className="popup-offer-description credit-bonus">+{numeral(pack.bonus_credits)} {t('кредитов бонусом','bonus credits')}</small>
+        {pack.bonus_credits>0&&<small className="popup-offer-description credit-bonus">{t('Включая {amount} бонусных','Includes {amount} bonus credits').replace('{amount}',numeral(pack.bonus_credits))}</small>}
       </button>)}</div>
       {topupMethods(creditConfig,'custom').length>0&&<button type="button" className="account-secondary" onClick={()=>setSelection({mode:'custom',amount:''})}>{t('Своя сумма','Custom amount')}</button>}
       {!packs.length&&!topupMethods(creditConfig,'custom').length&&<p className="account-hint">{t('Для этого предложения пока нет доступного способа оплаты.', 'There is no available payment method for this offer yet.')}</p>}
     </div>:<>
       <button type="button" className="account-secondary" disabled={waiting} onClick={()=>setSelection(undefined)}>{t('К пакетам','Back to packages')}</button>
       {selection.mode==='package'&&quote&&<div className="modal-group"><h3 className="modal-heading">{numeral(quote.total)} CRD</h3>
-        <p className="modal-metadata">{numeral(quote.base)} CRD · <span className="credit-bonus">+{numeral(quote.bonus)} {t('кредитов бонусом','bonus credits')}</span></p></div>}
+        {quote.bonus>0&&<p className="modal-metadata credit-bonus">{t('Включая {amount} бонусных','Includes {amount} bonus credits').replace('{amount}',numeral(quote.bonus))}</p>}</div>}
       {radioMethods}
       {selection.mode==='custom'&&<div className="modal-fields">
         <label>{t('Сумма платежа','Payment amount')} {creditConfig.quotes[provider]?.currency}

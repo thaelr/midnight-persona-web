@@ -79,24 +79,14 @@ for(const locale of ['ru','en','ar'] as const){
  });
 }
 
-test('an unlinked account keeps a separate Telegram linking dialog',async({page,context})=>{
- const f=await fixture(context,'member',{memberMethods:['google']});
- await context.route('https://oauth.telegram.org/js/telegram-login.js*',route=>route.fulfill({
-  contentType:'application/javascript',body:'window.Telegram={Login:{auth(){}}};'
- }));
- let challenges=0;
- await context.route('**/web/me/telegram-link',route=>{
-  if(route.request().method()==='GET')return route.fulfill({json:{available:true,linked:false,telegram_user_id:null}});
-  challenges++;
-  return route.fulfill({json:{challenge:'fixture-challenge',client_id:'100',expires_at:new Date(Date.now()+60_000).toISOString()}});
- });
+test('an unlinked account shows the Telegram bot link without a duplicate button',async({page,context})=>{
+ await fixture(context,'member',{memberMethods:['google']});
+ const status=page.waitForResponse(response=>response.url().endsWith('/web/me/telegram-link'));
+ await context.route('**/web/me/telegram-link',route=>route.fulfill({json:{available:true,linked:false,telegram_user_id:null}}));
  await page.goto('/#profile');
+ await status;
  await expect(page.getByRole('link',{name:'Telegram · History, subscription and memories',exact:true})).toBeVisible();
- await page.getByRole('button',{name:'Link Telegram',exact:true}).click();
- const dialog=page.getByRole('dialog',{name:'Link Telegram'});
- await expect(dialog.getByRole('button',{name:'Confirm Telegram'})).toBeEnabled();
- expect(challenges).toBe(1);
- expect(f.calls).toMatchObject({linked:0,oauth:0,exchange:0});
+ await expect(page.getByRole('button',{name:'Link Telegram',exact:true})).toHaveCount(0);
 });
 
 for(const scenario of ['pending','other user'] as const){

@@ -22,6 +22,7 @@
 .chat-media-nav-row{display:flex;gap:8px;margin-block-start:10px}
 .chat-media-nav-button{display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:6px;background:color-mix(in srgb,var(--bg) 62%,transparent);color:var(--paper)}
 .chat-media-nav .chat-media-nav-button{position:absolute;top:50%;transform:translateY(-50%);pointer-events:auto}
+.chat-photo-button ~ .chat-media-nav .chat-media-nav-button{top:calc(200% / 3)}
 .chat-media-nav-prev{inset-inline-start:10px}
 .chat-media-nav-next{inset-inline-end:10px}
 .chat-photo-panel .chat-media-nav-button{

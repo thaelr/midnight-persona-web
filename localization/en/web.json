@@ -409,6 +409,7 @@
   "Continue to payment": "Continue to payment",
   "Total": "Total",
   "bonus credits": "Bonus",
+  "Includes {amount} bonus credits": "Includes {amount} bonus credits",
   "Current scene": "This chat",
   "Pay directly": "Pay directly",
   "Pay {amount} CRD": "Pay {amount} CRD",

@@ -68,26 +68,22 @@ for(const acknowledged of [false,true])test('a verified Telegram return handles 
   expect(f.calls.exchange).toBe(1);
 });
 
-test('a product-link completion with a lost reply recovers the confirmed merge from the server',async({context,page})=>{
+test('returning from the Telegram bot surfaces the confirmed account merge',async({context,page})=>{
   await mockApp(context,{session:true,authMethods:['google']});
-  await context.addInitScript(()=>{
-    window.Telegram={Login:{auth:(_options,callback)=>callback({id_token:'fixture-confirmation'})}};
-  });
-  let linked=false,completions=0,bootstraps=0;
+  let linked=false;
   const current=()=>({...profile,registered:true,auth_methods:['google'],pending_account_merge:linked?merge:null});
-  await context.route('**/web/auth/bootstrap',r=>{bootstraps++;return r.fulfill({json:current()});});
+  await context.route('**/web/auth/bootstrap',r=>r.fulfill({json:current()}));
   await context.route('**/web/me',r=>r.fulfill({json:current()}));
-  await context.route('**/web/me/telegram-link',r=>r.fulfill({json:r.request().method()==='POST'
-    ?{challenge:'fixture-challenge',client_id:'100',expires_at:new Date(Date.now()+60_000).toISOString()}
-    :{linked,available:true,telegram_user_id:linked?'100':null}}));
-  await context.route('**/web/me/telegram-link/complete',r=>{
-    expect(r.request().postDataJSON()).toMatchObject({challenge:'fixture-challenge',id_token:'fixture-confirmation'});
-    linked=true;completions++;return r.abort();
+  await context.route('https://t.me/midnight_persona_bot',r=>{
+    linked=true;
+    return r.fulfill({contentType:'text/html',body:'<title>Telegram fixture</title>'});
   });
   await page.goto('/#profile');
-  await page.getByRole('button',{name:'Link Telegram',exact:true}).click();
-  await page.getByRole('button',{name:'Confirm Telegram'}).click();
-  await expect.poll(()=>completions).toBe(1);
-  await expect.poll(()=>bootstraps).toBeGreaterThan(1);
+  const opened=page.waitForEvent('popup');
+  await page.getByRole('link',{name:'Telegram · History, subscription and memories',exact:true}).click();
+  const bot=await opened;
+  await expect(bot).toHaveTitle('Telegram fixture');
+  await bot.close();
+  await page.reload();
   await expect(page.getByRole('dialog',{name:head})).toBeVisible();
 });

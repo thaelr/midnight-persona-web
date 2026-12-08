@@ -72,7 +72,7 @@ test('reopened top-ups use fresh tariffs and a fresh order while the old order c
   const sheet=await openPlan(page);
   await expect(sheet.getByText('You need 150 more CRD')).toBeVisible();
   await sheet.getByRole('button',{name:'Top up'}).click();
-  await expect(sheet.getByRole('button',{name:/550 CRD.*Bonus/})).toBeVisible();
+  await expect(sheet.getByRole('button',{name:/550 CRD.*Includes 50 bonus credits/})).toBeVisible();
   await sheet.getByRole('button',{name:'Custom amount'}).click();
   await sheet.getByText('Bank card',{exact:true}).click();
   await expect(sheet.getByRole('radio',{name:/Bank card/})).toBeChecked();
@@ -104,6 +104,7 @@ test('reopened top-ups use fresh tariffs and a fresh order while the old order c
   await sheet.getByRole('button',{name:'Пополнить баланс'}).click();
   await sheet.getByRole('button',{name:/575 CRD/}).click();
   await sheet.getByText('Банковская карта',{exact:true}).click();
+  await expect(sheet.getByText('Включая 75 бонусных',{exact:true})).toBeVisible();
   await sheet.getByRole('button',{name:'Перейти к оплате'}).click();
   await expect(sheet.locator('a[href="https://external.example.test/pay"]')).toBeVisible();
   expect(ordersByClient.size).toBe(2);
@@ -115,6 +116,7 @@ test('reopened top-ups use fresh tariffs and a fresh order while the old order c
   await expect(access).toContainText('510');
   await page.getByRole('button',{name:/^Язык/}).click();
   await page.getByRole('button',{name:'English',exact:true}).click();
+  await expect(page.locator('html')).toHaveAttribute('lang','en');
   await openPlan(page);
   await expect(sheet.getByText('160 CRD',{exact:true})).toBeVisible();
   expect(posts).toHaveLength(2);

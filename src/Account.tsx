@@ -5,7 +5,6 @@ import {setActivity} from './lib/activity';
 import {confirmedAddress,getAccountUser} from './lib/auth';
 import type {AuthMethod} from './lib/authIntent';
 import {useCopy,useLocalization} from './lib/localization';
-import {TelegramLink} from './Community';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Gateway } from './lib/gateway';
@@ -19,12 +18,12 @@ import type {Notify} from './lib/notifications';
 type Language = string;
 
 
-type ProfileSection = 'name'|'benefits'|'telegram'|'language'|'support';
+type ProfileSection = 'name'|'benefits'|'language'|'support';
 
 
 function message(_error: unknown, fallback: string) { return fallback; }
 
-export function ProfileView({ gateway, profile, identity, methods, onProfile, notify, onAuthMethods, language, onLinked,onLogout,onCommerce }: {
+export function ProfileView({ gateway, profile, identity, methods, onProfile, notify, onAuthMethods, language, onLogout,onCommerce }: {
   gateway: Gateway;
   profile: Profile;
   identity: string | null;
@@ -34,7 +33,6 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
   notify: Notify;
   onAuthMethods: (method:AuthMethod) => void;
   language: Language;
-  onLinked:()=>void;
   onLogout:()=>void;
 }) {
   const t=useCopy();const {languages}=useLocalization();
@@ -92,7 +90,6 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
   const titles: Record<ProfileSection,string> = {
     name:t('О тебе','About you'),
     benefits:t('Мои возможности','My benefits'),
-    telegram:t('Связать с Telegram','Link Telegram'),
     language:t('Язык','Language'),
     support:t('Мы рядом','We’re here'),
   };
@@ -122,8 +119,6 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
         </form>;
       case 'benefits':
         return <div className="modal-group profile-benefits">{balances.map(([key,count])=><p className="modal-info" key={key}><span>{balanceLabel(key)}</span><strong>{count}</strong></p>)}</div>;
-      case 'telegram':
-        return <TelegramLink gateway={gateway} onLinked={()=>requestClose(()=>{void productLink.refetch();onLinked();})}/>;
       case 'language':
         return <div className="command-list" role="group" aria-label={t('Язык интерфейса','Interface language')}>
           {languages.map(({locale:value,display_name})=><button type="button" key={value} className="command-row" aria-pressed={language===value} disabled={busy} onClick={()=>void patch({language:value},requestClose)}>
@@ -166,10 +161,6 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
         <a className="profile-product-link" href="https://t.me/midnight_persona_bot" target="_blank" rel="noopener noreferrer">
           {t('Telegram','Telegram')} · {t('История, подписка и воспоминания','History, subscription and memories')}
         </a>
-        {!productLink.isPending && !productLink.data?.linked &&
-          <button type="button" className="profile-product-link" aria-haspopup="dialog" onClick={()=>setSection('telegram')}>
-            {titles.telegram}
-          </button>}
       </div>
       <div className="account-card">
         <Row title={titles.language} subtitle={languages.find(item=>item.locale===language)?.display_name??language} opensDialog onClick={()=>setSection('language')}/>

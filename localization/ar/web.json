@@ -409,6 +409,7 @@
   "Continue to payment": "متابعة الدفع",
   "Total": "الإجمالي",
   "bonus credits": "هدية",
+  "Includes {amount} bonus credits": "تشمل {amount} رصيدًا إضافيًا",
   "Current scene": "هذه المحادثة",
   "Pay directly": "الدفع المباشر",
   "Pay {amount} CRD": "ادفع {amount} CRD",

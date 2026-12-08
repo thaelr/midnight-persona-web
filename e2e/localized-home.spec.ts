@@ -55,8 +55,11 @@ test('language URLs localize the invitation for a new visitor',async({page,conte
   }
 });
 
-test('a new guest enters, chooses a language, then confirms age and terms',async({page,context})=>{
+for(const locale of ['en','ru'] as const)test(`a new guest enters, chooses a language, then confirms age and terms in ${locale}`,async({page,context})=>{
   const {calls}=await fixture(context,'none',{language:null});
+  if(locale==='ru')await context.route('**/web/localizations/ru/web',route=>route.fulfill({
+    json:{locale:'ru',namespace:'web',copy:{ENTER:'ENTER',BEGIN:'BEGIN'}},
+  }));
   let account={...profile,language_confirmed_at:null as string|null,age_confirmed_at:null as string|null,
     terms_accepted_at:null as string|null,needs_language_selection:true};
   const writes:string[]=[];
@@ -79,24 +82,27 @@ test('a new guest enters, chooses a language, then confirms age and terms',async
     account={...account,terms_accepted_at:profile.terms_accepted_at};
     return route.fulfill({json:account});
   });
-  await page.goto('/en/');
+  await page.goto(homes[locale]);
   await expect(page.getByRole('button',{name:'English',exact:true})).toHaveCount(0);
   await expect(page.getByRole('checkbox')).toHaveCount(0);
-  await page.getByRole('button',{name:entryCopy.en}).click();
+  const enter=page.getByRole('button',{name:entryCopy[locale]});
+  await expect(enter).toHaveText(locale==='ru'?'НАЧАТЬ':'ENTER');
+  await enter.click();
   await expect.poll(()=>calls.guest).toBe(1);
   const english=page.getByRole('button',{name:'English',exact:true});
   await expect(english).toBeVisible();
   await expect(page.getByRole('checkbox')).toHaveCount(0);
   expect(writes).toEqual([]);
-  await english.click();
-  const begin=page.getByRole('button',{name:'BEGIN'});
+  const chosenLanguage=locale==='ru'?page.getByRole('button',{name:'Русский',exact:true}):english;
+  await chosenLanguage.click();
+  const begin=page.getByRole('button',{name:locale==='ru'?'ПРОДОЛЖИТЬ':'BEGIN'});
   await expect(begin).toBeDisabled();
   expect(writes).toEqual(['language']);
   const consent=page.getByRole('checkbox');
   await consent.press('Space');
   await expect(consent).toBeChecked();
   await begin.click();
-  await expect(page.getByRole('navigation',{name:'Main navigation'})).toBeVisible();
+  await expect(page.getByRole('navigation',{name:locale==='ru'?'Главное меню':'Main navigation'})).toBeVisible();
   expect(writes).toEqual(['language','age','terms']);
 });
 

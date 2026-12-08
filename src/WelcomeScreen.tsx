@@ -1,7 +1,7 @@
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {AnimatePresence,motion,useReducedMotion,type Transition} from 'motion/react';
 import {config,safeUrl} from './lib/config';
-import {isArabic,useCopy,type EnabledLanguage} from './lib/localization';
+import {isArabic,translatePair,useCopy,type EnabledLanguage} from './lib/localization';
 import {Icon} from './components/Icons';
 import './welcome.css';
 
@@ -67,6 +67,9 @@ function WelcomeName(){
 /** Presentation only: session, consent, language and routing stay in App. */
 export function WelcomeScreen({step,status,continuation,languages,language,busy,entering,enterAvailable,googleAvailable,telegramAvailable,emailAvailable,onOAuth,error,consentChecked,legalReady,onEnter,onEnterSettled,onLanguage,onConsent,onConsentChange,onPreview}:WelcomeScreenProps){
  const t=useCopy(),reduce=useReducedMotion()??false;
+ const russian=language.toLowerCase().split(/[-_]/)[0]==='ru';
+ const enterLabel=russian?translatePair(language,{},'НАЧАТЬ','ENTER'):t('ENTER','ENTER');
+ const beginLabel=russian?translatePair(language,{},'ПРОДОЛЖИТЬ','BEGIN'):t('BEGIN','BEGIN');
  const [glitching,setGlitching]=useState(false);
  const busyRef=useRef(false),timer=useRef<number|undefined>(undefined);
  useEffect(()=>()=>{if(timer.current!==undefined)window.clearTimeout(timer.current);},[]);
@@ -93,7 +96,7 @@ export function WelcomeScreen({step,status,continuation,languages,language,busy,
    </div>:status?<div className="welcome-status">{status}</div>:<AnimatePresence mode="wait" initial={false}>
     {step==='invitation'&&<motion.div key="invitation" initial={{opacity:0}} animate={{opacity:1,transition:enterTransition}} exit={{opacity:0,transition:exitTransition}} className="welcome-step invitation">
      <WelcomeName/>
-     <button type="button" className={`enter ${glitching?'is-glitching':''}`} data-motion-press aria-busy={entering||glitching} disabled={!enterAvailable||busy||entering} aria-label={t('ENTER','ENTER')+' · '+t('Не хочу оставлять данные','Continue as a guest')} onClick={enter}><span className="enter-text">{t('ENTER','ENTER')}</span></button>
+     <button type="button" className={`enter ${glitching?'is-glitching':''}`} data-motion-press aria-busy={entering||glitching} disabled={!enterAvailable||busy||entering} aria-label={enterLabel+' · '+t('Не хочу оставлять данные','Continue as a guest')} onClick={enter}><span className="enter-text">{enterLabel}</span></button>
      {(googleAvailable||telegramAvailable||emailAvailable)&&<WelcomeMethods>
       {googleAvailable&&<button type="button" aria-label={t('Продолжить с Google','Continue with Google')} disabled={busy||entering} onClick={()=>onOAuth('google')}>{t('Google','Google')}</button>}
       {telegramAvailable&&<button type="button" aria-label={t('Продолжить с Telegram','Continue with Telegram')} disabled={busy||entering} onClick={()=>onOAuth('telegram')}>{t('Telegram','Telegram')}</button>}
@@ -112,7 +115,7 @@ export function WelcomeScreen({step,status,continuation,languages,language,busy,
        <span>{t("Мне есть 18 лет, и я принимаю условия сервиса.","I'm 18 or older and agree to the Terms of Service.")}</span>
       </label>
      </div>
-     <button type="button" className="continue-button" disabled={!consentChecked||!legalReady||busy} onClick={onConsent}><span>{t('BEGIN','BEGIN')}</span></button>
+     <button type="button" className="continue-button" disabled={!consentChecked||!legalReady||busy} onClick={onConsent}><span>{beginLabel}</span></button>
      {!legalReady&&<p className="welcome-note" role="status">{t("Владелец ещё не добавил утверждённые тексты документов.","The owner has not added the approved documents yet.")}</p>}
      {isArabic(language)&&legalReady&&<p className="welcome-note">{t('Утверждённые документы доступны на английском языке.','The approved documents are available in English.')}</p>}
      {legalLinks}
