@@ -23,7 +23,7 @@ import type {PurchaseRequest} from './lib/purchaseAttempt';
 import type {Publication} from './lib/gateway';
 import { useCallback,useContext,useEffect,useLayoutEffect,useMemo,useRef,useState } from 'react';
 import type { FormEvent,ReactNode } from 'react';
-import type { Gateway } from './lib/gateway';
+import {ApiError,type Gateway} from './lib/gateway';
 import type { Character, Chat, Gallery, Message, VideoDelivery,VideoAvailability } from './lib/types';
 import './account.css';
 import './chat.css';
@@ -178,6 +178,22 @@ export function ChatView(props: ChatViewProps) {
   }, [commands]);
 
   const chat = chats.find(c => c.chat_code === chatCode);
+  const viewScope=useRef<AbortController|null>(null);
+  useLayoutEffect(()=>{
+    const controller=new AbortController();
+    viewScope.current=controller;
+    return ()=>controller.abort();
+  },[chatCode,storageScope]);
+  const recordView=async(kind:'photo'|'video',contentId:string)=>{
+    const signal=viewScope.current?.signal;
+    if(!chatCode||!signal||signal.aborted)return;
+    const viewId=crypto.randomUUID();
+    const record=()=>gateway.recordContentView(chatCode,kind,contentId,viewId,signal);
+    try{await record();}catch(error){
+      if(!signal.aborted && error instanceof ApiError && (error.status===0||error.status>=500))
+        await record().catch(()=>{});
+    }
+  };
   const character = characters.find(c => c.character_i === chat?.character_i);
   // The open conversation reuses the clean shot of the list row, not the API portrait.
   const portraitGallery = character ? profileGallery(character) : [];
@@ -404,7 +420,7 @@ export function ChatView(props: ChatViewProps) {
     if(!chatCode)return null;
     const deliveries=access?.panel_id?sceneDeliveries.filter(d=>d.panel_id===access.panel_id):[];
     const key=JSON.stringify([chatCode,scene,access?.panel_id??photoMessageId??mediaId,openingPhoto]);
-    return <article key={key} className="chat-media" data-chat-message={messageId} data-chat-photo-message={photoMessageId}><PhotoPanelCard gateway={gateway} chatCode={chatCode}
+    return <article key={key} className="chat-media" data-chat-message={messageId} data-chat-photo-message={photoMessageId}><PhotoPanelCard gateway={gateway} chatCode={chatCode} onVideoView={id=>void recordView('video',id)}
       sceneSessionId={scene} mediaId={mediaId} anchor={access?.panel_media_id}
       photoUrl={photo} openingPhoto={openingPhoto} fastScene={chat?.scene_mode==='fast'} onOpeningFrame={openingPhoto&&waitingForPhoto?onOpeningFrame:undefined} text={text} actionTarget={actionTarget} access={access} gallery={current.gallery}
       deliveries={deliveries} storageScope={storagePrefix} videoBusy={videoBusy!==null} onVideoStatus={onVideoStatus}
@@ -501,9 +517,9 @@ export function ChatView(props: ChatViewProps) {
               return <ChatTurn key={key} turnKey={key} at={first.at} label={clock(first.at)} deferActions={deferActions}>
                 {actionTarget=>visible.map(item=>{
                   if(waitingForGreeting&&item.kind==='message'&&item.message.opening_part==='greeting')return null;
-                  if(item.kind==='video')return <article key={item.delivery.delivery_id} className="chat-media"><ChatVideo gateway={gateway} deliveryId={item.delivery.delivery_id}/></article>;
+                  if(item.kind==='video')return <article key={item.delivery.delivery_id} className="chat-media"><ChatVideo gateway={gateway} deliveryId={item.delivery.delivery_id} onView={id=>void recordView('video',id)}/></article>;
                   if(item.kind==='message'&&item.message.media_kind==='video'&&item.message.video_delivery_id)return <article key={item.message.id} className="chat-media" data-chat-message={item.message.id}>
-                    <ChatVideo gateway={gateway} deliveryId={item.message.video_delivery_id}/>
+                    <ChatVideo gateway={gateway} deliveryId={item.message.video_delivery_id} onView={id=>void recordView('video',id)}/>
                     {item.message.text?.trim()&&<p className="chat-media-text" dir="auto"><DialogueText text={item.message.text}/></p>}
                   </article>;
                   if(item.kind==='message'&&!item.message.opening_part&&!item.message.media_kind&&item.message.role==='assistant'){
@@ -568,7 +584,7 @@ export function ChatView(props: ChatViewProps) {
        }}>{modeLabels[mode]}</button>)}</div>
       <button className="account-primary" type="button" onClick={()=>requestClose()}>{tr('Хочу продолжить текущий диалог','Continue this conversation')}</button>
     </div>}</Sheet>}
-    {lightbox&&presentInViewer&&lightbox.chatCode===chatCode&&<PhotoLightbox photos={lightboxPhotos} selectedId={lightbox.id} source={lightbox.source} onSelect={id=>{const scene=current.gallery.find(row=>row.media_id===id&&row.unlocked)?.scene_session_id??viewerExtras[id]?.scene??null;setLightbox(item=>item?{...item,id,scene}:null);}} onClose={()=>setLightbox(null)}/>}
+    {lightbox&&presentInViewer&&lightbox.chatCode===chatCode&&<PhotoLightbox photos={lightboxPhotos} selectedId={lightbox.id} source={lightbox.source} onView={id=>void recordView('photo',id)} onSelect={id=>{const scene=current.gallery.find(row=>row.media_id===id&&row.unlocked)?.scene_session_id??viewerExtras[id]?.scene??null;setLightbox(item=>item?{...item,id,scene}:null);}} onClose={()=>setLightbox(null)}/>}
   </section></MediaConfirmationContext.Provider>;
 }
 

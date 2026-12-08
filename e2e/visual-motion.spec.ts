@@ -267,14 +267,23 @@ test('character detail leaves the ambient visible and keeps the scene anchored w
 
 test('motion: Lightbox opens immediately, navigates only allowed photos and returns focus',async({context,page})=>{
  await visualFixture(context);await page.setViewportSize({width:390,height:844});
+ const views:Array<{view_id:string;kind:string;content_id:string}>=[];
+ await context.route('**/web/chats/chat1/content-views',r=>{
+  views.push(r.request().postDataJSON());
+  return views.length===1?r.abort():r.fulfill({json:{recorded:true}});
+ });
  const media=[1,2].map(i=>({unlocked:true,media_id:`10000000-0000-4000-8000-00000000000${i}`,media_kind:'photo',photo_url:origin+'/neutral.svg?photo='+i,scene_session_id:'scene1',created_at:`2026-01-01T00:00:0${i}Z`}));
  await context.route('**/web/chats/chat1/media',r=>r.fulfill({json:{media:[...media,{unlocked:false,media_id:'locked',media_kind:'photo',sku:'locked',conditions:{price_required:5,price:{amount:'5',currency:'USD'}}}],video_deliveries:[]}}));
  await context.route('**/web/chats/chat1/media/*/video',r=>r.fulfill({json:{animation_available:false}}));
  await page.goto('/#chats/chat1');const source=page.locator('.chat-photo-button').last();await source.scrollIntoViewIfNeeded();
- await expect(source.locator('img')).toBeVisible();await source.click();
+ await expect(source.locator('img')).toBeVisible();expect(views).toHaveLength(0);await source.click();
  const dialog=page.getByRole('dialog',{name:'Photo viewer'});await expect(dialog).toBeVisible();await expect(dialog).toHaveJSProperty('open',true);
  await expect(dialog.locator('.photo-lightbox-full')).toHaveAttribute('data-ready','true');await expect(dialog.locator('nav')).toContainText('2 / 2');
- await page.keyboard.press('ArrowLeft');await expect(dialog.locator('nav')).toContainText('1 / 2');await page.keyboard.press('ArrowRight');
+ await expect.poll(()=>views.length).toBe(2);expect(views[0]).toEqual(views[1]);
+ expect(views[0]).toMatchObject({kind:'photo',content_id:media[1].media_id});
+ await page.keyboard.press('ArrowLeft');await expect(dialog.locator('nav')).toContainText('1 / 2');
+ await expect.poll(()=>views.at(-1)?.content_id).toBe(media[0].media_id);
+ expect(views.at(-1)?.view_id).not.toBe(views[0].view_id);await page.keyboard.press('ArrowRight');
  await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);await expect(source).toBeFocused();
  await source.click();await page.goBack();await expect(dialog).toHaveCount(0);await expect(page).toHaveURL(/#chats\/chat1$/);
  expect(await page.locator('img').evaluateAll(images=>images.some(i=>i.src.includes('locked')))).toBe(false);

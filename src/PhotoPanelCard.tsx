@@ -20,7 +20,7 @@ import {usePhotoPanel,type PhotoPanelAction} from './lib/usePhotoPanel';
 import {usePhotoFrames,type PhotoCandidate} from './lib/usePhotoFrames';
 import {usePanelVideoDelivery,pendingDelivery} from './lib/usePanelVideoDelivery';
 
-type Props={gateway:Gateway;chatCode:string;sceneSessionId:string|null;mediaId:string;anchor?:string;photoUrl?:string;openingPhoto?:boolean;fastScene:boolean;onOpeningFrame?:(code:string,scene:string,mediaId:string,ready:boolean)=>void;text?:string;actionTarget?:HTMLDivElement|null;access?:Gallery['media'][number];gallery:Gallery['media'];deliveries:VideoDelivery[];storageScope:string|null;videoBusy:boolean;onVideoStatus:(message:string|null)=>void;onOpen:(id:string,url:string,source:PhotoLightboxSource)=>void;directPurchase?:PurchaseRequest|null;onUnlock:(id:string,sku:string)=>Promise<void>;onAnimate:(state:VideoAvailability)=>void;onPurchase:(request:PurchaseRequest)=>void;onOpenSubscriptions:OpenPanelSubscriptions;onDisclosure:(element:HTMLElement|null)=>void;onChanged:()=>void};
+type Props={gateway:Gateway;chatCode:string;sceneSessionId:string|null;mediaId:string;anchor?:string;photoUrl?:string;openingPhoto?:boolean;fastScene:boolean;onVideoView?:(id:string)=>void;onOpeningFrame?:(code:string,scene:string,mediaId:string,ready:boolean)=>void;text?:string;actionTarget?:HTMLDivElement|null;access?:Gallery['media'][number];gallery:Gallery['media'];deliveries:VideoDelivery[];storageScope:string|null;videoBusy:boolean;onVideoStatus:(message:string|null)=>void;onOpen:(id:string,url:string,source:PhotoLightboxSource)=>void;directPurchase?:PurchaseRequest|null;onUnlock:(id:string,sku:string)=>Promise<void>;onAnimate:(state:VideoAvailability)=>void;onPurchase:(request:PurchaseRequest)=>void;onOpenSubscriptions:OpenPanelSubscriptions;onDisclosure:(element:HTMLElement|null)=>void;onChanged:()=>void};
 
 export function PhotoPanelCard(p:Props){
  // Each panel owns its requests, timers, manual selection and media permissions.
@@ -191,7 +191,7 @@ function Panel(p:Props){
   {displayed.next&&<button type="button" className="chat-media-nav-button chat-media-nav-next" disabled={busy} onClick={()=>void action('photo_next')} aria-label={t('Следующий элемент','Next item')}><Icon name="arrow" size={18}/></button>}
  </nav>:null;
  const frame=frames.current,previous=frames.previous;
- const media=showingVideo?<ChatVideo key={selected.delivery.delivery_id} gateway={p.gateway} deliveryId={selected.delivery.delivery_id}/>
+ const media=showingVideo?<ChatVideo key={selected.delivery.delivery_id} gateway={p.gateway} deliveryId={selected.delivery.delivery_id} onView={p.onVideoView}/>
   :frame?<button className="chat-photo-button" data-photo-id={frame.id} onClick={event=>p.onOpen(frame.id,frame.url,{
    id:frame.id,url:frame.url,element:event.currentTarget,image:frame.image})} aria-label={t('Открыть фотографию','Open photo')}>
    {previous&&<DecodedPhoto key={previous.key} image={previous.image} label="" className="chat-photo-layer chat-photo-previous"

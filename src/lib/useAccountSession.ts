@@ -51,7 +51,17 @@ export function useAccountSession(gateway:Gateway, resetPrivateUI:()=>void, noti
    if(selectedLanguage)setLanguage(next.language||selectedLanguage);
    onProfile(next);
  };
- const restartBootstrap=()=>{setProfileOwner(null);setBootAttempt(n=>n+1);};
+ const restartBootstrap=()=>{setProfileOwner(null);setBootstrapError(null);setBooting(Boolean(identityRef.current));setBootAttempt(n=>n+1);};
+ const acknowledgeAccountMerge=useCallback(async(mergeId:string)=>{
+   const stillPending=()=>isCurrentAccount() && profileRef.current?.pending_account_merge?.merge_id===mergeId;
+   if(!stillPending())return;
+   await gateway.acknowledgeAccountMerge(mergeId);
+   if(!stillPending())return;
+   const queryKey=['private',config.apiBaseUrl,identity,'profile'];
+   await queryClient.cancelQueries({queryKey,exact:true});
+   if(!stillPending())return;
+   queryClient.setQueryData<WebProfile>(queryKey,p=>p?.pending_account_merge?.merge_id===mergeId?{...p,pending_account_merge:null}:p);
+ },[gateway,identity,isCurrentAccount]);
  useEffect(()=>{setActivity('initialization',!authResolved||Boolean(session&&(booting||profileOwner!==identity)));},[authResolved,booting,identity,profileOwner]);
  useLayoutEffect(()=>{if(profile?.language&&profile.language_confirmed_at)setLanguage(profile.language,false);},[profile?.language,profile?.language_confirmed_at,setLanguage]);
  useEffect(()=>{
@@ -177,7 +187,7 @@ export function useAccountSession(gateway:Gateway, resetPrivateUI:()=>void, noti
  };
  const step:WelcomeStep=!profileReady?'invitation':!profile?.language_confirmed_at?(inviteDone?'language':'invitation'):'consent';
  return {
-   profile,profileReady,ready,owner,isCurrentAccount,updateCurrentProfile,refreshProfile:profileQuery.refetch,
+   profile,profileReady,ready,owner,isCurrentAccount,acknowledgeAccountMerge,updateCurrentProfile,refreshProfile:profileQuery.refetch,
    signedIn:Boolean(session),identity,authResolved,booting,bootstrapError,logout,recheckIdentity,chooseLanguage,restartBootstrap,
    googleConfigured:isConfigured()&&providers.data?.google!==false,
    welcome:{

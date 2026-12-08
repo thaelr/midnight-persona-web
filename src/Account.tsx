@@ -123,7 +123,7 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
       case 'benefits':
         return <div className="modal-group profile-benefits">{balances.map(([key,count])=><p className="modal-info" key={key}><span>{balanceLabel(key)}</span><strong>{count}</strong></p>)}</div>;
       case 'telegram':
-        return <TelegramLink gateway={gateway} onLinked={()=>{void productLink.refetch();onLinked();}}/>;
+        return <TelegramLink gateway={gateway} onLinked={()=>requestClose(()=>{void productLink.refetch();onLinked();})}/>;
       case 'language':
         return <div className="command-list" role="group" aria-label={t('Язык интерфейса','Interface language')}>
           {languages.map(({locale:value,display_name})=><button type="button" key={value} className="command-row" aria-pressed={language===value} disabled={busy} onClick={()=>void patch({language:value},requestClose)}>

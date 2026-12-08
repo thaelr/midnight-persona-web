@@ -1,7 +1,7 @@
 import {test,expect,type Page} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
-import {mockApp,userId as authId} from './fixtures';
+import {mockApp,profile as profileForOtp,userId as authId} from './fixtures';
 import {code,entry,fixture,historical,owner,session,type Method} from './auth-continuity-fixture';
 
 test.use({baseURL:process.env.MP_DESIGN_BASE_URL??'http://127.0.0.1:5177'});
@@ -9,6 +9,46 @@ test.use({baseURL:process.env.MP_DESIGN_BASE_URL??'http://127.0.0.1:5177'});
 const showChat=async(page:Page)=>{await expect(page).toHaveURL(new RegExp('#chats/'+code+'$'));await expect(page.getByRole('log').getByText(historical.text)).toBeVisible();};
 const requestCode=async(page:Page,address='reader@example.test')=>{await page.getByLabel('Email',{exact:true}).fill(address);await page.getByRole('button',{name:'Send code',exact:true}).click();};
 const confirmCode=async(page:Page,token='123456')=>{await page.getByLabel('One-time code').fill(token);await page.getByRole('button',{name:'Confirm code'}).click();};
+
+for(const matchingAddress of [true,false])test('OTP on a Google mailbox without an email identity '+(matchingAddress?'opens its account':'rejects a different confirmed address'),async({context,page})=>{
+ const address='reader@example.test';
+ const f=await fixture(context,'none',{email:address});
+ const methods:Method[]=['google','telegram'];
+ await context.route('**/auth/v1/verify',route=>route.fulfill({json:session(methods,authId,matchingAddress?address:'different@example.test')}));
+ await context.route('**/web/auth/bootstrap',route=>route.fulfill({json:{
+   ...profileForOtp,user_id:owner,registered:true,auth_methods:methods
+ }}));
+ await page.goto('/');
+ await page.getByRole('button',{name:'Sign in with email'}).click();
+ await requestCode(page,address);await confirmCode(page);
+ if(matchingAddress){
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('navigation',{name:'Main navigation'})).toBeVisible();
+ }else await expect(page.getByText('This sign-in method could not be confirmed for the current account.')).toBeVisible();
+ expect(f.calls.emailSignIn).toBe(1);
+});
+
+test('an OTP for one UID cannot finish on a second tab’s new session even when its email matches',async({context,page})=>{
+ const address='reader@example.test',method:Method[]=['google','telegram'];
+ await fixture(context,'none',{email:address});
+ await context.route('**/auth/v1/verify',r=>r.fulfill({json:session(method,authId,address)}));
+ let pending=false,release!:()=>void;
+ const held=new Promise<void>(resolve=>{release=resolve;});
+ await context.route('**/web/auth/bootstrap',async r=>{
+  if(!pending){pending=true;await held;}
+  await r.fulfill({json:{...profileForOtp,user_id:owner,registered:true,auth_methods:[...method,'email']}});
+ });
+ await page.goto('/');await page.getByRole('button',{name:'Sign in with email'}).click();
+ await requestCode(page,address);await confirmCode(page);
+ try{
+  await expect.poll(()=>pending).toBe(true);
+  await page.evaluate(s=>{
+   localStorage.setItem('sb-mp-test-auth-token',JSON.stringify(s));
+   const channel=new BroadcastChannel('sb-mp-test-auth-token');channel.postMessage({event:'SIGNED_IN',session:s});channel.close();
+  },session(method,'00000000-0000-4000-8000-000000000099',address));
+  await expect(page.getByText('This sign-in method could not be confirmed for the current account.')).toBeVisible();
+ }finally{release();}
+});
 
 for(const method of ['telegram','google','email'] as Method[])test(method+' registration after admission refusal keeps IDs, history, balance, usage and draft through subsequent sign-in',async({context,page})=>{
  const f=await fixture(context,'guest');await page.goto('/#chats/'+code);await showChat(page);

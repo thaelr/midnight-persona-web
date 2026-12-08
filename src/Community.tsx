@@ -2,7 +2,7 @@ import {useInfiniteQuery} from '@tanstack/react-query';
 import {useContext} from 'react';
 import {useServerQuery,ServerContext,queryClient,serverKey} from './lib/queries';
 import {useEffect,useRef,useState} from 'react';
-import type {Gateway,Publication,VotingCampaign} from './lib/gateway';
+import {ApiError,type Gateway,type Publication,type VotingCampaign} from './lib/gateway';
 import {Sheet} from './components/Sheet';
 import {useCopy,useLocalization} from './lib/localization';
 import {safeUrl} from './lib/config';
@@ -31,8 +31,52 @@ let sdkPromise:Promise<void>|null=null;
 function loadTelegramSdk(){return sdkPromise??=new Promise<void>((resolve,reject)=>{if(window.Telegram?.Login){resolve();return;}const script=document.createElement('script');script.src='https://oauth.telegram.org/js/telegram-login.js?6';script.async=true;script.onload=()=>resolve();script.onerror=()=>{sdkPromise=null;script.remove();reject(new Error('sdk_unavailable'));};document.head.append(script);});}
 export function TelegramLink({gateway,onLinked}:{gateway:Gateway;onLinked:()=>void}){
  const t=useCopy(),{language}=useLocalization();const [state,setState]=useState<{linked:boolean;available:boolean}|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[challenge,setChallenge]=useState<{challenge:string;client_id:string;expires_at:string}|null>(null),[attempt,setAttempt]=useState(0);const alive=useRef(true);
- useEffect(()=>{alive.current=true;gateway.telegramLinkStatus().then(s=>alive.current&&setState(s)).catch(()=>alive.current&&setError(t('Не удалось загрузить привязку.','Could not load account linking.')));return()=>{alive.current=false;};},[gateway,attempt]);
- useEffect(()=>{if(!state?.available||state.linked)return;let active=true;setChallenge(null);Promise.all([loadTelegramSdk(),gateway.telegramLinkStart()]).then(([,value])=>{if(active)setChallenge(value);}).catch(()=>active&&setError(t('Не удалось подготовить Telegram.','Could not prepare Telegram sign-in.')));return()=>{active=false;};},[state?.available,state?.linked,gateway,attempt]);
- const link=()=>{if(busy||!challenge)return;if(Date.parse(challenge.expires_at)<=Date.now()){setAttempt(n=>n+1);return;}setBusy(true);setError('');try{if(!window.Telegram?.Login)throw new Error('sdk_unavailable');window.Telegram.Login.auth({client_id:Number(challenge.client_id),scope:['profile'],nonce:challenge.challenge,lang:language},result=>{if(!alive.current)return;if(!result?.id_token){setBusy(false);return;}void gateway.telegramLinkComplete(challenge.challenge,result.id_token).then(()=>{if(alive.current){setState({linked:true,available:true});onLinked();}}).catch(e=>{if(alive.current){setError(e?.code==='telegram_account_conflict'?t('Не удалось подтвердить привязку аккаунта. Обратись в поддержку.','Could not confirm account linking. Please contact support.'):t('Не удалось подтвердить Telegram. Попробуй заново.','Could not verify Telegram. Please try again.'));setAttempt(n=>n+1);}}).finally(()=>alive.current&&setBusy(false));});}catch{if(alive.current){setError(t('Не удалось открыть Telegram. Попробуй ещё раз.','Could not open Telegram. Please try again.'));setBusy(false);}}};
+ const awaitingStatus=useRef(false);
+ useEffect(()=>{
+  let active=true;alive.current=true;setChallenge(null);
+  const prepare=async()=>{
+   const status=await gateway.telegramLinkStatus();
+   if(!active)return;
+   setState(status);
+   if(status.linked){
+    setError('');
+    if(awaitingStatus.current){awaitingStatus.current=false;onLinked();}
+    return;
+   }
+   if(!status.available)return;
+   try{
+    const [,value]=await Promise.all([loadTelegramSdk(),gateway.telegramLinkStart()]);
+    if(active)setChallenge(value);
+   }catch{if(active)setError(t('Не удалось подготовить Telegram.','Could not prepare Telegram sign-in.'));}
+  };
+  void prepare().catch(()=>active&&setError(t('Не удалось загрузить привязку.','Could not load account linking.')));
+  return ()=>{active=false;alive.current=false;};
+ },[gateway,attempt]);
+ const complete=async(challengeId:string,token:string)=>{
+  try{
+   await gateway.telegramLinkComplete(challengeId,token);
+   if(alive.current){setState({linked:true,available:true});onLinked();}
+  }catch(error){
+   if(!alive.current)return;
+   awaitingStatus.current=true;
+   setError(error instanceof ApiError&&error.code==='telegram_account_conflict'
+     ?t('Не удалось подтвердить привязку аккаунта. Обратись в поддержку.','Could not confirm account linking. Please contact support.')
+     :t('Не удалось подтвердить Telegram. Попробуй заново.','Could not verify Telegram. Please try again.'));
+   setAttempt(n=>n+1);
+  }finally{if(alive.current)setBusy(false);}
+ };
+ const link=()=>{
+  if(busy||!challenge)return;
+  if(Date.parse(challenge.expires_at)<=Date.now()){setAttempt(n=>n+1);return;}
+  setBusy(true);setError('');
+  try{
+   if(!window.Telegram?.Login)throw new Error('sdk_unavailable');
+   window.Telegram.Login.auth({client_id:Number(challenge.client_id),scope:['profile'],nonce:challenge.challenge,lang:language},result=>{
+    if(!alive.current)return;
+    if(!result?.id_token){setBusy(false);return;}
+    void complete(challenge.challenge,result.id_token);
+   });
+  }catch{if(alive.current){setError(t('Не удалось открыть Telegram. Попробуй ещё раз.','Could not open Telegram. Please try again.'));setBusy(false);}}
+ };
  return <div className="modal-stack">{state?.linked?<p className="modal-copy">{t('Telegram привязан.','Telegram is linked.')}</p>:state?.available?<><p className="modal-copy">{t('Подтверди свой аккаунт в Telegram, чтобы связать его с профилем.','Confirm your Telegram account to link it to this profile.')}</p><button type="button" className="account-primary" disabled={busy||!challenge} onClick={link}><span>{busy?t('Ожидаем подтверждения…','Waiting for confirmation…'):t('Подтвердить Telegram','Confirm Telegram')}</span></button></>:state?<p className="modal-copy">{t('Привязка Telegram пока не настроена.','Telegram linking is not configured yet.')}</p>:<p className="modal-copy">{t('Загружаем…','Loading…')}</p>}{error&&<p role="alert" className="account-error">{error}<button type="button" className="account-secondary" onClick={()=>setAttempt(n=>n+1)}>{t('Повторить','Retry')}</button></p>}</div>;
 }
