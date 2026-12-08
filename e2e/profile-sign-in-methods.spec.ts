@@ -59,13 +59,45 @@ for(const locale of ['ru','en','ar'] as const){
   await expect(sheet.getByRole('heading')).toHaveText(copy[locale]['Change email']);
   await expect(field).toBeFocused();await expect(field).toHaveAttribute('dir','ltr');
   await page.keyboard.press('Escape');await expect(sheet).toHaveCount(0);
-  await page.locator('.profile-product-link').click();
-  await expect(page.getByRole('dialog')).toContainText(copy[locale]['Telegram is linked.']);
-  expect(f.calls.linked).toBe(0);await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);
+  const botUrl='https://t.me/midnight_persona_bot';
+  const bot=page.getByRole('link',{name:copy[locale].Telegram+' · '+copy[locale]['History, subscription and memories'],exact:true});
+  await expect(bot).toHaveAttribute('href',botUrl);
+  await expect(bot).toHaveAttribute('target','_blank');
+  await expect(page.getByRole('button',{name:copy[locale]['Link Telegram'],exact:true})).toHaveCount(0);
+  await context.route(botUrl,route=>route.fulfill({contentType:'text/html',body:'<title>Telegram fixture</title>'}));
+  const profileUrl=page.url();
+  const [popup]=await Promise.all([page.waitForEvent('popup'),bot.click()]);
+  await expect(popup).toHaveURL(botUrl);
+  await expect(popup).toHaveTitle('Telegram fixture');
+  await popup.close();
+  await expect(page).toHaveURL(profileUrl);
+  await expect(tg).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(f.calls).toMatchObject({linked:0,oauth:0,exchange:0});
   await tg.click();await expect.poll(()=>f.calls.linked).toBe(1);
   await expect(page.getByRole('alert')).toContainText(copy[locale]['This sign-in method could not be confirmed for the current account.']);
  });
 }
+
+test('an unlinked account keeps a separate Telegram linking dialog',async({page,context})=>{
+ const f=await fixture(context,'member',{memberMethods:['google']});
+ await context.route('https://oauth.telegram.org/js/telegram-login.js*',route=>route.fulfill({
+  contentType:'application/javascript',body:'window.Telegram={Login:{auth(){}}};'
+ }));
+ let challenges=0;
+ await context.route('**/web/me/telegram-link',route=>{
+  if(route.request().method()==='GET')return route.fulfill({json:{available:true,linked:false,telegram_user_id:null}});
+  challenges++;
+  return route.fulfill({json:{challenge:'fixture-challenge',client_id:'100',expires_at:new Date(Date.now()+60_000).toISOString()}});
+ });
+ await page.goto('/#profile');
+ await expect(page.getByRole('link',{name:'Telegram · History, subscription and memories',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Link Telegram',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Link Telegram'});
+ await expect(dialog.getByRole('button',{name:'Confirm Telegram'})).toBeEnabled();
+ expect(challenges).toBe(1);
+ expect(f.calls).toMatchObject({linked:0,oauth:0,exchange:0});
+});
 
 for(const scenario of ['pending','other user'] as const){
  test('profile hides '+scenario+' email',async({page,context})=>{
