@@ -43,7 +43,6 @@ export function useConversation(options: ConversationOptions) {
   const [threads, setThreads] = useState<Record<string, ThreadState>>({});
   const threadsRef = useRef(threads);
   const activeRef = useRef(chatCode); activeRef.current = chatCode;
-  const archived=chats.find(chat=>chat.chat_code===chatCode)?.archived_by_merge===true;
   const [drafts, setDrafts] = useState<Record<string, string>>(() => storagePrefix ? readStorage(`${storagePrefix}.drafts`, {}) : {});
   const draftRef = useRef(drafts);
   const [returned, setReturned] = useState<Record<string, string[]>>(() => storagePrefix ? readStorage(`${storagePrefix}.returnedDrafts`, {}) : {});
@@ -90,8 +89,7 @@ export function useConversation(options: ConversationOptions) {
     }
   },[storagePrefix]);
   const pendingReset=(code:string)=>Object.values(threadsRef.current[code]?.operations??{}).some(op=>op.action==='reset'&&!terminal.has(op.status));
-  const isArchived=(code:string)=>optionsRef.current.chats.some(chat=>chat.chat_code===code&&chat.archived_by_merge);
-  const sendingBlocked=(code:string)=>isArchived(code)||resetting.current||pendingReset(code)||Boolean(resetIds.current[code]||
+  const sendingBlocked=(code:string)=>resetting.current||pendingReset(code)||Boolean(resetIds.current[code]||
     (storagePrefix&&readStorage(`${storagePrefix}.reset.${code}`,null)));
   const mediaDirty = useRef(new Set<string>());
   const update = useCallback((code: string, fn: (state: ThreadState) => ThreadState) => {
@@ -176,8 +174,8 @@ export function useConversation(options: ConversationOptions) {
       const result = await gateway.messages(code, { before, limit: 50 },signal);
       if(signal.aborted||!alive.current||activeRef.current!==code)return false;
       const state=threadsRef.current[code]??fresh();
-      const descriptor=optionsRef.current.chats.find(chat=>chat.chat_code===code);
-      const next=applyHistory(state,result,before,rebase,descriptor?.scene_session_id,atRequest,descriptor?.archived_by_merge);
+      const fallback=optionsRef.current.chats.find(chat=>chat.chat_code===code)?.scene_session_id;
+      const next=applyHistory(state,result,before,rebase,fallback,atRequest);
       const switched=next.sceneSessionId!==state.sceneSessionId&&state.loaded;
       if(switched){
         renewSceneReads();
@@ -200,11 +198,6 @@ export function useConversation(options: ConversationOptions) {
     const code=chatCode;let stopped=false;renewSceneReads();
     // Only the visible conversation owns a history/event chain. Outbox/cursor stay owner-scoped.
     threadsRef.current={};setThreads({});update(code,s=>s);
-    if(archived){
-      void loadHistory(code);
-      void refreshGallery(code);
-      return ()=>readAbort.current.abort();
-    }
     const stop=startPolling(async()=>{
       if(readAbort.current.signal.aborted)return false;
       if(!threadsRef.current[code]?.loaded){await loadHistory(code);if(!threadsRef.current[code]?.loaded)throw new ApiError(0,'history_unavailable');void refreshGallery(code);}
@@ -263,7 +256,7 @@ export function useConversation(options: ConversationOptions) {
       });
     }
     return()=>{stopped=true;pollWake.current=null;stop();readAbort.current.abort();pendingDeliveries.current.clear();mediaDirty.current.clear();};
-  },[chatCode,archived,gateway,loadHistory,refreshGallery,update,reconnect,renewSceneReads,clearResetIntent,denyConversation]);
+  },[chatCode,gateway,loadHistory,refreshGallery,update,reconnect,renewSceneReads,clearResetIntent,denyConversation]);
 
   const noticeChat = useRef<string | null>(null);
   useEffect(() => {
@@ -279,7 +272,6 @@ export function useConversation(options: ConversationOptions) {
     const atRequest=threadsRef.current[chatCode]?.gallery??[];
     update(chatCode, s => ({...s, unread:0}));
     setContinuing(false);
-    if(archived)return;
     void gateway.continuation(chatCode).then(result => {
       if (generation.aborted || activeRef.current !== chatCode) return;
       setContinuing(result.offered);
@@ -289,12 +281,12 @@ export function useConversation(options: ConversationOptions) {
             ?reconcileGallery(s.gallery,atRequest,result.panel_media.filter(row=>row.scene_session_id===s.sceneSessionId),'partial')
             :s.gallery}:s);
     }).catch(() => {});
-  }, [gateway, chatCode, archived, loadHistory, refreshGallery, update]);
+  }, [gateway, chatCode, loadHistory, refreshGallery, update]);
   useEffect(() => {
     if (!chatCode || !storagePrefix) return;
     const imported = chats.find(c => c.chat_code === chatCode);
     const marker = storagePrefix + '.mode.' + chatCode;
-    if (imported?.archived_by_merge || imported?.origin !== 'telegram' || !imported.scene_mode || readPersistent(marker)) return;
+    if (imported?.origin !== 'telegram' || !imported.scene_mode || readPersistent(marker)) return;
     setModeNotice(imported.scene_mode);
     try { localStorage.setItem(marker, '1'); } catch { /* Storage is optional. */ }
   }, [chatCode, chats, storagePrefix]);
@@ -344,7 +336,7 @@ export function useConversation(options: ConversationOptions) {
     void transmit(chatCode, item);
   }
   async function resetScene(mode:'fast'|'roleplay') {
-    if (!chatCode || isSystem || isArchived(chatCode) || resetting.current || pendingReset(chatCode)) return;
+    if (!chatCode || isSystem || resetting.current || pendingReset(chatCode)) return;
     const pendingMode=storagePrefix?readStorage<string|null>(`${storagePrefix}.resetmode.${chatCode}`,null):null;
     if(pendingMode&&pendingMode!==mode){notify(tr('Предыдущий сброс ещё не подтверждён. Повтори выбранный для него режим.','The previous reset is unconfirmed. Retry its selected mode.'),'action');return;}
     setResetBusy(true);resetting.current=true;pollWake.current?.();

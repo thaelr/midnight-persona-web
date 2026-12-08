@@ -725,7 +725,6 @@ export interface components {
             last_message?: components["schemas"]["Message"] | null;
             unread_count?: number;
             last_read_message_id?: string | null;
-            archived_by_merge?: boolean;
         };
         Operation: {
             operation_id: string;

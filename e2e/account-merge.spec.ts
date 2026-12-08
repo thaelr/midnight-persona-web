@@ -1,5 +1,5 @@
 import {expect,test} from '@playwright/test';
-import {chat,mockApp,profile,webOrigin} from './fixtures';
+import {chat,mockApp,profile} from './fixtures';
 import {fixture,owner} from './auth-continuity-fixture';
 
 const currentCode='c0102030', archiveCode='c0102031';
@@ -30,34 +30,24 @@ test('a committed merge survives a lost bootstrap response and an acknowledgemen
   await expect(dialog).toHaveCount(0);
 });
 
-test('a known deep link opens its archived history without offering writes',async({context,page})=>{
+test('a former duplicate dialog is absent from the list and its deep link cannot be opened',async({context,page})=>{
   await mockApp(context,{session:true});
-  const archived={...chat(1),chat_code:archiveCode,archived_by_merge:true};
-  const active={...chat(2),chat_code:currentCode,character_i:archived.character_i};
+  const active={...chat(2),chat_code:currentCode,character_i:1};
   const profileWithNotice={...profile,pending_account_merge:merge};
   await context.route('**/web/auth/bootstrap',route=>route.fulfill({json:profileWithNotice}));
   await context.route('**/web/me',route=>route.fulfill({json:profileWithNotice}));
   await context.route('**/web/me/account-merge/ack',route=>route.fulfill({json:{acknowledged:true}}));
-  await context.route('**/web/chats',route=>route.fulfill({json:{chats:[active,archived]}}));
-  const photos=['10000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002'];
-  await context.route('**/web/chats/'+archiveCode+'/media',route=>route.fulfill({json:{video_deliveries:[],media:photos.map((id,i)=>({
-    media_id:id,photo_url:webOrigin+'/neutral.svg?photo='+i,media_kind:'photo',unlocked:true,scene_session_id:'scene1',
-    panel_id:'11',panel_media_id:photos[0],anchor_message_id:'h:1',created_at:'2026-01-01T00:00:0'+i+'Z'
-  }))}}));
-  await context.route('**/web/chats/'+archiveCode+'/messages*',route=>route.fulfill({json:{
-    messages:[{id:'h:1',role:'assistant',source:'telegram',text:'Retained conversation',scene_session_id:'scene1',created_at:profile.age_confirmed_at}],
-    next_before:null,event_cursor:'1',scene_session_id:'scene1'
-  }}));
+  await context.route('**/web/chats',route=>route.fulfill({json:{chats:[active]}}));
+  for(const suffix of ['messages*','media','events*','continuation'])
+    await context.route('**/web/chats/'+archiveCode+'/'+suffix,route=>route.fulfill({status:404,json:{error:'chat_not_found'}}));
   await page.goto('/#chats/'+archiveCode);
   await page.getByRole('dialog',{name:head}).getByRole('button',{name:'Got it'}).click();
-  await expect(page).toHaveURL(new RegExp('#chats/'+archiveCode+'$'));
-  await expect(page.getByRole('log').getByText('Retained conversation',{exact:true})).toBeVisible();
-  await expect(page.getByText('This conversation is read-only.')).toBeVisible();
-  await expect(page.locator('.chat-photo-button')).toHaveCount(2);
-  await expect(page.getByRole('button',{name:'Another photo'})).toHaveCount(0);
-  await expect(page.getByRole('textbox',{name:'Your message'})).toHaveCount(0);
-  await page.getByRole('button',{name:'Open actions menu'}).click();
-  await expect(page.getByRole('button',{name:'New scene'})).toHaveCount(0);
+  await expect(page.getByText('Retained conversation')).toHaveCount(0);
+  await expect(page.getByText('This conversation is read-only.')).toHaveCount(0);
+  await expect(page.getByText('Archive')).toHaveCount(0);
+  await expect(page.locator('.chat-photo-button')).toHaveCount(0);
+  await page.goto('/#chats');
+  await expect(page.locator('.chat-list-item')).toHaveCount(1);
 });
 
 for(const acknowledged of [false,true])test('a verified Telegram return handles a changed product owner '+(acknowledged?'after another tab dismissed its notice':'with a pending notice'),async({context,page})=>{
