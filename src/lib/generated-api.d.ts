@@ -712,6 +712,8 @@ export interface components {
             media_id?: string;
             /** Format: uuid */
             video_delivery_id?: string;
+            /** @description Photo panel associated with this history message. Null identifies an independent photo. */
+            panel_id?: string | null;
             photo_url?: string | null;
             /** @enum {string} */
             opening_part?: "exposition" | "photo" | "greeting";
@@ -772,6 +774,8 @@ export interface components {
         History: {
             scene_session_id?: string | null;
             messages: components["schemas"]["Message"][];
+            /** @description Photo panels touched by the page, including their original photo and other members outside the page. Access and the event cursor come from the same snapshot. */
+            panel_media?: components["schemas"]["GalleryPhoto"][];
             next_before: string | null;
             event_cursor: string;
             quick_replies: components["schemas"]["QuickRepliesData"] | null;
@@ -786,6 +790,8 @@ export interface components {
             /** @constant */
             separator: "---";
             messages: components["schemas"]["Message"][];
+            /** @description Photo panels touched by the continuation messages. */
+            panel_media?: components["schemas"]["GalleryPhoto"][];
             chat: components["schemas"]["Chat"];
         };
         CreateChatResult: {
@@ -1089,38 +1095,39 @@ export interface components {
             /** @description Dialogue message id from the first persisted offer of this panel, scoped to its chat and scene. */
             anchor_message_id?: string;
         };
+        GalleryPhoto: components["schemas"]["MediaAccess"] | {
+            /** Format: uuid */
+            media_id: string;
+            /** @constant */
+            media_kind: "photo";
+            /** @constant */
+            unlocked: false;
+            sku: string;
+            scene_session_id: string | null;
+            conditions: {
+                price: components["schemas"]["Money"] | null;
+                price_required: number | null;
+            };
+            animation_available?: boolean;
+            /** @enum {string|null} */
+            video_access?: "full" | "video_pass" | null;
+            /** Format: date-time */
+            created_at?: string | null;
+            /** Format: uuid */
+            video_delivery_id?: string;
+            /** @enum {string} */
+            video_delivery_status?: "queued" | "sending" | "failed" | "uncertain" | "delivered";
+            /** Format: date-time */
+            ready_at?: string | null;
+            /** Format: uuid */
+            panel_media_id?: string;
+            /** @description Stable ID of this photo panel in the owned chat and scene. */
+            panel_id?: string;
+            /** @description Dialogue message id from the first persisted offer of this panel, scoped to its chat and scene. */
+            anchor_message_id?: string;
+        };
         Gallery: {
-            media: (components["schemas"]["MediaAccess"] | {
-                /** Format: uuid */
-                media_id: string;
-                /** @constant */
-                media_kind: "photo";
-                /** @constant */
-                unlocked: false;
-                sku: string;
-                scene_session_id: string | null;
-                conditions: {
-                    price: components["schemas"]["Money"] | null;
-                    price_required: number | null;
-                };
-                animation_available?: boolean;
-                /** @enum {string|null} */
-                video_access?: "full" | "video_pass" | null;
-                /** Format: date-time */
-                created_at?: string | null;
-                /** Format: uuid */
-                video_delivery_id?: string;
-                /** @enum {string} */
-                video_delivery_status?: "queued" | "sending" | "failed" | "uncertain" | "delivered";
-                /** Format: date-time */
-                ready_at?: string | null;
-                /** Format: uuid */
-                panel_media_id?: string;
-                /** @description Stable ID of this photo panel in the owned chat and scene. */
-                panel_id?: string;
-                /** @description Dialogue message id from the first persisted offer of this panel, scoped to its chat and scene. */
-                anchor_message_id?: string;
-            })[];
+            media: components["schemas"]["GalleryPhoto"][];
             /** @description Owned delivery receipts in creation order, including sequential clips attached to the same photo panel. */
             video_deliveries?: components["schemas"]["VideoDelivery"][];
         };

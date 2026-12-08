@@ -16,7 +16,14 @@ export function denyConversationRead(state:ThreadState,error:string):ThreadState
 }
 export const terminal = new Set(['completed', 'failed', 'stale']);
 const order = (a: Message, b: Message) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id);
-export const mergeMessages = (left: Message[], right: Message[]) => [...new Map([...left, ...right].map(m => [m.id, m])).values()].sort(order);
+export function mergeMessages(left: Message[], right: Message[]) {
+  const merged=new Map(left.map(message=>[message.id,message]));
+  for(const message of right){
+    const panelId=merged.get(message.id)?.panel_id;
+    merged.set(message.id,message.panel_id===undefined&&panelId!==undefined?{...message,panel_id:panelId}:message);
+  }
+  return [...merged.values()].sort(order);
+}
 
 function reconcileOutgoing(outgoing: Outgoing[], messages: Message[]): Outgoing[] {
   // Current rows reconcile by the original client ID. Legacy rows without it
@@ -45,7 +52,7 @@ export function switchScene(state:ThreadState, sceneSessionId:string|null):Threa
   return {...state,sceneSessionId,messages:[],media:[],quick:null,nextBefore:null,loaded:false,loading:false,windowed:false,unread:0};
 }
 
-export function applyHistory(state: ThreadState, page: History, before?: string, rebase = false, chatScene?: string|null): ThreadState {
+export function applyHistory(state: ThreadState, page: History, before?: string, rebase = false, chatScene?: string|null, galleryAtRequest=state.gallery): ThreadState {
   const scene=page.scene_session_id===undefined
     ? page.messages.at(-1)?.scene_session_id??state.sceneSessionId??chatScene??null : page.scene_session_id;
   if(scene!==state.sceneSessionId&&(before||(state.loaded&&!rebase)))return {...state,loading:false};
@@ -55,6 +62,9 @@ export function applyHistory(state: ThreadState, page: History, before?: string,
   return {
     ...state,
     messages: before ? messages.slice(0, 1000) : messages.slice(-1000),
+    gallery: page.panel_media?.length
+      ? reconcileGallery(state.gallery,galleryAtRequest,page.panel_media.filter(row=>row.scene_session_id===scene),'partial')
+      : state.gallery,
     windowed: !rebase && (Boolean(before && messages.length > 1000) || state.windowed),
     cursor: snapshot ? page.event_cursor ?? state.cursor : state.cursor,
     quick: snapshot ? page.quick_replies?.scene_session_id===scene?page.quick_replies:null : state.quick,
@@ -81,19 +91,26 @@ export function applyPhotoAccess(state:ThreadState, entry:GalleryRow):ThreadStat
 
 // Results that arrived after this GET started take precedence over its older snapshot.
 // A later authoritative read (including revocation) replaces them normally.
-export function reconcileGallery(current:GalleryRow[],atRequest:GalleryRow[],snapshot:GalleryRow[]) {
+export function reconcileGallery(current:GalleryRow[],atRequest:GalleryRow[],snapshot:GalleryRow[],scope:'full'|'partial'='full') {
   const key=(row:GalleryRow)=>JSON.stringify([row.scene_session_id??null,row.media_id]);
   const before=new Map(atRequest.map(row=>[key(row),row]));
-  const merged=new Map(snapshot.map(row=>[key(row),row]));
-  for(const row of current){
-    const id=key(row),prior=before.get(id),read=merged.get(id);
+  const latest=new Map(current.map(row=>[key(row),row]));
+  const reads=new Map(snapshot.map(row=>[key(row),row]));
+  const merged=scope==='partial'?new Map([...latest,...reads]):new Map(reads);
+  for(const [id,row] of latest){
+    const prior=before.get(id),read=reads.get(id);
     if(row===prior)continue;
     if(prior?.unlocked&&row.unlocked&&prior.photo_url===row.photo_url){
       // An event may identify an existing grant's panel. It cannot overrule a later access decision.
       if(read)merged.set(id,{...read,panel_id:read.panel_id??row.panel_id,panel_media_id:read.panel_media_id??row.panel_media_id,
         anchor_message_id:read.anchor_message_id??row.anchor_message_id});
-    }else if(row.unlocked||!read?.unlocked)merged.set(id,row);
+    }else if(read){
+      merged.set(id,{...row,panel_id:row.panel_id??read.panel_id,panel_media_id:row.panel_media_id??read.panel_media_id,
+        anchor_message_id:row.anchor_message_id??read.anchor_message_id});
+    }else merged.set(id,row);
   }
+  // A full read can remove a known photo while an older request is still in flight.
+  for(const id of before.keys())if(!latest.has(id))merged.delete(id);
   return [...merged.values()];
 }
 

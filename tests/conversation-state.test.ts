@@ -68,6 +68,30 @@ test('an in-flight gallery read preserves newer confirmations; an authoritative 
  assert.deepEqual(reconcileGallery(granted.gallery,granted.gallery,[]),[]);
 });
 
+test('history pages merge panel membership by scene and preserve newer grants and revocations',()=>{
+ const lock={unlocked:false as const,media_id:'photo',media_kind:'photo' as const,scene_session_id:'a',
+  panel_id:'2',panel_media_id:'photo',anchor_message_id:'t:5',created_at:at,sku:'std',conditions:{price:null,price_required:0}};
+ const grant={unlocked:true as const,media_id:lock.media_id,media_kind:lock.media_kind,scene_session_id:lock.scene_session_id,
+  panel_id:lock.panel_id,panel_media_id:lock.panel_media_id,anchor_message_id:lock.anchor_message_id,created_at:at,
+  photo_url:'https://media.test/photo'};
+ const other={...grant,scene_session_id:'b'};
+ const start={...fresh(),gallery:[other,lock]};
+ const snapshot={...page([row('b')],'9'),scene_session_id:'a',panel_media:[grant,grant]};
+ const hydrated=applyHistory(start,snapshot);
+ assert.deepEqual(hydrated.messages,[row('b')]);
+ assert.deepEqual(hydrated.gallery,[other,grant]);
+ const again=applyHistory(hydrated,{...snapshot,messages:[row('a')]},'previous');
+ assert.deepEqual(again.gallery,[other,grant]);
+ assert.deepEqual(again.messages,[row('a'),row('b')]);
+ const lockedAfterRequest={...hydrated,gallery:reconcileGallery(hydrated.gallery,hydrated.gallery,[other,lock])};
+ assert.deepEqual(applyHistory(lockedAfterRequest,snapshot,undefined,true,'a',hydrated.gallery).gallery,[other,lock]);
+ const removedAfterRequest={...hydrated,gallery:[other]};
+ assert.deepEqual(applyHistory(removedAfterRequest,snapshot,undefined,true,'a',hydrated.gallery).gallery,[other]);
+ const staleLock={...snapshot,panel_media:[lock]};
+ assert.deepEqual(applyHistory(hydrated,staleLock,undefined,true,'a',start.gallery).gallery,[other,grant]);
+ assert.deepEqual(reconcileGallery(lockedAfterRequest.gallery,hydrated.gallery,[other,grant]),[other,lock]);
+});
+
 test('denied reads remove local media URLs while retaining this owner’s unconfirmed writes and cursor',()=>{
  const state={...fresh(),cursor:'9',messages:[row('private')],operations:{pending:{status:'processing',action:'message'}},
   outgoing:[{id:'pending-client',text:'Private draft',createdAt:at,status:'accepted' as const,operationId:'pending'}],

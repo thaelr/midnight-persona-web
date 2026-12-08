@@ -16,4 +16,5 @@ test('a fresh locked row withdraws a previously delivered URL for the same scene
  const locked={unlocked:false as const,media_kind:'photo' as const,media_id:'known',scene_session_id:'a',sku:'photo',conditions:{price:null,price_required:1}};
  assert.deepEqual(authorizedPhotos([msg],[locked]),[]);
  assert.deepEqual(authorizedPhotos([msg],[{...locked,scene_session_id:'b'}]).map(p=>p.id),['known']);
+ assert.deepEqual(authorizedPhotos([{...msg,panel_id:'5'}],[]),[]);
 });

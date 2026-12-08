@@ -79,18 +79,26 @@ function panelIdentity(v:Row) {
   return ['panel_id','panel_media_id','anchor_message_id'].every(key=>optional(v[key],nullable));
 }
 
+const galleryPhoto=(m:unknown)=>record(m)&&string(m.media_id)&&panelIdentity(m)&&boolean(m.unlocked)&&
+  (m.unlocked?optional(m.photo_url,nullable):m.photo_url==null);
+
 function gallery(v: Row) {
-  return Array.isArray(v.media) && v.media.every(m => record(m) && string(m.media_id) &&
-    panelIdentity(m) && boolean(m.unlocked) && (m.unlocked ? optional(m.photo_url,nullable) : m.photo_url == null)) &&
+  return Array.isArray(v.media) && v.media.every(galleryPhoto) &&
     optional(v.video_deliveries, rows => Array.isArray(rows) && rows.every(delivery));
 }
 
-function history(v: Row) {
-  return Array.isArray(v.messages) && v.messages.every(m => record(m) && string(m.id) &&
+function historyMessages(v:Row) {
+  return Array.isArray(v.messages) && v.messages.every(m=>record(m)&&string(m.id)&&
     string(m.created_at) && string(m.text) && role(m.role) && nullable(m.scene_session_id) &&
-    optional(m.opening_part,openingPart)) &&
-    optional(v.scene_session_id, nullable) &&
-    nullable(v.next_before) && optional(v.event_cursor, cursor);
+    optional(m.opening_part,openingPart)&&optional(m.panel_id,nullable)&&optional(m.photo_url,nullable)) &&
+    optional(v.panel_media,rows=>Array.isArray(rows)&&rows.every(m=>record(m)&&galleryPhoto(m)&&m.media_kind==='photo'&&
+      string(m.scene_session_id)&&string(m.panel_id)&&string(m.panel_media_id)&&string(m.anchor_message_id)&&nullable(m.created_at)&&
+      (m.unlocked?nullable(m.photo_url):string(m.sku)&&record(m.conditions)&&
+       (m.conditions.price===null||money(m.conditions.price))&&(m.conditions.price_required===null||typeof m.conditions.price_required==='number'))));
+}
+
+function history(v: Row) {
+  return historyMessages(v)&&optional(v.scene_session_id,nullable)&&nullable(v.next_before)&&optional(v.event_cursor,cursor);
 }
 
 function profile(v: Row) {
@@ -139,6 +147,7 @@ export function validCriticalResponse(path: string, value: unknown, method = 'GE
   if (path.endsWith('/panel')) return !!panel(value);
   if (path.endsWith('/media')) return gallery(value);
   if (path.endsWith('/messages') && method === 'GET') return history(value);
+  if (path.endsWith('/continuation')) return historyMessages(value);
   if (path === '/web/me' || path === '/web/auth/bootstrap') return profile(value);
   if (path === '/web/commerce/entitlements') return entitlements(value);
   if (/^\/web\/commerce\/purchases(?:\/[^/]+)?$/.test(path)) return purchase(value);

@@ -260,7 +260,10 @@ export function ChatView(props: ChatViewProps) {
     return Boolean(entry?.anchor_message_id||(entry?.panel_id&&entry.panel_media_id!==id&&sceneGallery.some(m=>m.media_id===entry.panel_media_id&&m.panel_id===entry.panel_id)));
   };
   const hasPanel=(d:VideoDelivery)=>anchoredPanels.has(JSON.stringify([d.scene_session_id,d.panel_id]))||Boolean(d.panel_id&&d.requested_photo_uuid&&sceneGallery.some(m=>m.media_id===m.panel_media_id&&m.panel_id===d.panel_id&&(!current.nextBefore||!sceneMessages.length||(m.created_at&&m.created_at>=sceneMessages[0].created_at)||sceneMessages.some(row=>row.media_id===m.media_id))));
-  const timelineMessages=sceneMessages.filter(m=>m.opening_part||(!(m.media_kind==='photo'&&m.media_id&&isPanelChild(m.media_id,m.scene_session_id))&&!(m.media_kind==='video'&&sceneDeliveries.some(d=>d.delivery_id===m.video_delivery_id&&hasPanel(d)))));
+  const isPanelMessage=(m:Message)=>m.media_kind==='photo'&&m.media_id&&
+    (m.panel_id!==undefined?m.panel_id!==null:m.source==='web'&&isPanelChild(m.media_id,m.scene_session_id));
+  const timelineMessages=sceneMessages.filter(m=>m.opening_part||
+    (!isPanelMessage(m)&&!(m.media_kind==='video'&&sceneDeliveries.some(d=>d.delivery_id===m.video_delivery_id&&hasPanel(d)))));
   const timelineMedia=[...new Map([...current.media.filter(m=>inScene(m.sceneId)),...sceneGallery.filter(m=>m.created_at).map(m=>({id:m.media_id,at:m.created_at!,sceneId:m.scene_session_id??null,...(!m.unlocked?{sku:m.sku}:{})}))].map(m=>[m.id,m])).values()].filter(m=>!isPanelChild(m.id,m.sceneId)&&!timelineMessages.some(message=>message.media_kind==='photo'&&message.media_id===m.id));
   const visibleMedia = current.nextBefore && sceneMessages.length ? timelineMedia.filter(m => m.at >= sceneMessages[0].created_at) : timelineMedia;
   const ungroupedVideos=sceneDeliveries.filter(d=>d.status==='delivered'&&d.created_at&&!hasPanel(d)&&!sceneMessages.some(m=>m.video_delivery_id===d.delivery_id)&&(!current.nextBefore||!sceneMessages.length||d.created_at>=sceneMessages[0].created_at));
@@ -304,7 +307,7 @@ export function ChatView(props: ChatViewProps) {
     const owned=galleryEntry(extra.id,extra.scene);
     if(owned)return false;
     const panel=galleryEntry(extra.ownerMediaId,extra.scene);
-    return panel?panel.unlocked:current.messages.some(m=>m.media_id===extra.ownerMediaId&&m.scene_session_id===extra.scene&&m.photo_url);
+    return panel?panel.unlocked:current.messages.some(m=>!m.panel_id&&m.media_id===extra.ownerMediaId&&m.scene_session_id===extra.scene&&m.photo_url);
   });
   const selectedOpening=lightbox&&sceneMessages.find(message=>message.opening_part==='photo'&&
     message.media_id===lightbox.id&&message.scene_session_id===lightbox.scene&&safeImage(message.photo_url)===lightbox.source.url);
@@ -400,7 +403,7 @@ export function ChatView(props: ChatViewProps) {
   function photoCard(mediaId:string,access:Gallery['media'][number]|undefined,photo:string|undefined,text:string|undefined,timestamp:string,openingPhoto=false,actionTarget?:HTMLDivElement|null,messageId?:string,photoMessageId?:string){
     if(!chatCode)return null;
     const deliveries=access?.panel_id?sceneDeliveries.filter(d=>d.panel_id===access.panel_id):[];
-    const key=JSON.stringify([chatCode,scene,access?.panel_id??mediaId,openingPhoto]);
+    const key=JSON.stringify([chatCode,scene,access?.panel_id??photoMessageId??mediaId,openingPhoto]);
     return <article key={key} className="chat-media" data-chat-message={messageId} data-chat-photo-message={photoMessageId}><PhotoPanelCard gateway={gateway} chatCode={chatCode}
       sceneSessionId={scene} mediaId={mediaId} anchor={access?.panel_media_id}
       photoUrl={photo} openingPhoto={openingPhoto} fastScene={chat?.scene_mode==='fast'} onOpeningFrame={openingPhoto&&waitingForPhoto?onOpeningFrame:undefined} text={text} actionTarget={actionTarget} access={access} gallery={current.gallery}
@@ -511,8 +514,10 @@ export function ChatView(props: ChatViewProps) {
                     <p className={item.message.opening_part==='exposition'?'chat-exposition':undefined} dir="auto"><DialogueText text={item.message.text}/></p>
                   </article>;
                   const mediaId=item.kind==='message'?item.message.media_id!:item.media.id;
-                  const access=galleryEntry(mediaId,item.kind==='message'?item.message.scene_session_id:item.media.sceneId);
+                  const entry=galleryEntry(mediaId,item.kind==='message'?item.message.scene_session_id:item.media.sceneId);
                   const opening=item.kind==='message'&&item.message.opening_part==='photo';
+                  const independent=item.kind==='message'&&(opening||item.message.panel_id===null||item.message.source==='telegram');
+                  const access=independent&&entry?.panel_id?undefined:entry;
                   const photo=opening?safeImage(item.message.photo_url):access?.unlocked?safeImage(access.photo_url):item.kind==='message'?safeImage(item.message.photo_url):undefined;
                   const reply=item.kind==='message'?photoReplies.get(item.message.id):undefined;
                   return photoCard(mediaId,access,photo,reply?.text??(item.kind==='message'?item.message.text:undefined),reply?.created_at??item.at,opening,actionTarget,reply?.id,item.kind==='message'?item.message.id:undefined);

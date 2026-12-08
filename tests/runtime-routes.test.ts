@@ -24,6 +24,18 @@ test('routes retain their method, prefix and discriminator boundaries', () => {
   assert.equal(valid('/web/chats/c/events', {cursor:'1',events:[{...event,type:'message'}]}), false);
 });
 
+test('history and continuation accept partial panel metadata with URLs only on granted photos',()=>{
+  const photo={media_id:'p',media_kind:'photo',scene_session_id:'s',panel_id:'5',panel_media_id:'p',
+    anchor_message_id:'t:2',created_at:null};
+  const locked={...photo,unlocked:false,sku:'p',conditions:{price:null,price_required:1}};
+  const page={messages:[],next_before:null,panel_media:[locked,{...photo,unlocked:true,photo_url:'https://media.test/owned'}]};
+  for(const path of ['/web/chats/c/messages','/web/chats/c/continuation']){
+    assert.equal(valid(path,page),true);
+    assert.equal(valid(path,{...page,panel_media:[{...locked,panel_id:undefined}]}),false);
+    assert.equal(valid(path,{...page,panel_media:[{...locked,photo_url:'https://media.test/closed'}]}),false);
+  }
+});
+
 test('the client accepts the legacy profile and only stores the published quota error fields', async () => {
   const profile = {user_id:'u', language:'en', age_confirmed_at:null, terms_accepted_at:null, needs_language_selection:false, entitlements:{}};
   const quota = {used:10,limit:10,registered_limit:20,registration_available:true};

@@ -168,21 +168,23 @@ export function useConversation(options: ConversationOptions) {
     const signal=readAbort.current.signal;
     if (loadBusy.current.get(code)===signal||signal.aborted||activeRef.current!==code) return false;
     loadBusy.current.set(code,signal);
+    const atRequest=threadsRef.current[code]?.gallery??[];
     update(code, s => ({ ...s, loading: true, error: null }));
     try {
       const result = await gateway.messages(code, { before, limit: 50 },signal);
       if(signal.aborted||!alive.current||activeRef.current!==code)return false;
       const state=threadsRef.current[code]??fresh();
       const fallback=optionsRef.current.chats.find(chat=>chat.chat_code===code)?.scene_session_id;
-      const next=applyHistory(state,result,before,rebase,fallback);
-      if(next.sceneSessionId!==state.sceneSessionId&&state.loaded){
+      const next=applyHistory(state,result,before,rebase,fallback,atRequest);
+      const switched=next.sceneSessionId!==state.sceneSessionId&&state.loaded;
+      if(switched){
         renewSceneReads();
         clearResetIntent(code);
         setContinuing(false);
-        void refreshGallery(code);
       }
       if(before&&next.messages!==state.messages)optionsRef.current.onPrepend();
       update(code, () => next);
+      if(switched)void refreshGallery(code);
       return true;
     } catch {
       if(signal.aborted||activeRef.current!==code)return false;
@@ -267,13 +269,17 @@ export function useConversation(options: ConversationOptions) {
       return;
     }
     const generation = readAbort.current.signal;
+    const atRequest=threadsRef.current[chatCode]?.gallery??[];
     update(chatCode, s => ({...s, unread:0}));
     setContinuing(false);
     void gateway.continuation(chatCode).then(result => {
       if (generation.aborted || activeRef.current !== chatCode) return;
       setContinuing(result.offered);
       if (result.messages.length) update(chatCode, s => s.sceneSessionId
-        ? {...s,messages:mergeMessages(s.messages,result.messages.filter(message=>message.scene_session_id===s.sceneSessionId))}:s);
+        ? {...s,messages:mergeMessages(s.messages,result.messages.filter(message=>message.scene_session_id===s.sceneSessionId)),
+          gallery:result.panel_media?.length
+            ?reconcileGallery(s.gallery,atRequest,result.panel_media.filter(row=>row.scene_session_id===s.sceneSessionId),'partial')
+            :s.gallery}:s);
     }).catch(() => {});
   }, [gateway, chatCode, loadHistory, refreshGallery, update]);
   useEffect(() => {

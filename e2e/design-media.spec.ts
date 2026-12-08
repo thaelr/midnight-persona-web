@@ -269,6 +269,63 @@ test('chat pairs adjacent photos only with replies in the same turn',async({cont
  expect(await replies.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
 });
 
+for(const earlier of [false,true])test(`history hydrates a grouped panel before the gallery ${earlier?'when its anchor is paginated':'on the first page'}`,async({context,page})=>{
+ await mockApp(context,{chats:1,photoSize:150});
+ await page.setViewportSize({width:1280,height:1440});
+ const [root,child]=photos,scene='scene1',panelId='55';
+ const at=(second:number)=>new Date(Date.UTC(2026,0,1,0,0,second)).toISOString();
+ const reply={id:'t:4',text:'The panel belongs to this reply.',role:'assistant',source:'web',scene_session_id:scene,turn_no:4,created_at:at(4)};
+ const member=(id:string)=>({media_id:id,media_kind:'photo',scene_session_id:scene,panel_id:panelId,panel_media_id:root,
+  anchor_message_id:reply.id,unlocked:true,photo_url:picture(id),created_at:at(id===root?5:6)});
+ const panelMedia=photos.map(member);
+ const photoMessages=panelMedia.map((photo,i)=>({...reply,id:'m:'+i,text:'',created_at:photo.created_at,
+  media_kind:'photo',media_id:photo.media_id,photo_url:photo.photo_url,panel_id:panelId}));
+ const independent={...photoMessages[1],id:'m:telegram',source:'telegram',turn_no:7,created_at:at(7),panel_id:null};
+ let galleryReads=0;
+ const gallery=Promise.withResolvers<void>();
+ await context.route('**/web/chats/chat1/messages?*',r=>{
+  const before=new URL(r.request().url()).searchParams.get('before');
+  const messages=before?[reply]:[...(earlier?[]:[reply]),...photoMessages,independent];
+  return r.fulfill({json:{messages,panel_media:panelMedia,scene_session_id:scene,
+   next_before:earlier&&!before?'older':null,event_cursor:'0',quick_replies:null}});
+ });
+ await context.route('**/web/chats/chat1/media',async r=>{
+  galleryReads++;
+  await gallery.promise;
+  await r.fulfill({json:{media:[...panelMedia].reverse(),video_deliveries:[]}});
+ });
+ await context.route('**/media/'+root+'/panel*',r=>{
+  const id=r.request().method()==='POST'?child:new URL(r.request().url()).searchParams.get('current_media_id')??root;
+  return r.fulfill({json:{media_id:id,scene_session_id:scene,unlocked:true,photo_url:picture(id),
+   position:id===root?1:2,count:2,actions:{previous:id===child,next:id===root,more:false}}});
+ });
+ const log=page.getByRole('log');
+ const card=log.locator('.chat-photo-panel').filter({hasText:reply.text});
+ await page.goto('/#chats/chat1');
+ try{
+  await expect.poll(()=>galleryReads).toBe(1);
+  await expect(log.locator('[data-chat-photo-message="m:telegram"]')).toBeVisible();
+  if(earlier){
+   await expect(log.locator('.chat-photo-panel')).toHaveCount(1);
+   await expect(card).toHaveCount(0);
+   await log.getByRole('button',{name:'Earlier messages ↑'}).click();
+  }
+  await card.scrollIntoViewIfNeeded();
+  await expect(card.locator('[data-photo-id]')).toHaveAttribute('data-photo-id',root);
+  await expect(log.locator('.chat-photo-panel')).toHaveCount(2);
+  await expect(log.locator('[data-chat-photo-message="m:0"],[data-chat-photo-message="m:1"]')).toHaveCount(0);
+  await card.evaluate(element=>{element.setAttribute('data-hydrated-node','original');});
+  await card.getByRole('button',{name:'Next item'}).click();
+  await expect(card.locator('[data-photo-id]')).toHaveAttribute('data-photo-id',child);
+  const response=page.waitForResponse(r=>r.url().endsWith('/web/chats/chat1/media'));
+  gallery.resolve();
+  await response;
+ }finally{gallery.resolve();}
+ await expect(card).toHaveAttribute('data-hydrated-node','original');
+ await expect(card.locator('[data-photo-id]')).toHaveAttribute('data-photo-id',child);
+ await expect(log.locator('.chat-photo-panel')).toHaveCount(2);
+});
+
 test('Web offer waits for its scene anchor and keeps its node through unlock, replay and reload',async({context,page})=>{
  await mockApp(context,{chats:1,photoSize:150});
  const code='chat1',scene='scene1',id=photos[1],opening=photos[0];
@@ -302,7 +359,7 @@ test('Web offer waits for its scene anchor and keeps its node through unlock, re
  await context.route('**/media/'+id+'/unlock',r=>{opened=true;return r.fulfill({json:access});});
  await context.route('**/media/'+id+'/panel*',async r=>{if(blockGallery)await held;await r.fulfill({json:{media_id:id,unlocked:true,photo_url:picture(id),scene_session_id:scene,count:1,position:1,actions:{more:false,next:false,previous:false}}});});
  const wake=async()=>{const target=cursor;await page.evaluate(()=>window.dispatchEvent(new Event('focus')));await expect.poll(()=>lastSeen).toBe(target);};
- const cards=page.locator('.chat-history-inner > article');
+ const cards=page.locator('.chat-history-inner .chat-turn article');
  const panel=cards.filter({hasText:anchor.text});
  await page.goto('/#chats/chat1');await expect(cards.getByText('Earlier in the conversation.')).toBeVisible();await expect.poll(()=>lastSeen).toBe(0);
  offered=true;add('media_offer',offer);await wake();
