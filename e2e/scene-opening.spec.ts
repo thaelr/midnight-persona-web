@@ -1,4 +1,4 @@
-import {expect,test} from '@playwright/test';
+import {expect,test,type Page} from '@playwright/test';
 import {chat,mockApp} from './fixtures';
 
 const scene='scene1',resetScene='scene2';
@@ -9,6 +9,15 @@ const greeting='Were you looking for me?';
 const reply='I was just passing.';
 const picture=(id:string)=>`https://gateway.test/opening-${id}.svg`;
 const svg='<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240"><rect width="240" height="240" fill="gray"/></svg>';
+const roles=(page:Page)=>page.locator('button.detail-mode').filter({has:page.locator('[data-mode-icon=roleplay]')});
+const newCharacter={character_i:1,name:'Character 1',description:'Fixture',image_url:'https://gateway.test/neutral.svg',
+ gallery_photos:[],modes:['fast','roleplay'],chat_code:null};
+const newChat={...chat(1),origin:'web'};
+const createResult=(id:string)=>({chat:newChat,operation:{
+ operation_id:'scene-operation',event_id:'scene-operation',chat_code:'chat1',action:'scene_start',
+ status:'completed',client_message_id:id,
+}});
+const gate=()=>Promise.withResolvers<void>();
 function history(id:string,includePhoto=true){
  const line=(opening_part:string,text:string)=>({id:`${id}-${opening_part}`,role:'assistant',source:'web',
   scene_session_id:id,turn_no:0,created_at:createdAt,opening_part,text});
@@ -22,40 +31,65 @@ function history(id:string,includePhoto=true){
 test('a new chat reveals greeting and replies one second after its decoded photo, only once',async({context,page})=>{
  const fixture=await mockApp(context,{chats:1});
  let created=false;
- let releasePhoto!:()=>void;
- const photoGate=new Promise<void>(resolve=>{releasePhoto=resolve;});
- await context.route('**/web/characters',route=>route.fulfill({json:{characters:[{
-  character_i:1,name:'Character 1',description:'Fixture',image_url:'https://gateway.test/neutral.svg',gallery_photos:[],
-  modes:['fast','roleplay'],chat_code:created?'chat1':null,
- }]}}));
- await context.route('**/web/chats',route=>{
-  if(route.request().method()==='GET')return route.fulfill({json:{chats:created?[{...chat(1),origin:'web'}]:[]}});
-  created=true;
-  return route.fulfill({json:{chat:{...chat(1),origin:'web'},operation:{
-   operation_id:'scene-operation',event_id:'scene-operation',chat_code:'chat1',action:'scene_start',
-   status:'completed',client_message_id:route.request().postDataJSON().client_message_id,
-  }}});
+ const photo=gate(),refetch=gate(),staleResponse=gate();
+ let holdStaleReads=false,staleReads=0;
+ await context.route('**/web/characters',async route=>{
+  if(holdStaleReads){
+   staleReads++;await staleResponse.promise;
+   return route.fulfill({json:{characters:[newCharacter]}});
+  }
+  if(created)await refetch.promise;
+  return route.fulfill({json:{characters:[{...newCharacter,chat_code:created?'chat1':null}]}});
  });
- await context.route('**/web/chats/chat1/messages?*',route=>route.fulfill({json:history(scene)}));
- await context.route('**/opening-scene1.svg',async route=>{await photoGate;await route.fulfill({contentType:'image/svg+xml',body:svg});});
+ let posts=0;
+ await context.route('**/web/chats',async route=>{
+  if(route.request().method()==='GET'){
+   if(holdStaleReads){
+    staleReads++;await staleResponse.promise;
+    return route.fulfill({json:{chats:[]}});
+   }
+   if(created)await refetch.promise;
+   return route.fulfill({json:{chats:created?[newChat]:[]}});
+  }
+  posts++;
+  created=true;
+  return route.fulfill({json:createResult(route.request().postDataJSON().client_message_id)});
+ });
+ let firstHistoryDuringFade:boolean|undefined;
+ await context.route('**/web/chats/chat1/messages?*',async route=>{
+  firstHistoryDuringFade??=await page.locator('.app').getAttribute('data-chat-transition')==='true';
+  await route.fulfill({json:history(scene)});
+ });
+ await context.route('**/opening-scene1.svg',async route=>{await photo.promise;await route.fulfill({contentType:'image/svg+xml',body:svg});});
  await page.goto('/#characters');
  await page.getByRole('button',{name:/Character 1/}).first().click();
- await page.locator('button.detail-mode').filter({has:page.locator('[data-mode-icon=roleplay]')}).click();
  const hello=page.getByText(greeting,{exact:true});
  const quick=page.getByRole('button',{name:reply});
  const send=page.getByRole('button',{name:'Send message'});
  const box=page.getByRole('textbox');
  try{
-  await expect(page.getByText(exposition,{exact:true})).toBeAttached();
-  await expect(page.getByText(exposition,{exact:true})).toBeHidden();
+  await page.clock.setFixedTime(Date.now()+65_000);
+  holdStaleReads=true;
+  await page.evaluate(()=>window.dispatchEvent(new Event('visibilitychange')));
+  await expect.poll(()=>staleReads).toBe(2);
+  holdStaleReads=false;
+  await roles(page).click();
+  await expect(page.locator('.app')).toHaveAttribute('data-chat-transition','true');
+  await expect(page.getByText(exposition,{exact:true})).toBeVisible();
+  staleResponse.resolve();
+  expect(firstHistoryDuringFade).toBe(true);
+  expect(posts).toBe(1);
   await expect(hello).toHaveCount(0);
   await expect(quick).toHaveCount(0);
   await expect(page.locator('.chat-typing')).toHaveCount(0);
+  await expect(page.locator('.app')).not.toHaveAttribute('data-chat-transition','true');
   await box.fill('Draft before greeting');
+  await expect(box).toHaveValue('Draft before greeting');
+  await expect(page.locator('.chat-list-item[aria-current=page]')).toContainText('Character 1');
   await expect(send).toBeDisabled();
   await box.press('Enter');
   expect(fixture.writes.filter(entry=>entry.path.endsWith('/messages'))).toHaveLength(0);
- }finally{releasePhoto();}
+ }finally{staleResponse.resolve();refetch.resolve();photo.resolve();}
  await expect(page.locator('.chat-photo-current img')).toBeVisible();
  await expect(page.getByText(exposition,{exact:true})).toBeVisible();
  await expect(hello).toHaveCount(0);
@@ -74,6 +108,76 @@ test('a new chat reveals greeting and replies one second after its decoded photo
   await expect(hello).toBeVisible();
   await expect(quick).toBeVisible();
  }finally{releaseReload();}
+});
+
+for(const reduced of [false,true])test(`a slow mobile chat creation uses ${reduced?'reduced motion':'one transition with a dark loading state'}`,async({context,page})=>{
+ await mockApp(context,{chats:1});
+ await page.setViewportSize({width:390,height:844});
+ if(reduced)await page.emulateMedia({reducedMotion:'reduce'});
+ const creation=gate();
+ let posts=0,created=false;
+ await context.route('**/web/characters',r=>r.fulfill({json:{characters:[{...newCharacter,chat_code:created?'chat1':null}]}}));
+ await context.route('**/web/chats',async r=>{
+  if(r.request().method()==='GET')return r.fulfill({json:{chats:created?[newChat]:[]}});
+  posts++;await creation.promise;created=true;
+  await r.fulfill({json:createResult(r.request().postDataJSON().client_message_id)});
+ });
+ await context.route('**/web/chats/chat1/messages?*',r=>r.fulfill({json:history(scene,false)}));
+ await page.goto('/#characters');
+ await page.getByRole('button',{name:/Character 1/}).first().click();
+ await roles(page).click();
+ const app=page.locator('.app');
+ try{
+  await expect.poll(()=>posts).toBe(1);
+  if(reduced)await expect(app).not.toHaveAttribute('data-chat-transition','true');
+  else{
+   await expect(app).toHaveAttribute('data-chat-transition','true');
+   await expect(page.getByText('Loading your story…',{exact:true})).toBeVisible();
+   await expect(page.locator('#ambient-backdrop')).toHaveCSS('opacity','0');
+  }
+  await expect(page).toHaveURL(/#character\/1$/);
+  await roles(page).dispatchEvent('click');
+ }finally{creation.resolve();}
+ await expect(page.getByText(exposition,{exact:true})).toBeVisible();
+ await expect(app).not.toHaveAttribute('data-chat-transition','true');
+ await expect(page).toHaveURL(/#chats\/chat1$/);
+ expect(posts).toBe(1);
+});
+
+for(const cancelBy of ['navigation','session expiry'] as const)test(`create chat restores the failed screen, reuses its ID and ignores a response after ${cancelBy}`,async({context,page})=>{
+ await mockApp(context,{chats:1});
+ const retry=gate(),retryAnswered=gate(),ids:string[]=[];
+ await context.route('**/web/characters',r=>r.fulfill({json:{characters:[newCharacter]}}));
+ await context.route('**/web/chats',async r=>{
+  if(r.request().method()==='GET')return r.fulfill({json:{chats:[]}});
+  const id=r.request().postDataJSON().client_message_id as string;
+  ids.push(id);
+  if(ids.length===1)return r.abort('connectionreset');
+  await retry.promise;
+  try{await r.fulfill({json:createResult(id)});}finally{retryAnswered.resolve();}
+ });
+ await page.goto('/#characters');
+ await page.getByRole('button',{name:/Character 1/}).first().click();
+ await roles(page).click();
+ await expect(roles(page)).toBeEnabled();
+ await expect(page.locator('.notification-dialog')).toBeVisible();
+ await expect(page.locator('.app')).not.toHaveAttribute('inert','');
+ await roles(page).click();
+ try{
+  await expect.poll(()=>ids.length).toBe(2);
+  expect(ids[0]).toBe(ids[1]);
+  if(cancelBy==='navigation'){
+   await page.evaluate(()=>{location.hash='profile';});
+   await expect(page.getByRole('heading',{name:'Profile'})).toBeVisible();
+  }else{
+   await page.evaluate(()=>window.dispatchEvent(new Event('mp-session-expired')));
+   await expect(page.locator('.app.entered')).toHaveCount(0);
+  }
+ }finally{retry.resolve();}
+ await retryAnswered.promise;
+ await expect(page.locator('.app')).not.toHaveAttribute('data-chat-transition','true');
+ await expect(page.locator('.chat-shell')).toHaveCount(0);
+ expect(await page.evaluate(()=>location.hash)).toBe(cancelBy==='navigation'?'#profile':'#character/1');
 });
 
 for(const missing of [false,true])test(`a standard reset reveals its greeting when the new photo ${missing?'is missing':'fails'}`,async({context,page})=>{

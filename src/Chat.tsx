@@ -228,7 +228,6 @@ export function ChatView(props: ChatViewProps) {
     openingFrame.mediaId===openingPhoto?.media_id&&openingFrame.at>=activeOpening.startedAt?openingFrame:null;
   const missingPhoto=current.loaded&&(!openingPhoto?.media_id||!safeImage(openingPhoto.photo_url))&&
     (Boolean(openingPhoto)||hasGreeting);
-  const holdExposition=waitingForPhoto&&!photoResult&&!missingPhoto;
   const showTyping=writer&&!waitingForGreeting;
   useLayoutEffect(()=>{
     if(!activeOpening||activeOpening.mediaReleased)return;
@@ -508,8 +507,7 @@ export function ChatView(props: ChatViewProps) {
                     const row=item.message,panels=panelsByReply.get(JSON.stringify([row.scene_session_id,row.id]));
                     if(panels)return panels.map((entry,index)=>photoCard(entry.media_id,entry,entry.unlocked?safeImage(entry.photo_url):undefined,index===0?row.text:undefined,row.created_at,false,actionTarget,index===0?row.id:undefined));
                   }
-                  if(item.kind==='message'&&!item.message.media_kind)return <article key={`m-${item.message.id}`} className={`chat-message chat-message-${item.message.role}`} data-chat-message={item.message.id}
-                    style={holdExposition&&item.message.opening_part==='exposition'?{visibility:'hidden'}:undefined}>
+                  if(item.kind==='message'&&!item.message.media_kind)return <article key={`m-${item.message.id}`} className={`chat-message chat-message-${item.message.role}`} data-chat-message={item.message.id}>
                     <p className={item.message.opening_part==='exposition'?'chat-exposition':undefined} dir="auto"><DialogueText text={item.message.text}/></p>
                   </article>;
                   const mediaId=item.kind==='message'?item.message.media_id!:item.media.id;

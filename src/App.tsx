@@ -7,7 +7,7 @@ import {useChatTransition} from './lib/useChatTransition';
 import type {ChatScrollPositions} from './lib/useChatScroll';
 import {usePurchaseRecovery} from './lib/usePurchaseRecovery';
 import {legalDocumentsReady} from './legal/content';
-import {lazy,Suspense,type ReactNode} from 'react';
+import {lazy,Suspense,useMemo,type ReactNode} from 'react';
 import {VotingSheet} from './Community';
 import {AuthFlow,useAuthErrorText} from './components/AuthFlow';
 import {useAuthContinuity} from './lib/useAuthContinuity';
@@ -22,7 +22,7 @@ import {config,safeUrl} from './lib/config';
 import type {PurchaseRequest} from './lib/purchaseAttempt';
 import {getToken} from './lib/auth';
 import {createGateway,type Gateway} from './lib/gateway';
-import type {Catalog,WebCharacter} from './lib/types';
+import type {Catalog,WebCharacter,WebChat} from './lib/types';
 import {Icon} from './components/Icons';
 import {Sheet} from './components/Sheet';
 import {BrandHeader} from './components/BrandHeader';
@@ -31,7 +31,13 @@ import {DirectPurchase} from './components/DirectPurchase';
 import type {PanelSubscription} from './PanelAccess';
 import {Background} from './components/Background';
 import {Characters} from './Characters';
-const ChatView=lazy(()=>import('./Chat').then(m=>({default:m.ChatView})));
+let preloadedChatView:typeof import('./Chat').ChatView|undefined;
+const loadChatView=()=>import('./Chat').then(({ChatView})=>{
+ preloadedChatView=ChatView;
+ return {default:ChatView};
+});
+const LazyChatView=lazy(loadChatView);
+const preloadChat=()=>{void loadChatView().catch(()=>{});};
 const ProfileView=lazy(()=>import('./Account').then(m=>({default:m.ProfileView})));
 const PurchaseSheet=lazy(()=>import('./components/PurchaseFlowSheet').then(m=>({default:m.PurchaseFlowSheet})));
 const gateway:Gateway=createGateway(getToken);
@@ -64,6 +70,7 @@ function AppContent(){
  const [registrationQuota,setRegistrationQuota]=useState<TurnLimitDetails>();
  const [postRegistrationOffer,setPostRegistrationOffer]=useState<{code:string;id:string}|null>(null);
  const startKey=useRef<Record<number,string>>({});
+ const cancelChatOpening=useRef<(()=>void)|null>(null);
  const chatPositions:ChatScrollPositions=useRef({});
  const newChatOpening=useRef<{code:string;scene:string|null;operationId:string}|null>(null);
  const takeNewChatOpening=useCallback((code:string)=>{
@@ -81,6 +88,7 @@ function AppContent(){
    return ()=>window.removeEventListener('hashchange',discardOtherRoute);
  },[]);
  const resetPrivateUI=useCallback(()=>{
+   cancelChatOpening.current?.();cancelChatOpening.current=null;
    chatPositions.current={};newChatOpening.current=null;
    setPurchase(null);setCommerce(null);setDirectPurchase(null);directRef.current=null;setNotification(null);setVideoStatus(null);setSheet(null);setRegistrationQuota(undefined);setPostRegistrationOffer(null);setResumedPosition(null);startKey.current={};
  },[]);
@@ -107,7 +115,11 @@ function AppContent(){
  const account=useAccountSession(gateway,resetPrivateUI,notify);
  const {signedIn,profile,ready,profileReady,owner,isCurrentAccount,updateCurrentProfile,refreshProfile,
    booting,welcome,logout,chooseLanguage,restartBootstrap}=account;
- const {route,nav,resumeRoute,transitioning,reduceMotion,revealWorld}=useChatTransition(ready);
+ const {route,nav,resumeRoute,beginChatOpening,transitioning,waitingForChat,reduceMotion,revealWorld}=useChatTransition(ready,preloadChat);
+ // Use the preloaded component at the swap without suspending on an already finished import.
+ // Keep the component identity for the whole visit, including direct opens that need lazy loading.
+ const inChats=route.section==='chats';
+ const ChatView=useMemo(()=>inChats?(preloadedChatView??LazyChatView):LazyChatView,[inChats]);
  useEffect(()=>{const check=()=>{const dirty=hasStoredChatDrafts(config.apiBaseUrl+':'+owner);setActivity('stored-drafts',dirty);};check();window.addEventListener('mp-drafts-changed',check);return()=>{window.removeEventListener('mp-drafts-changed',check);setActivity('stored-drafts',false);};},[owner]);
  const refreshChats=useCallback(()=>{void queryClient.invalidateQueries({queryKey:serverKey(owner,language,'chats')});},[owner,language]);
  const load=useCallback(async()=>{await Promise.allSettled(['characters','chats','entitlements','catalog'].map(name=>queryClient.invalidateQueries({queryKey:serverKey(owner,language,name).slice(0,5)})));},[owner,language]);
@@ -195,24 +207,49 @@ function AppContent(){
    bootstrapFailed={Boolean(account.bootstrapError)&&signedIn&&!profileReady&&!booting} retryBootstrap={restartBootstrap}/>:null;
  const start=async(c:WebCharacter,mode:'fast'|'roleplay')=>{
    if(c.chat_code){nav(`chats/${c.chat_code}`);return;}
+   const opening=beginChatOpening(isCurrentAccount);
+   if(!opening)return;
+   cancelChatOpening.current=opening.cancel;
    try{
      const id=startKey.current[c.character_i]??=crypto.randomUUID();
-     const result=await gateway.createChat({character_i:c.character_i,scene_mode:mode,client_message_id:id});
+     const {chat,operation}=await gateway.createChat({character_i:c.character_i,scene_mode:mode,client_message_id:id});
      if(!isCurrentAccount())return;
-     delete startKey.current[c.character_i];
-     if(result.operation&&profile){
-       const key=`mp.chat.${encodeURIComponent(config.apiBaseUrl+':'+profile.user_id)}.operations.${result.chat.chat_code}`;
-       try{const known=JSON.parse(sessionStorage.getItem(key)??'{}');known[result.operation.operation_id]={status:result.operation.status,action:result.operation.action};sessionStorage.setItem(key,JSON.stringify(known));}catch{ /* The new chat still performs its first events read on mount. */ }
-     }
-     await load();
-     if(isCurrentAccount()){
-       const operation=result.operation;
-       if(operation?.action==='scene_start'&&operation.client_message_id===id&&!['failed','stale'].includes(operation.status)){
-         newChatOpening.current={code:result.chat.chat_code,scene:result.chat.scene_session_id,operationId:operation.operation_id};
+     if(startKey.current[c.character_i]===id)delete startKey.current[c.character_i];
+     const chatsKey=serverKey(owner,language,'chats');
+     const charactersKey=serverKey(owner,language,'characters');
+     await Promise.all([queryClient.cancelQueries({queryKey:chatsKey}),queryClient.cancelQueries({queryKey:charactersKey})]);
+     if(!isCurrentAccount())return;
+     let activeChat=chat;
+     queryClient.setQueryData<{chats:WebChat[]}>(chatsKey,current=>{
+       const rows=current?.chats??[];
+       const existing=rows.find(row=>row.chat_code===chat.chat_code);
+       if(!existing)return {...current,chats:[chat,...rows]};
+       if(Date.parse(existing.updated_at)>=Date.parse(chat.updated_at)){
+         activeChat=existing;
+         return current;
        }
-       nav(`chats/${result.chat.chat_code}`);
+       return {...current,chats:rows.map(row=>row===existing?{...row,...chat}:row)};
+     });
+     queryClient.setQueryData<{characters:WebCharacter[]}>(charactersKey,current=>current&&({
+       ...current,characters:current.characters.map(row=>row.character_i===c.character_i&&!row.chat_code
+         ?{...row,chat_code:chat.chat_code}:row),
+     }));
+     if(operation){
+       const key=`mp.chat.${encodeURIComponent(config.apiBaseUrl+':'+owner)}.operations.${chat.chat_code}`;
+       try{const known=JSON.parse(sessionStorage.getItem(key)??'{}');known[operation.operation_id]={status:operation.status,action:operation.action};sessionStorage.setItem(key,JSON.stringify(known));}catch{ /* The new chat still performs its first events read on mount. */ }
      }
-   }catch(error){if(isCurrentAccount())notify(errorText(error,t),'error');}
+     if(opening.isCurrent()){
+       if(activeChat.scene_session_id===chat.scene_session_id&&operation?.action==='scene_start'&&operation.client_message_id===id&&!['failed','stale'].includes(operation.status)){
+         newChatOpening.current={code:chat.chat_code,scene:chat.scene_session_id,operationId:operation.operation_id};
+       }
+       opening.confirm(chat.chat_code);
+     }
+     void load();
+   }catch(error){
+     if(!opening.isCurrent())return;
+     opening.cancel();
+     notify(errorText(error,t),'error');
+   }
  };
  const full=Boolean((route.character&&characters.some(c=>c?.character_i===route.character))||route.chat);const legalReady=legalDocumentsReady(language);
  const status=!profileReady&&!welcome.entering?(booting?<div className="entry-loading" role="status"><div className="loading-mark"/>{t("Возвращаемся к твоей истории…","Getting back to your story…")}</div>:signedIn?<div className="welcome-recovery"><h2>{t("Восстанавливаем доступ","Restoring access")}</h2><p>{t("Сессия сохранена. Попробуй снова через некоторое время.","Your session is saved. Try again shortly.")}</p><button className="button secondary" onClick={restartBootstrap}>{t("Повторить","Retry")}</button><button className="text-button" onClick={()=>void logout()}>{t("Выйти","Sign out")}</button></div>:null):null;
@@ -282,6 +319,9 @@ function AppContent(){
  return <ServerContext.Provider value={{owner,locale:language,enabled:ready}}><MotionConfig reducedMotion="user">
   <Background covered={Boolean(!flow.blocked&&ready&&route.chat)} onReady={revealWorld}/>
   {content}
+  {waitingForChat&&<div className="entry-loading" role="status" style={{position:'fixed',inset:0}}>
+   <div className="loading-mark"/>{t('Возвращаем вашу историю…','Loading your story…')}
+  </div>}
  </MotionConfig></ServerContext.Provider>;
 }
 
