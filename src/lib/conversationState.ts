@@ -100,8 +100,10 @@ export function reconcileGallery(current:GalleryRow[],atRequest:GalleryRow[],sna
   for(const [id,row] of latest){
     const prior=before.get(id),read=reads.get(id);
     if(row===prior)continue;
-    if(prior?.unlocked&&row.unlocked&&prior.photo_url===row.photo_url){
-      // An event may identify an existing grant's panel. It cannot overrule a later access decision.
+    const sameGrant=prior?.unlocked&&row.unlocked&&prior.photo_url===row.photo_url;
+    const offerWithServerGrant=read?.unlocked&&!row.unlocked&&!prior?.unlocked;
+    if(sameGrant||offerWithServerGrant){
+      // Offers and panel metadata do not override a server access decision.
       if(read)merged.set(id,{...read,panel_id:read.panel_id??row.panel_id,panel_media_id:read.panel_media_id??row.panel_media_id,
         anchor_message_id:read.anchor_message_id??row.anchor_message_id});
     }else if(read){

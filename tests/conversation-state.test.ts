@@ -68,6 +68,25 @@ test('an in-flight gallery read preserves newer confirmations; an authoritative 
  assert.deepEqual(reconcileGallery(granted.gallery,granted.gallery,[]),[]);
 });
 
+test('a photo offer received during a read preserves the grant from history or gallery',()=>{
+ const event={type:'media_offer',cursor:'6',created_at:at,data:{
+  media_kind:'photo',media_id:'photo',scene_session_id:'a',panel_id:'2',panel_media_id:'photo',
+  anchor_message_id:'t:5',turn_no:5,sku:'std',price:null,price_required:0,
+ }} satisfies WebEvent;
+ const empty={...fresh(),sceneSessionId:'a',loaded:true};
+ const offered=applyConversationEvent(empty,event,true);
+ const grant={unlocked:true as const,media_kind:'photo' as const,media_id:'photo',scene_session_id:'a',
+  photo_url:'https://media.test/photo'};
+ const expected={...grant,panel_id:'2',panel_media_id:'photo',anchor_message_id:'t:5'};
+ for(const initial of [empty,offered]){
+  const pending=applyConversationEvent(initial,event,true);
+  assert.equal(pending.gallery[0]?.unlocked,false);
+  assert.deepEqual(reconcileGallery(pending.gallery,initial.gallery,[grant]),[expected]);
+  const history={...page([row('b')],'9'),panel_media:[grant]};
+  assert.deepEqual(applyHistory(pending,history,undefined,false,'a',initial.gallery).gallery,[expected]);
+ }
+});
+
 test('history pages merge panel membership by scene and preserve newer grants and revocations',()=>{
  const lock={unlocked:false as const,media_id:'photo',media_kind:'photo' as const,scene_session_id:'a',
   panel_id:'2',panel_media_id:'photo',anchor_message_id:'t:5',created_at:at,sku:'std',conditions:{price:null,price_required:0}};
