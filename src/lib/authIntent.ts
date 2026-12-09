@@ -1,13 +1,13 @@
 import {validPurchaseRequest,type PurchaseRequest} from './purchaseAttempt';
 export type AuthMethod='google'|'telegram'|'email';
 export type AuthOperation='signin'|'link'|'handoff';
-export type AuthTarget='home'|'profile'|'chat';
+export type AuthTarget='home'|'profile'|'chat'|'access';
 export interface AuthIntent {
  id:string; operation:AuthOperation; target:AuthTarget; chat:string|null;
  manageEmail?:true; purchase?:PurchaseRequest; scrollTop?:number; method:AuthMethod|null; authId:string|null; owner:string|null; expires:number;
- phase:'choose'|'email'|'code'|'oauth'|'verify'|'check'|'switch'|'consent'|'failed'|'unavailable';
+ phase:'choose'|'email'|'code'|'oauth'|'verify'|'check'|'switch'|'telegram-proof'|'consent'|'failed'|'unavailable';
 }
-const phases=['choose','email','code','oauth','verify','check','switch','consent','failed','unavailable'];
+const phases=['choose','email','code','oauth','verify','check','switch','telegram-proof','consent','failed','unavailable'];
 const lifetime=15*60_000;
 export const validChatCode=(code:unknown):code is string=>typeof code==='string'&&/^c[a-z0-9]{7}$/.test(code);
 const validOwner=(id:unknown):id is string=>typeof id==='string'&&/^u[a-z0-9]{7}$/.test(id);
@@ -20,7 +20,7 @@ export function parseAuthIntent(raw:string|null,now=Date.now()):AuthIntent|null{
  try{
   const x=JSON.parse(raw??'null');
   if(!x||!validId(x.id)||!Number.isFinite(x.expires)||x.expires<=now||x.expires>now+lifetime)return null;
-  if(!['signin','link','handoff'].includes(x.operation)||!['home','profile','chat'].includes(x.target)||!phases.includes(x.phase))return null;
+  if(!['signin','link','handoff'].includes(x.operation)||!['home','profile','chat','access'].includes(x.target)||!phases.includes(x.phase))return null;
   if(x.chat!==null&&!validChatCode(x.chat)||x.target==='chat'&&!validChatCode(x.chat))return null;
   if(x.target!=='chat'&&x.chat!==null||x.operation==='signin'&&x.target!=='home'||x.operation==='link'&&x.target==='home')return null;
   if(x.manageEmail!==undefined&&(x.manageEmail!==true||x.operation!=='link'||x.target!=='profile'||x.method!=='email'||x.purchase!==undefined))return null;
@@ -29,13 +29,16 @@ export function parseAuthIntent(raw:string|null,now=Date.now()):AuthIntent|null{
   if(x.method!==null&&!['email','google','telegram'].includes(x.method))return null;
   if(x.operation==='link'&&(!validId(x.authId)||!validOwner(x.owner)))return null;
   if((x.phase==='consent'||x.phase==='switch')&&(!validId(x.authId)||!validOwner(x.owner)))return null;
-  if(x.operation==='handoff'&&(x.target!=='chat'||x.method!=='telegram'))return null;
+  if(x.operation==='handoff'&&(!['chat','access'].includes(x.target)||x.method!=='telegram'))return null;
+  if(x.target==='access'&&(x.method!=='telegram'||x.purchase!==undefined))return null;
+  if(x.phase==='telegram-proof'&&(x.target!=='access'||x.operation!=='link'))return null;
   return {id:x.id,operation:x.operation,target:x.target,chat:x.chat,authId:x.operation==='link'||x.phase==='consent'||x.phase==='switch'?x.authId:null,owner:x.operation==='link'||x.phase==='consent'||x.phase==='switch'?x.owner:null,...(x.manageEmail?{manageEmail:true as const}:{}),...(x.purchase?{purchase:x.purchase}:{}),...(x.scrollTop!==undefined?{scrollTop:x.scrollTop}:{}),method:x.method,phase:x.phase,expires:x.expires};
  }catch{return null;}
 }
 export function readEntry(url:URL){
  if(url.searchParams.get('entry')!=='telegram')return undefined;
  const value=url.searchParams.get('chat');
+ if(value===null && url.hash==='#profile/access')return 'access';
  return validChatCode(value)?value:null;
 }
 export function readAuthReturn(url:URL){

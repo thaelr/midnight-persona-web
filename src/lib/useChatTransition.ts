@@ -3,8 +3,13 @@ import {flushSync} from 'react-dom';
 import {useReducedMotion} from 'motion/react';
 import {chatTransition,chatTransitionEasing,chatTransitionTiming} from './motion';
 
-type Route={section:'characters'|'chats'|'profile';character:number|null;chat:string|null};
-function readRoute():Route{const [section,id]=location.hash.slice(1).split('/');if(section==='character')return {section:'characters',character:Number(id)||null,chat:null};if(section==='chats')return {section:'chats',character:null,chat:id||null};return {section:section==='profile'?'profile':'characters',character:null,chat:null};}
+type Route={section:'characters'|'chats'|'profile';character:number|null;chat:string|null;access?:true};
+function readRoute():Route{
+ const [section,id]=location.hash.slice(1).split('/');
+ if(section==='character')return {section:'characters',character:Number(id)||null,chat:null};
+ if(section==='chats')return {section:'chats',character:null,chat:id||null};
+ return {section:section==='profile'?'profile':'characters',character:null,chat:null,...(location.hash==='#profile/access'?{access:true as const}:{})};
+}
 type ChatEntry={route:Route|null;atSwap:boolean;origin?:string;hash?:string;isAccountCurrent?:()=>boolean};
 type ChatSequence={ui:Animation[];timers:number[];cancels:(()=>void)[];holds:HTMLElement[];raf:number;entry?:ChatEntry;reveal?:{ready:boolean;begin?:()=>void}};
 const worldLayer=()=>document.getElementById('ambient-backdrop');

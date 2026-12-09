@@ -6,6 +6,75 @@ const currentCode='c0102030', archiveCode='c0102031';
 const merge={merge_id:'00000000-0000-4000-8000-000000000010',previous_user_id:'u0102030',selected_chat_id:currentCode};
 const head='We found your two accounts and merged them into one';
 
+const commerceEntry='/?entry=telegram#profile/access';
+for(const entry of [
+  {name:'ordinary Web',session:'member',methods:['google'],url:'/#profile/access',oauth:0,link:0},
+  {name:'verified Telegram',session:'member',methods:['telegram'],url:commerceEntry,oauth:0,link:0},
+  {name:'new Telegram session',session:'none',methods:[],url:commerceEntry,oauth:1,link:0},
+  {name:'separate Web session',session:'member',methods:['google'],url:commerceEntry,oauth:0,link:1},
+] as const)test('Access & Credits opens directly for '+entry.name,async({context,page})=>{
+  const f=await fixture(context,entry.session,{memberMethods:[...entry.methods]});
+  await page.goto(entry.url);
+  await expect(page.getByRole('dialog',{name:'Access & Credits'})).toBeVisible();
+  await expect(page).toHaveURL(/\/#profile\/access$/);
+  expect(f.calls.oauth).toBe(entry.oauth);expect(f.calls.linked).toBe(entry.link);
+  expect(f.calls.exchange).toBe(entry.oauth+entry.link);
+  expect(f.calls.owned).toBe(0);expect(f.calls.guest).toBe(0);expect(f.calls.logout).toBe(0);
+  expect(f.result.purchases).toBe(0);
+  await page.reload();
+  await expect(page.getByRole('dialog',{name:'Access & Credits'})).toBeVisible();
+  expect(f.calls.exchange).toBe(entry.oauth+entry.link);
+});
+
+for(const conflict of [true,'callback'] as const)test('an occupied Telegram identity uses the current Web session and preserves Access & Credits ('+conflict+')',async({context,page})=>{
+  const f=await fixture(context,'member',{memberMethods:['google'],providerConflict:conflict});
+  const challenge='s'.repeat(43),canonical='u9999999';
+  const idToken='confirmed-local-fixture';
+  await context.addInitScript(({challenge,idToken})=>{
+    window.Telegram={Login:{auth:(options,callback)=>callback(options.nonce===challenge?{id_token:idToken}:{})}};
+  },{challenge,idToken});
+  let committed=false,completions=0,acks=0;
+  const verifiedProfile=()=>({...profile,registered:true,auth_methods:['google'],user_id:committed?canonical:owner,
+    pending_account_merge:committed&&!acks?{...merge,previous_user_id:owner}:null});
+  for(const path of ['/web/auth/bootstrap','/web/me'])await context.route('**'+path,r=>r.fulfill({json:verifiedProfile()}));
+  await context.route('**/web/me/telegram-link',r=>r.fulfill({json:r.request().method()==='POST'?
+    {challenge,client_id:'100',expires_at:new Date(Date.now()+60_000).toISOString()}:
+    {linked:committed,available:true,telegram_user_id:committed?'100':null}}));
+  await context.route('**/web/me/telegram-link/complete',r=>{
+    expect(r.request().headers().authorization).toMatch(/^Bearer /);
+    expect(r.request().postDataJSON()).toEqual({challenge,id_token:idToken});
+    completions++;
+    committed=true;
+    if(conflict==='callback'&&completions===1)return r.abort();
+    return r.fulfill({json:{linked:true,user_id:canonical}});
+  });
+  await context.route('**/web/me/account-merge/ack',r=>{acks++;return r.fulfill({json:{acknowledged:true}});});
+  await page.goto(commerceEntry);
+  const proof=page.getByRole('button',{name:'Confirm Telegram',exact:true});
+  await expect(proof).toBeVisible();
+  expect(committed).toBe(false);
+  await expect(page.getByRole('dialog',{name:'Access & Credits'})).toHaveCount(0);
+  await proof.click();
+  const sheet=page.getByRole('dialog',{name:'Access & Credits'});
+  await expect(sheet).toBeVisible();await expect(page).toHaveURL(/\/#profile\/access$/);
+  expect(completions).toBe(conflict==='callback'?2:1);
+  expect(f.calls.linked).toBe(1);expect(f.calls.oauth).toBe(0);expect(f.calls.logout).toBe(0);
+  expect(f.calls.owned).toBe(0);expect(f.result.purchases).toBe(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog',{name:head})).toBeVisible();
+  await expect(page).toHaveURL(/\/#profile$/);
+  await page.getByRole('button',{name:'Got it'}).click();
+  await expect.poll(()=>acks).toBe(1);
+});
+
+test('the explicit gallery route keeps the catalog when a merge notice arrives',async({context,page})=>{
+  await mockApp(context,{session:true});
+  for(const path of ['/web/auth/bootstrap','/web/me'])await context.route('**'+path,r=>r.fulfill({json:{...profile,pending_account_merge:merge}}));
+  await page.goto('/#characters');
+  await expect(page.getByRole('dialog',{name:head})).toBeVisible();
+  await expect(page).toHaveURL(/#characters$/);
+});
+
 test('a committed merge survives a lost bootstrap response and an acknowledgement with a lost response',async({context,page})=>{
   await mockApp(context,{session:true});
   let pending=true,attempts=0,acks=0;
