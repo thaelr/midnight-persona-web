@@ -3,7 +3,7 @@ import {auth,completedOAuth,confirmedAddress,getAccountUser,telegramProvider} fr
 import {ApiError,type Gateway} from './gateway';
 import {config,isConfigured} from './config';
 import type {PurchaseRequest} from './purchaseAttempt';
-import {activeAuthIntentKey,clearEntryUrl,makeAuthIntent,parseAuthIntent,readAuthReturn,readEntry,validChatCode,type AuthIntent,type AuthMethod,type AuthTarget} from './authIntent';
+import {activeAuthIntentKey,clearEntryUrl,isTelegramWebTarget,makeAuthIntent,parseAuthIntent,readAuthReturn,readEntry,telegramWebRoutes,validChatCode,type AuthIntent,type AuthMethod,type AuthTarget} from './authIntent';
 import {consumeOAuthError} from './oauthCallback';
 import type {WebProfile} from './types';
 
@@ -31,7 +31,8 @@ function classify(error:unknown):Failure{
 }
 function initial(){
  const url=new URL(location.href),entry=readEntry(url),callback=readAuthReturn(url);
- const handoff=()=>makeAuthIntent('handoff',entry==='access'?'access':'chat',entry==='access'?null:entry??null,null,null);
+ const webTarget=isTelegramWebTarget(entry)?entry:null;
+ const handoff=()=>makeAuthIntent('handoff',webTarget??'chat',webTarget?null:entry??null,null,null);
  const stored=readStored();
  const callbackError=callback.failed?{code:consumeOAuthError(new URL(url)).code}:null;
  const callbackFailure=classify(callbackError);
@@ -39,7 +40,7 @@ function initial(){
   const winning=stored && activeOAuth()===stored.id;
   const match=winning && stored.phase==='oauth' && callback.id===stored.id;
   if(match&&stored.operation==='link'&&callbackError&&occupiedMethod(stored.method,callbackError)){
-   return {intent:{...stored,phase:stored.target==='access'?'telegram-proof' as const:'switch' as const},callback,problem:null};
+   return {intent:{...stored,phase:isTelegramWebTarget(stored.target)?'telegram-proof' as const:'switch' as const},callback,problem:null};
   }
   if(match && callback.code && !callback.failed)return {intent:{...stored,phase:'verify' as const},callback,problem:null};
   const recovery=entry?handoff():makeAuthIntent('signin','home',null,null,null);
@@ -47,7 +48,7 @@ function initial(){
   return {intent:{...(stored??recovery),phase:'failed' as const},callback,problem:callbackFailure as Failure};
  }
  if(entry===null)return {intent:{...makeAuthIntent('signin','home',null,null,null),phase:'unavailable' as const},callback,problem:'unavailable' as Failure};
- if(entry && !(entry==='access'?stored?.target==='access':stored?.operation==='handoff'&&stored.chat===entry))return {intent:handoff(),callback,problem:null};
+ if(entry && !(webTarget?stored?.target===webTarget:stored?.operation==='handoff'&&stored.chat===entry))return {intent:handoff(),callback,problem:null};
  if(stored?.phase==='oauth')return {intent:{...stored,phase:'failed' as const},callback,problem:'retry' as Failure};
  if(stored?.manageEmail)return {intent:{...stored,phase:'email' as const},callback,problem:null};
  if(stored?.operation==='link'&&stored.phase==='switch'&&stored.method==='email')return {intent:null,callback,problem:null};
@@ -65,7 +66,7 @@ export function useAuthContinuity(gateway:Gateway,account:Account,nav:(route:str
  const [resendAt,setResendAt]=useState(0);
  const current=useRef(intent),latest=useRef(account),running=useRef<string|null>(null);
  const confirmedEmail=useRef<string|null>(null);
- const linkedAccess=useRef<{intent:string;identity:string;owner:string}|null>(null);
+ const telegramProof=useRef<{intent:string;identity:string;owner:string}|null>(null);
  const otpSignIn=useRef<{intent:string;identity:string}|null>(null);
  const callback=useRef(boot.callback),detached=useRef('detached' in boot && boot.detached===true);
  latest.current=account;
@@ -115,7 +116,7 @@ export function useAuthContinuity(gateway:Gateway,account:Account,nav:(route:str
  },[resendAt]);
 
  const offerAccountSwitch=(i:AuthIntent,error:unknown)=>{
-  if(live(i)&&i.operation==='link'&&i.target==='access'&&own(i)&&occupiedMethod('telegram',error)){
+  if(live(i)&&i.operation==='link'&&isTelegramWebTarget(i.target)&&own(i)&&occupiedMethod('telegram',error)){
    put({...i,phase:'telegram-proof'});return true;
   }
   if(!live(i)||!guestLink(i)||!occupiedMethod(i.method,error))return false;
@@ -128,7 +129,7 @@ export function useAuthContinuity(gateway:Gateway,account:Account,nav:(route:str
   if(readStored()?.id!==i.id){fail(i,'unavailable');return;}
   try{localStorage.setItem(activeKey(),i.id);}catch{fail(i,'unavailable');return;}
   const redirect=new URL('/',location.origin);redirect.searchParams.set('auth_return',i.id);
-  if(i.target==='access'){redirect.searchParams.set('entry','telegram');redirect.hash='profile/access';}
+  if(isTelegramWebTarget(i.target)){redirect.searchParams.set('entry','telegram');redirect.hash=telegramWebRoutes[i.target];}
   if(i.operation==='handoff'&&i.chat){redirect.searchParams.set('entry','telegram');redirect.searchParams.set('chat',i.chat);}
   const input={provider:method==='telegram'?telegramProvider(config.telegramAuthProvider):'google' as const,options:{redirectTo:redirect.href}};
   const result=i.operation==='link'?await auth().auth.linkIdentity(input):await auth().auth.signInWithOAuth(input);
@@ -272,7 +273,7 @@ export function useAuthContinuity(gateway:Gateway,account:Account,nav:(route:str
      if(profile.pending_account_merge?.previous_user_id!==i.owner){
       // Another tab may have acknowledged the merge. Only the verified current
       // session survives. No action, chat or purchase from the old owner resumes.
-      finish(i);nav(i.target==='access'?'profile/access':'profile');return;
+      finish(i);nav(isTelegramWebTarget(i.target)?telegramWebRoutes[i.target]:'profile');return;
      }
      // A verified Telegram return can retire an empty web profile. An intent to
      // spend on that profile cannot be carried over to its successor.
@@ -299,8 +300,8 @@ export function useAuthContinuity(gateway:Gateway,account:Account,nav:(route:str
     if(i.phase!=='consent'){clearEntryUrl(true);put({...i,authId:identity,owner:profile.user_id,phase:'consent'});}
     return;
    }
-   if(i.target==='access'){
-    const proof=linkedAccess.current;
+   if(isTelegramWebTarget(i.target)){
+    const proof=telegramProof.current;
     if(proof?.intent===i.id){
      if(proof.identity!==identity||proof.owner!==profile.user_id){fail(i,'conflict');return;}
     }else if(!profile.auth_methods?.includes('telegram')){
@@ -312,7 +313,7 @@ export function useAuthContinuity(gateway:Gateway,account:Account,nav:(route:str
     }
    }
    if(i.target==='chat'&&i.chat)nav('chats/'+i.chat);
-   else if(i.target==='access')nav('profile/access');
+   else if(isTelegramWebTarget(i.target))nav(telegramWebRoutes[i.target]);
    else if(i.target==='profile')nav('profile');
    if(i.operation==='link')onVerified(i,profile,currentEmail);
    finish(i);
@@ -325,6 +326,7 @@ export function useAuthContinuity(gateway:Gateway,account:Account,nav:(route:str
   const exitToChats=i.operation==='handoff'||i.phase==='unavailable';
   finish(i);
   if(i.target==='access'){nav('profile');return;}
+  if(i.target==='characters'){nav('characters');return;}
   if(i.operation==='link'&&account.identity!==i.authId){nav('characters');return;}
   if(exitToChats)nav('chats');
   else if(i.operation==='link'&&i.phase==='switch'&&callback.current.id===i.id){
@@ -374,16 +376,16 @@ export function useAuthContinuity(gateway:Gateway,account:Account,nav:(route:str
    if(live(i))await oauth(i,'telegram');
   });
  };
- const completeAccessLink=(canonicalOwner:string)=>{
+ const completeTelegramLink=(canonicalOwner:string)=>{
   const i=current.current;
   if(!i||i.phase!=='telegram-proof'||!i.authId||!live(i)||!own(i))return;
-  linkedAccess.current={intent:i.id,identity:i.authId,owner:canonicalOwner};
+  telegramProof.current={intent:i.id,identity:i.authId,owner:canonicalOwner};
   account.restartBootstrap();
   put({...i,operation:'handoff',phase:'check',authId:null,owner:null});
  };
- const blocked=!!intent&&(intent.target==='access'||intent.operation==='handoff'||intent.id===boot.intent?.id&&(boot.callback.present||boot.callback.failed||boot.callback.code))&&(intent.phase!=='consent'||account.ready);
+ const blocked=!!intent&&(isTelegramWebTarget(intent.target)||intent.operation==='handoff'||intent.id===boot.intent?.id&&(boot.callback.present||boot.callback.failed||boot.callback.code))&&(intent.phase!=='consent'||account.ready);
  return {intent,error,busy,email,emailRecipient,currentEmail,confirmCurrent,codeVersion,resendAt,blocked,
-  canRegister:!!intent&&guestLink(intent),choose,changeEmail,backToMethods,requestEmail,verifyEmail,cancel,retry,switchAccount,completeAccessLink,
+  canRegister:!!intent&&guestLink(intent),choose,changeEmail,backToMethods,requestEmail,verifyEmail,cancel,retry,switchAccount,completeTelegramLink,
   signIn:(method:AuthMethod)=>launch('signin','home',null,method),
   profileMethods:(method:AuthMethod)=>launch('link','profile',null,method),
   registerForPurchase:(request:PurchaseRequest)=>launch('link',request.chatCode?'chat':'profile',request.chatCode??null,null,undefined,request),

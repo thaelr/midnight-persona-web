@@ -1,7 +1,10 @@
 import {validPurchaseRequest,type PurchaseRequest} from './purchaseAttempt';
 export type AuthMethod='google'|'telegram'|'email';
 export type AuthOperation='signin'|'link'|'handoff';
-export type AuthTarget='home'|'profile'|'chat'|'access';
+export type AuthTarget='home'|'profile'|'chat'|'access'|'characters';
+export const telegramWebRoutes={access:'profile/access',characters:'characters'} as const;
+export const isTelegramWebTarget=(value:unknown):value is keyof typeof telegramWebRoutes=>
+ typeof value==='string'&&Object.hasOwn(telegramWebRoutes,value);
 export interface AuthIntent {
  id:string; operation:AuthOperation; target:AuthTarget; chat:string|null;
  manageEmail?:true; purchase?:PurchaseRequest; scrollTop?:number; method:AuthMethod|null; authId:string|null; owner:string|null; expires:number;
@@ -20,7 +23,7 @@ export function parseAuthIntent(raw:string|null,now=Date.now()):AuthIntent|null{
  try{
   const x=JSON.parse(raw??'null');
   if(!x||!validId(x.id)||!Number.isFinite(x.expires)||x.expires<=now||x.expires>now+lifetime)return null;
-  if(!['signin','link','handoff'].includes(x.operation)||!['home','profile','chat','access'].includes(x.target)||!phases.includes(x.phase))return null;
+  if(!['signin','link','handoff'].includes(x.operation)||!(['home','profile','chat'].includes(x.target)||isTelegramWebTarget(x.target))||!phases.includes(x.phase))return null;
   if(x.chat!==null&&!validChatCode(x.chat)||x.target==='chat'&&!validChatCode(x.chat))return null;
   if(x.target!=='chat'&&x.chat!==null||x.operation==='signin'&&x.target!=='home'||x.operation==='link'&&x.target==='home')return null;
   if(x.manageEmail!==undefined&&(x.manageEmail!==true||x.operation!=='link'||x.target!=='profile'||x.method!=='email'||x.purchase!==undefined))return null;
@@ -29,16 +32,19 @@ export function parseAuthIntent(raw:string|null,now=Date.now()):AuthIntent|null{
   if(x.method!==null&&!['email','google','telegram'].includes(x.method))return null;
   if(x.operation==='link'&&(!validId(x.authId)||!validOwner(x.owner)))return null;
   if((x.phase==='consent'||x.phase==='switch')&&(!validId(x.authId)||!validOwner(x.owner)))return null;
-  if(x.operation==='handoff'&&(!['chat','access'].includes(x.target)||x.method!=='telegram'))return null;
-  if(x.target==='access'&&(x.method!=='telegram'||x.purchase!==undefined))return null;
-  if(x.phase==='telegram-proof'&&(x.target!=='access'||x.operation!=='link'))return null;
+  if(x.operation==='handoff'&&((x.target!=='chat'&&!isTelegramWebTarget(x.target))||x.method!=='telegram'))return null;
+  if(isTelegramWebTarget(x.target)&&(x.method!=='telegram'||x.purchase!==undefined))return null;
+  if(x.phase==='telegram-proof'&&(!isTelegramWebTarget(x.target)||x.operation!=='link'))return null;
   return {id:x.id,operation:x.operation,target:x.target,chat:x.chat,authId:x.operation==='link'||x.phase==='consent'||x.phase==='switch'?x.authId:null,owner:x.operation==='link'||x.phase==='consent'||x.phase==='switch'?x.owner:null,...(x.manageEmail?{manageEmail:true as const}:{}),...(x.purchase?{purchase:x.purchase}:{}),...(x.scrollTop!==undefined?{scrollTop:x.scrollTop}:{}),method:x.method,phase:x.phase,expires:x.expires};
  }catch{return null;}
 }
 export function readEntry(url:URL){
  if(url.searchParams.get('entry')!=='telegram')return undefined;
  const value=url.searchParams.get('chat');
- if(value===null && url.hash==='#profile/access')return 'access';
+ if(value===null){
+  if(url.hash==='#'+telegramWebRoutes.access)return 'access';
+  if(url.hash==='#'+telegramWebRoutes.characters)return 'characters';
+ }
  return validChatCode(value)?value:null;
 }
 export function readAuthReturn(url:URL){

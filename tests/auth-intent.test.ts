@@ -29,14 +29,18 @@ test('email management is limited to an owned, in-profile email link',()=>{
  for(const patch of [{method:'google'},{target:'chat',chat},{operation:'signin',target:'home'},{authId:null}])assert.equal(parse(patch),null);
 });
 
-test('the exact commerce entry survives a bounded Telegram return without carrying a purchase',()=>{
- assert.equal(readEntry(new URL('https://local.invalid/?entry=telegram#profile/access')),'access');
- assert.equal(readEntry(new URL('https://local.invalid/#profile/access')),undefined);
- assert.equal(readEntry(new URL('https://local.invalid/?entry=telegram#profile/access/other')),null);
- assert.equal(readEntry(new URL('https://local.invalid/?entry=telegram&chat=invalid#profile/access')),null);
- const intent=makeAuthIntent('handoff','access',null,null,null);
+for(const [target,route] of [['access','profile/access'],['characters','characters']] as const)
+test('the exact Telegram '+target+' entry survives a bounded return without carrying a purchase',()=>{
+ assert.equal(readEntry(new URL('https://local.invalid/?entry=telegram#'+route)),target);
+ assert.equal(readEntry(new URL('https://local.invalid/#'+route)),undefined);
+ assert.equal(readEntry(new URL('https://local.invalid/?entry=telegram#'+route+'/other')),null);
+ assert.equal(readEntry(new URL('https://local.invalid/?entry=telegram&chat=invalid#'+route)),null);
+ assert.equal(readEntry(new URL('https://local.invalid/?entry=telegram&chat='+chat+'#'+route)),chat);
+ const intent=makeAuthIntent('handoff',target,null,null,null);
  assert.deepEqual(parseAuthIntent(JSON.stringify(intent)),intent);
  for(const patch of [{method:'google'},{chat},{purchase:{}},{phase:'telegram-proof'}]){
   assert.equal(parseAuthIntent(JSON.stringify({...intent,...patch})),null);
  }
+ const proof={...makeAuthIntent('link',target,null,authId,owner),method:'telegram',phase:'telegram-proof'};
+ assert.deepEqual(parseAuthIntent(JSON.stringify(proof)),proof);
 });

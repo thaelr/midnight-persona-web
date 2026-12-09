@@ -279,7 +279,7 @@ function AppContent(){
    const cancel={label:t('Отмена','Cancel'),run:flow.cancel};
    if(phase==='telegram-proof'&&flow.intent.authId===account.identity&&flow.intent.owner===owner){
      blockedEntry=<Sheet title={t('Подтвердить Telegram','Confirm Telegram')} onClose={flow.cancel}>
-       <TelegramLink key={flow.intent.id+owner} gateway={gateway} onProof={flow.completeAccessLink}/>
+       <TelegramLink key={flow.intent.id+owner} gateway={gateway} onProof={flow.completeTelegramLink}/>
      </Sheet>;
    }else if(phase==='switch'){
      blockedEntry=authPanel;
@@ -292,7 +292,7 @@ function AppContent(){
    }else if(phase==='failed'||bootstrapFailed){
      const problem=authProblem||t('Не удалось завершить вход. Попробуй ещё раз.','Could not complete sign-in. Please try again.');
      blockedEntry=renderWelcome(null,{
-       title:flow.intent.target==='access'?t('Доступ и кредиты','Access & Credits'):handoff?t('Продолжить историю','Continue your story'):t('Войти в аккаунт','Sign in to your account'),
+       title:flow.intent.target==='access'?t('Доступ и кредиты','Access & Credits'):handoff&&flow.intent.target==='chat'?t('Продолжить историю','Continue your story'):t('Войти в аккаунт','Sign in to your account'),
        description:handoff&&flow.intent.target==='chat'?t('Вернись к своему диалогу из Telegram.','Continue your Telegram conversation.'):'',
        problem,
        action:{label:handoff&&!signedIn?t('Войти через Telegram','Sign in with Telegram'):t('Повторить','Retry'),

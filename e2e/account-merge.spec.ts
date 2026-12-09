@@ -1,5 +1,5 @@
 import {expect,test} from '@playwright/test';
-import {chat,mockApp,profile} from './fixtures';
+import {chat,mockApp,profile,userId as authId} from './fixtures';
 import {fixture,owner} from './auth-continuity-fixture';
 
 const currentCode='c0102030', archiveCode='c0102031';
@@ -26,8 +26,10 @@ for(const entry of [
   expect(f.calls.exchange).toBe(entry.oauth+entry.link);
 });
 
-for(const conflict of [true,'callback'] as const)test('an occupied Telegram identity uses the current Web session and preserves Access & Credits ('+conflict+')',async({context,page})=>{
+for(const destination of ['Access & Credits','character catalog'] as const)
+for(const conflict of [true,'callback'] as const)test('an occupied Telegram identity uses the current Web session and preserves '+destination+' ('+conflict+')',async({context,page})=>{
   const f=await fixture(context,'member',{memberMethods:['google'],providerConflict:conflict});
+  const catalog=destination==='character catalog';
   const challenge='s'.repeat(43),canonical='u9999999';
   const idToken='confirmed-local-fixture';
   await context.addInitScript(({challenge,idToken})=>{
@@ -41,7 +43,9 @@ for(const conflict of [true,'callback'] as const)test('an occupied Telegram iden
     {challenge,client_id:'100',expires_at:new Date(Date.now()+60_000).toISOString()}:
     {linked:committed,available:true,telegram_user_id:committed?'100':null}}));
   await context.route('**/web/me/telegram-link/complete',r=>{
-    expect(r.request().headers().authorization).toMatch(/^Bearer /);
+    const authorization=r.request().headers().authorization;
+    expect(authorization).toMatch(/^Bearer /);
+    expect(JSON.parse(Buffer.from(authorization!.split('.')[1],'base64url').toString()).sub).toBe(authId);
     expect(r.request().postDataJSON()).toEqual({challenge,id_token:idToken});
     completions++;
     committed=true;
@@ -49,22 +53,29 @@ for(const conflict of [true,'callback'] as const)test('an occupied Telegram iden
     return r.fulfill({json:{linked:true,user_id:canonical}});
   });
   await context.route('**/web/me/account-merge/ack',r=>{acks++;return r.fulfill({json:{acknowledged:true}});});
-  await page.goto(commerceEntry);
+  await page.goto(catalog?'/?entry=telegram#characters':commerceEntry);
   const proof=page.getByRole('button',{name:'Confirm Telegram',exact:true});
   await expect(proof).toBeVisible();
   expect(committed).toBe(false);
   await expect(page.getByRole('dialog',{name:'Access & Credits'})).toHaveCount(0);
   await proof.click();
-  const sheet=page.getByRole('dialog',{name:'Access & Credits'});
-  await expect(sheet).toBeVisible();await expect(page).toHaveURL(/\/#profile\/access$/);
+  if(catalog)await expect(page).toHaveURL('/#characters');
+  else{
+    const sheet=page.getByRole('dialog',{name:'Access & Credits'});
+    await expect(sheet).toBeVisible();await expect(page).toHaveURL(/\/#profile\/access$/);
+    await page.keyboard.press('Escape');
+  }
   expect(completions).toBe(conflict==='callback'?2:1);
   expect(f.calls.linked).toBe(1);expect(f.calls.oauth).toBe(0);expect(f.calls.logout).toBe(0);
   expect(f.calls.owned).toBe(0);expect(f.result.purchases).toBe(0);
-  await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog',{name:head})).toBeVisible();
-  await expect(page).toHaveURL(/\/#profile$/);
+  await expect(page).toHaveURL(catalog?'/#characters':'/#profile');
   await page.getByRole('button',{name:'Got it'}).click();
   await expect.poll(()=>acks).toBe(1);
+  if(catalog){
+    await expect(page.getByRole('heading',{name:'Who will it be tonight?'})).toBeVisible();
+    await expect(page).toHaveURL('/#characters');
+  }
 });
 
 test('the explicit gallery route keeps the catalog when a merge notice arrives',async({context,page})=>{
