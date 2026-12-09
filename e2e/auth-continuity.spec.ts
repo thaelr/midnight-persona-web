@@ -7,6 +7,8 @@ import {code,entry,fixture,historical,owner,session,type Method} from './auth-co
 test.use({baseURL:process.env.MP_DESIGN_BASE_URL??'http://127.0.0.1:5177'});
 
 const showChat=async(page:Page)=>{await expect(page).toHaveURL(new RegExp('#chats/'+code+'$'));await expect(page.getByRole('log').getByText(historical.text)).toBeVisible();};
+const galleryEntry='/?entry=telegram#characters';
+const showCatalog=async(page:Page)=>{await expect(page).toHaveURL('/#characters');await expect(page.getByRole('heading',{name:'Who will it be tonight?'})).toBeVisible();};
 const requestCode=async(page:Page,address='reader@example.test')=>{await page.getByLabel('Email',{exact:true}).fill(address);await page.getByRole('button',{name:'Send code',exact:true}).click();};
 const confirmCode=async(page:Page,token='123456')=>{await page.getByLabel('One-time code').fill(token);await page.getByRole('button',{name:'Confirm code'}).click();};
 
@@ -81,6 +83,44 @@ test('Telegram button starts OAuth automatically, checks ownership and asks only
 test('owned permanent session opens Telegram chat directly; replayed callback cannot open it',async({context,page})=>{
  const f=await fixture(context,'member');await page.goto(entry);await showChat(page);expect(f.calls.oauth).toBe(0);
  await page.goto(entry+'&auth_return=00000000-0000-4000-8000-000000000090&code=already-used');await expect(page.getByRole('button',{name:'Retry'})).toBeVisible();expect(f.calls.owned).toBe(1);
+});
+test('Telegram gallery starts OAuth automatically and keeps the catalog through consent and reload',async({context,page})=>{
+ const f=await fixture(context,'none',{consent:false});
+ await page.goto(galleryEntry);
+ const check=page.getByRole('checkbox');
+ await expect(check).toBeVisible();
+ const redirect=new URL(f.lastRedirect());
+ expect(redirect.hash).toBe('#characters');
+ expect(redirect.searchParams.get('entry')).toBe('telegram');
+ expect(redirect.searchParams.has('chat')).toBe(false);
+ await page.reload();
+ await expect(check).toBeVisible();
+ await page.getByText("I'm 18 or older and agree to the terms.").click();
+ await page.getByRole('button',{name:'BEGIN'}).click();
+ await showCatalog(page);
+ await page.reload();
+ await showCatalog(page);
+ expect(f.calls).toMatchObject({oauth:1,linked:0,exchange:1,guest:0,owned:0,history:0});
+});
+test('an existing Telegram session opens the character catalog without OAuth',async({context,page})=>{
+ const f=await fixture(context,'member');
+ await page.goto(galleryEntry);
+ await showCatalog(page);
+ expect(f.calls).toMatchObject({oauth:0,linked:0,exchange:0,logout:0,owned:0});
+});
+for(const current of ['none','member'] as const)test('cancelled Telegram gallery handoff keeps the '+current+' session',async({context,page})=>{
+ const f=await fixture(context,current,{memberMethods:['google'],callback:'cancel'});
+ if(current==='none'){
+  await page.goto('/#characters');
+  await expect(page.getByRole('button',{name:'Sign in with email'})).toBeVisible();
+  expect(f.calls.oauth).toBe(0);
+ }
+ await page.goto(galleryEntry);
+ await page.getByRole('button',{name:'Cancel',exact:true}).click();
+ await expect(page).toHaveURL('/#characters');
+ if(current==='none')await expect(page.getByRole('button',{name:'Sign in with email'})).toBeVisible();
+ else await showCatalog(page);
+ expect(f.calls).toMatchObject({oauth:current==='none'?1:0,linked:current==='member'?1:0,exchange:0,logout:0,owned:0});
 });
 test('a transient ownership error retries without OAuth; confirmed absence asks before switching',async({context,page})=>{
  const f=await fixture(context,'member',{ownedStatus:503});
