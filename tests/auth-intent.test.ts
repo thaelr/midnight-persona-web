@@ -28,3 +28,15 @@ test('email management is limited to an owned, in-profile email link',()=>{
  assert.deepEqual(parse(),i);
  for(const patch of [{method:'google'},{target:'chat',chat},{operation:'signin',target:'home'},{authId:null}])assert.equal(parse(patch),null);
 });
+
+test('the exact commerce entry survives a bounded Telegram return without carrying a purchase',()=>{
+ assert.equal(readEntry(new URL('https://local.invalid/?entry=telegram#profile/access')),'access');
+ assert.equal(readEntry(new URL('https://local.invalid/#profile/access')),undefined);
+ assert.equal(readEntry(new URL('https://local.invalid/?entry=telegram#profile/access/other')),null);
+ assert.equal(readEntry(new URL('https://local.invalid/?entry=telegram&chat=invalid#profile/access')),null);
+ const intent=makeAuthIntent('handoff','access',null,null,null);
+ assert.deepEqual(parseAuthIntent(JSON.stringify(intent)),intent);
+ for(const patch of [{method:'google'},{chat},{purchase:{}},{phase:'telegram-proof'}]){
+  assert.equal(parseAuthIntent(JSON.stringify({...intent,...patch})),null);
+ }
+});

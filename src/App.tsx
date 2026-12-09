@@ -8,7 +8,7 @@ import type {ChatScrollPositions} from './lib/useChatScroll';
 import {usePurchaseRecovery} from './lib/usePurchaseRecovery';
 import {legalDocumentsReady} from './legal/content';
 import {lazy,Suspense,useMemo,type ReactNode} from 'react';
-import {VotingSheet} from './Community';
+import {TelegramLink,VotingSheet} from './Community';
 import {AuthFlow,useAuthErrorText} from './components/AuthFlow';
 import {AccountMergeNotice} from './components/AccountMergeNotice';
 import {useAuthContinuity} from './lib/useAuthContinuity';
@@ -168,7 +168,16 @@ function AppContent(){
      }
      setPurchase(request);
    }};
+ const openedFromAccessRoute=useRef(false);
+ useEffect(()=>{
+   if(!ready||flow.blocked)return;
+   if(route.access){openedFromAccessRoute.current=true;setCommerce(previous=>previous??{view:'access'});}
+   else if(openedFromAccessRoute.current){
+     openedFromAccessRoute.current=false;setCommerce(null);setPurchase(null);
+   }
+ },[route.access,ready,flow.blocked,owner]);
  const closeCommerce=()=>{
+   if(route.access)nav('profile');
    setPurchase(null);setCommerce(null);
    const trigger=commerceTrigger.current;commerceTrigger.current=null;
    if(trigger?.isConnected)trigger.focus({preventScroll:true});
@@ -268,7 +277,11 @@ function AppContent(){
    const handoff=operation==='handoff';
    const bootstrapFailed=Boolean(account.bootstrapError)&&signedIn&&!profileReady&&!booting;
    const cancel={label:t('Отмена','Cancel'),run:flow.cancel};
-   if(phase==='switch'){
+   if(phase==='telegram-proof'&&flow.intent.authId===account.identity&&flow.intent.owner===owner){
+     blockedEntry=<Sheet title={t('Подтвердить Telegram','Confirm Telegram')} onClose={flow.cancel}>
+       <TelegramLink key={flow.intent.id+owner} gateway={gateway} onProof={flow.completeAccessLink}/>
+     </Sheet>;
+   }else if(phase==='switch'){
      blockedEntry=authPanel;
    }else if(phase==='unavailable'){
      blockedEntry=renderWelcome(null,{
@@ -279,8 +292,8 @@ function AppContent(){
    }else if(phase==='failed'||bootstrapFailed){
      const problem=authProblem||t('Не удалось завершить вход. Попробуй ещё раз.','Could not complete sign-in. Please try again.');
      blockedEntry=renderWelcome(null,{
-       title:handoff?t('Продолжить историю','Continue your story'):t('Войти в аккаунт','Sign in to your account'),
-       description:handoff?t('Вернись к своему диалогу из Telegram.','Continue your Telegram conversation.'):'',
+       title:flow.intent.target==='access'?t('Доступ и кредиты','Access & Credits'):handoff?t('Продолжить историю','Continue your story'):t('Войти в аккаунт','Sign in to your account'),
+       description:handoff&&flow.intent.target==='chat'?t('Вернись к своему диалогу из Telegram.','Continue your Telegram conversation.'):'',
        problem,
        action:{label:handoff&&!signedIn?t('Войти через Telegram','Sign in with Telegram'):t('Повторить','Retry'),
          run:phase==='failed'?flow.retry:restartBootstrap},
@@ -323,11 +336,11 @@ function AppContent(){
   {ready && account.identity && profile?.pending_account_merge && !flow.blocked &&
     <AccountMergeNotice key={`${account.identity}:${owner}:${profile.pending_account_merge.merge_id}`}
       receiptKey={`mp.merge.${config.apiBaseUrl}.${account.identity}.${owner}.${profile.pending_account_merge.merge_id}`}
-      canShow={!flow.intent&&!otherDialog&&!sheet&&!activePurchase&&!commerce&&!directPurchase&&!transitioning}
+      canShow={!route.access&&!flow.intent&&!otherDialog&&!sheet&&!activePurchase&&!commerce&&!directPurchase&&!transitioning}
       acknowledge={()=>account.acknowledgeAccountMerge(profile.pending_account_merge!.merge_id)}
       onShow={()=>{
         const selected=profile.pending_account_merge?.selected_chat_id;
-        if(selected && (!location.hash||location.hash==='#characters') && !route.character)resumeRoute('chats/'+selected);
+        if(selected && !location.hash && !route.character)resumeRoute('chats/'+selected);
       }}/>}
   {waitingForChat&&<div className="entry-loading" role="status" style={{position:'fixed',inset:0}}>
    <div className="loading-mark"/>{t('Возвращаем вашу историю…','Loading your story…')}
