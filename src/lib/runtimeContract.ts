@@ -49,7 +49,10 @@ function creditConfig(v:unknown) {
 }
 
 function catalog(v: Row) {
-  return optional(v.credit_topup,creditConfig) && Array.isArray(v.products) && v.products.every(p => record(p) && string(p.sku) &&
+  return optional(v.credit_topup,creditConfig) && optional(v.credit_price_reference,reference=>
+    record(reference) && ['photo_unlock','fast_scene_skip','video_unlock','scene_unlock','video_pass']
+      .every(key=>{const amount=reference[key];return amount===null||integer(amount)&&amount>0&&amount<=2147483647;})
+  ) && Array.isArray(v.products) && v.products.every(p => record(p) && string(p.sku) &&
     Array.isArray(p.providers) && p.providers.every(string) && optional(p.credit_price,x=>integer(x)&&x>0) &&
     optional(p.credit_original_price,x=>x===null||integer(x)&&x>0) && optional(p.credit_promo_key,nullable) &&
     optional(p.credit_upgrade,x=>x===null||record(x)&&string(x.base_sku)&&integer(x.days)&&record(x.price)&&money(x.price)&&x.price.currency==='CRD') &&

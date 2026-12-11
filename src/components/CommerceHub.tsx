@@ -1,3 +1,5 @@
+import {Popover} from '@base-ui/react/popover';
+import {useContext,useEffect,useState} from 'react';
 import type {Gateway} from '../lib/gateway';
 import {topupMethods} from '../lib/creditQuote';
 import {useCopy,useLocalization} from '../lib/localization';
@@ -6,6 +8,36 @@ import {useServerQuery} from '../lib/queries';
 import type {PanelSubscription} from '../PanelAccess';
 import {Icon} from './Icons';
 import {OfferButton,subscriptionOffers} from './OfferButton';
+import {SheetPopoverContext} from './Sheet';
+import './commerce-hub.css';
+
+function CreditPriceReference({label,rows,formatAmount}:{
+  label:string;rows:ReadonlyArray<readonly [string,number]>;formatAmount:Intl.NumberFormat;
+}){
+  const sheet=useContext(SheetPopoverContext);
+  const setPopoverActive=sheet?.setPopoverActive;
+  const [open,setOpen]=useState(false);
+  useEffect(()=>()=>setPopoverActive?.(false),[setPopoverActive]);
+  return <Popover.Root open={open&&sheet?.open!==false}
+    onOpenChange={next=>{if(next)setPopoverActive?.(true);setOpen(next);}}
+    onOpenChangeComplete={next=>{if(!next)setPopoverActive?.(false);}}>
+    <Popover.Trigger className="credit-reference-trigger" aria-label={label} openOnHover data-base-ui-swipe-ignore>
+      <Icon name="info" size={16}/>
+    </Popover.Trigger>
+    <Popover.Portal>
+      <Popover.Positioner className="credit-reference-positioner" side="bottom" align="start" sideOffset={6} collisionPadding={8}>
+        <Popover.Popup className="credit-reference" data-base-ui-swipe-ignore>
+          <Popover.Title className="credit-reference-title">{label}</Popover.Title>
+          <dl>
+            {rows.map(([action,amount])=><div key={action}>
+              <dt>{action}</dt><dd dir="ltr">{formatAmount.format(amount)} CRD</dd>
+            </div>)}
+          </dl>
+        </Popover.Popup>
+      </Popover.Positioner>
+    </Popover.Portal>
+  </Popover.Root>;
+}
 
 export function CommerceHub({gateway,chatCode,view,panel,onSubscriptions,onSelect}:{
   gateway:Gateway;chatCode?:string;view:'access'|'subscriptions';panel?:PanelSubscription[];
@@ -37,11 +69,26 @@ export function CommerceHub({gateway,chatCode,view,panel,onSubscriptions,onSelec
     </div>;
   }
   const balance=rights.data?.credit_balance;
+  const reference=catalog.data?.credit_price_reference;
+  const referenceRows=reference?([
+    [t('Открыть фото','Unlock photo'),reference.photo_unlock],
+    [t('Пропустить прелюдию','Skip foreplay'),reference.fast_scene_skip],
+    [t('Оживить фото','Animate photo'),reference.video_unlock],
+    [t('Разблокировать чат','Unlock chat'),reference.scene_unlock],
+    [t('Разблокировать чат с видео','Unlock chat with videos'),reference.video_pass],
+  ] as const).filter((row):row is readonly [string,number]=>row[1]!==null):[];
+  const priceLabel=t('Стоимость','Price');
+  const formatAmount=new Intl.NumberFormat(language);
   const features=chatCode?products.filter(product=>['scene_unlock','video_pass','fast_scene_skip'].includes(product.feature_key??'')&&
     (product.free_available||product.credit_price||product.providers.length)):[];
   return <div className="modal-stack">
-    {topup&&<p className="modal-info"><span>{t('Баланс кредитов','Credit balance')}</span>
-      <strong className="modal-amount">{balance==null?'—':new Intl.NumberFormat(language).format(balance)+' CRD'}</strong></p>}
+    {topup&&<div className="modal-info">
+      <span className="credit-balance-label">
+        {referenceRows.length>0&&<CreditPriceReference label={priceLabel} rows={referenceRows} formatAmount={formatAmount}/>}
+        {t('Баланс кредитов','Credit balance')}
+      </span>
+      <strong className="modal-amount">{balance==null?'—':formatAmount.format(balance)+' CRD'}</strong>
+    </div>}
     <div className="command-list">
       {topup&&(topupMethods(topup,'package').length>0||topupMethods(topup,'custom').length>0)&&
         <button type="button" className="command-row" onClick={()=>onSelect({sku:topup.sku})}>

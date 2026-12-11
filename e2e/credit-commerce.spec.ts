@@ -1,5 +1,6 @@
 import {resolve} from 'node:path';
 import {expect,test,type BrowserContext,type Page} from '@playwright/test';
+import type {components} from '../src/lib/generated-api';
 import {chat,mockApp,product,profile} from './fixtures';
 
 const basePlan={...product,credit_price:160,settlement_methods:['credits','external'],providers:['platega'],external_prices:{platega:{amount:'20.00',currency:'RUB'}}};
@@ -18,6 +19,7 @@ async function setup(context:BrowserContext,initial:number,eligible=true,hold=fa
     return r.fulfill({json:{...profile,language,registered:eligible,auth_methods:eligible?['email']:[]}});
   });
   const state={balance:initial,paidTopups:new Set<string>(),price:160,shortfall:false,reprice:false,
+    priceReference:undefined as components['schemas']['Catalog']['credit_price_reference'],
     bonus:50,loseResponse:false,hideClientLookup:false,delayResponse:undefined as Promise<void>|undefined};
   const posts:Record<string,any>[]=[];
   const receipts=new Map<string,Record<string,any>>();
@@ -26,7 +28,7 @@ async function setup(context:BrowserContext,initial:number,eligible=true,hold=fa
   await context.route('**/web/commerce/catalog*',route=>{
     const card=credit_topup.quotes.paymentwings;
     const packages=card.packages.map(pack=>({...pack,bonus_credits:state.bonus,total_credits:pack.base_credits+state.bonus}));
-    return route.fulfill({json:{products:[{...basePlan,credit_price:state.price},topup],
+    return route.fulfill({json:{products:[{...basePlan,credit_price:state.price},topup],credit_price_reference:state.priceReference,
       credit_topup:{...credit_topup,quotes:{...credit_topup.quotes,paymentwings:{...card,packages}}},providers:['platega','paymentwings'],pricing_requires_chat:false}});
   });
   await context.route('**/web/commerce/entitlements',route=>route.fulfill({json:{subscription_sku:null,subscription_until:null,balances:{},credit_eligible:eligible,credit_hold:hold,credit_balance:state.balance}}));
@@ -63,6 +65,90 @@ async function openPlan(page:Page){
   await page.goto('/#profile');await page.getByRole('button',{name:/^Access & Credits/}).click();
   await page.getByRole('dialog').getByRole('button',{name:/^Subscription/}).click();
   await page.getByRole('button',{name:/Base/}).click();return page.getByRole('dialog');
+}
+
+for(const mobile of [false,true]){
+  test.describe(mobile?'mobile RTL':'desktop',()=>{
+    test.use(mobile?{viewport:{width:360,height:720},isMobile:true,hasTouch:true,reducedMotion:'reduce'}:{viewport:{width:1200,height:800}});
+    test('CRD price reference works within Access & Credits',async({context,page})=>{
+      const {state,posts}=await setup(context,123,true,false,mobile?'ar':'en');
+      const reference={photo_unlock:40,fast_scene_skip:120,video_unlock:160,scene_unlock:mobile?null:250,video_pass:400};
+      if(mobile)state.priceReference=reference;
+      await page.goto('/#profile');
+      const access=page.getByRole('button',{name:mobile?/^المزايا والرصيد/:/^Access & Credits/});
+      await access.click();
+      const sheet=page.getByRole('dialog',{name:mobile?'المزايا والرصيد':'Access & Credits',exact:true});
+      const title=mobile?'السعر':'Price';
+      const trigger=sheet.getByRole('button',{name:title,exact:true});
+      const popup=page.getByRole('dialog',{name:title,exact:true});
+      const balance=sheet.locator('.modal-amount');
+      if(!mobile){
+        await expect(balance).toHaveText('123 CRD');
+        await expect(trigger).toHaveCount(0);
+        await sheet.getByRole('button',{name:'Close',exact:true}).click();
+        await expect(sheet).toBeHidden();
+        state.priceReference=reference;
+        await page.reload();
+        await access.click();
+      }
+      await expect(trigger).toBeVisible();
+      const before=await balance.boundingBox();
+      const historyLength=await page.evaluate(()=>history.length);
+      if(mobile)await trigger.tap();
+      else await trigger.hover();
+      await expect(popup).toBeVisible();
+      const format=new Intl.NumberFormat(mobile?'ar':'en');
+      await expect(popup.locator('dd')).toHaveText((mobile?[40,120,160,400]:[40,120,160,250,400]).map(amount=>format.format(amount)+' CRD'));
+      await expect(popup.locator('dt')).toHaveText(mobile
+        ?['فتح الصورة','تخطي المداعبة','تحريك الصورة','فتح المحادثة مع الفيديوهات']
+        :['Unlock photo','Skip foreplay','Animate photo','Unlock chat','Unlock chat with videos']);
+      expect(await balance.boundingBox()).toEqual(before);
+      expect(await page.evaluate(()=>history.length)).toBe(historyLength);
+      const box=(await popup.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x+box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+      if(mobile){
+        await expect(page.locator('html')).toHaveAttribute('dir','rtl');
+        const label=(await popup.locator('dt').first().boundingBox())!;
+        const price=(await popup.locator('dd').first().boundingBox())!;
+        expect(price.x+price.width).toBeLessThan(label.x);
+        await trigger.tap();
+        await expect(popup).toBeHidden();
+        await trigger.tap();
+      }else{
+        await popup.hover();
+        await expect(popup).toBeVisible();
+        await sheet.getByRole('heading',{name:'Access & Credits'}).hover();
+        await expect(popup).toBeHidden();
+        await trigger.focus();
+        await trigger.press('Enter');
+        await expect(popup).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(popup).toBeHidden();
+        await expect(sheet).toBeVisible();
+        await expect(trigger).toBeFocused();
+        await trigger.press('Enter');
+      }
+      await expect(popup).toBeVisible();
+      await sheet.getByRole('heading',{name:mobile?'المزايا والرصيد':'Access & Credits'}).click();
+      await expect(popup).toBeHidden();
+      await expect(sheet).toBeVisible();
+      if(mobile)await trigger.tap();
+      else await trigger.press('Enter');
+      await expect(popup).toBeVisible();
+      if(mobile)await page.touchscreen.tap(12,12);
+      else await page.mouse.click(12,12);
+      await expect(popup).toBeHidden();
+      await expect(sheet).toBeVisible();
+      if(mobile)await trigger.tap();
+      else await trigger.press('Enter');
+      await expect(popup).toBeVisible();
+      await sheet.getByRole('button',{name:mobile?'إغلاق':'Close',exact:true}).click();
+      await expect(popup).toBeHidden();
+      await expect(sheet).toBeHidden();
+      expect(posts).toHaveLength(0);
+    });
+  });
 }
 
 test('reopened top-ups use fresh tariffs and a fresh order while the old order can still settle',async({context,page})=>{

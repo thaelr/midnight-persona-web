@@ -1,4 +1,4 @@
-import {useRef,useState,type ReactNode,type Ref,type SyntheticEvent} from 'react';
+import {createContext,useRef,useState,type ReactNode,type Ref,type SyntheticEvent} from 'react';
 import {Drawer} from '@base-ui/react/drawer';
 import {useCopy} from '../lib/localization';
 import {useOverlayBack} from '../lib/overlayBack';
@@ -15,6 +15,11 @@ function ignoreControlSwipe(event:SyntheticEvent<HTMLDivElement>){
 }
 
 type RequestClose = (afterClose?:()=>void)=>void;
+export const SheetPopoverContext=createContext<{
+ open:boolean;
+ setPopoverActive:(active:boolean)=>void;
+}|null>(null);
+
 type SheetProps = {
  title:string;
  onClose:()=>void;
@@ -31,6 +36,7 @@ type SheetProps = {
 export function Sheet({title,onClose,children,layout,blur=true,titleRef,closeLabel,initialFocus,finalFocus,checkoutHeader}:SheetProps){
  const t=useCopy();
  const [open,setOpen]=useState(true);
+ const [popoverActive,setPopoverActive]=useState(false);
  const closing=useRef(false),closed=useRef(false),close=useRef(onClose),afterClose=useRef<(()=>void)|undefined>(undefined);
  close.current=onClose;
  const requestClose:RequestClose=callback=>{
@@ -47,7 +53,7 @@ export function Sheet({title,onClose,children,layout,blur=true,titleRef,closeLab
  // History remains owned by this hook through the exit. Base UI owns focus,
  // scroll locking and gesture arbitration, and never writes our history entry.
  const leaveBeforeNavigation=useOverlayBack(true,requestClose);
- return <Drawer.Root open={open} swipeDirection="down" onOpenChange={next=>{if(!next)requestClose();}} onOpenChangeComplete={next=>{
+ return <Drawer.Root open={open} swipeDirection="down" disablePointerDismissal={popoverActive} onOpenChange={next=>{if(!next)requestClose();}} onOpenChangeComplete={next=>{
    if(!next&&!closed.current){closed.current=true;close.current();afterClose.current?.();}
   }}>
   <Drawer.VirtualKeyboardProvider><Drawer.Portal>
@@ -60,7 +66,9 @@ export function Sheet({title,onClose,children,layout,blur=true,titleRef,closeLab
       <Drawer.Title render={<h2 ref={titleRef} tabIndex={titleRef?-1:undefined} className={checkoutHeader?.hideTitle?'sheet-checkout-name':undefined}/>}>{title}</Drawer.Title>
       <Drawer.Close className="icon-button" aria-label={closeLabel??t('Закрыть','Close')} data-base-ui-swipe-ignore><Icon name="close" size={voting?22:18}/></Drawer.Close>
      </header>
-     <Drawer.Content className="sheet-content" data-base-ui-swipe-ignore="x">{typeof children==='function'?children(requestClose,leaveBeforeNavigation,open):children}</Drawer.Content>
+     <Drawer.Content className="sheet-content" data-base-ui-swipe-ignore="x">
+      <SheetPopoverContext.Provider value={{open,setPopoverActive}}>{typeof children==='function'?children(requestClose,leaveBeforeNavigation,open):children}</SheetPopoverContext.Provider>
+     </Drawer.Content>
     </Drawer.Popup>
    </Drawer.Viewport>
   </Drawer.Portal></Drawer.VirtualKeyboardProvider>

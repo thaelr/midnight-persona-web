@@ -1027,6 +1027,14 @@ export interface components {
             products: components["schemas"]["Product"][];
             providers: string[];
             pricing_requires_chat: boolean;
+            /** @description Base CRD prices for display only. Independent of chat, account eligibility and promotions. */
+            credit_price_reference?: {
+                photo_unlock: number | null;
+                fast_scene_skip: number | null;
+                video_unlock: number | null;
+                scene_unlock: number | null;
+                video_pass: number | null;
+            };
             credit_topup?: {
                 /** @constant */
                 sku: "credit_topup";
