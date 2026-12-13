@@ -1,6 +1,6 @@
 import {test,expect,type BrowserContext,type Page} from '@playwright/test';
 import {chat,mockApp,profile,webOrigin} from './fixtures';
-import publicConfig from '../public/config.json' with {type:'json'};
+import publicConfig from '../../public/config.json' with {type:'json'};
 
 const origin=webOrigin;
 const neutral='<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800"><rect width="600" height="800" fill="#352348"/><circle cx="300" cy="300" r="110" fill="#765994"/><path d="M0 800L300 440L600 800" fill="#4d3466"/></svg>';
@@ -56,12 +56,12 @@ test('motion: continuous carousel, loop, interruption and axis isolation',async(
  await expect(arrow).toHaveCSS('color','rgb(9, 7, 13)');
  await page.mouse.move(0,0);
  await expect(arrow).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
- await page.getByRole('button',{name:'Previous character',exact:true}).click();await settled(page);await expect(root).toHaveAttribute('data-catalog-active','vote');
- await page.getByRole('button',{name:'Next character',exact:true}).click();await settled(page);await expect(root).toHaveAttribute('data-catalog-active','1');
+ await page.getByRole('button',{name:'Previous girl',exact:true}).click();await settled(page);await expect(root).toHaveAttribute('data-catalog-active','vote');
+ await page.getByRole('button',{name:'Next girl',exact:true}).click();await settled(page);await expect(root).toHaveAttribute('data-catalog-active','1');
  await swipe(page,'.catalog-stage',-180);await settled(page);await expect(root).toHaveAttribute('data-catalog-active','2');
  await expect(page).toHaveURL(/\/$/);const active=await root.getAttribute('data-catalog-active');
  await swipe(page,'.catalog-stage',5,100);await expect(root).toHaveAttribute('data-catalog-active',active!);
- for(let i=0;i<4;i++)await page.getByRole('button',{name:'Next character',exact:true}).click({force:true});
+ for(let i=0;i<4;i++)await page.getByRole('button',{name:'Next girl',exact:true}).click({force:true});
  await settled(page);await expect(root).toHaveAttribute('data-catalog-detail','');
  const ids=await page.locator('[data-catalog-id]').evaluateAll(items=>items.map(item=>item.getAttribute('data-catalog-id')));expect(new Set(ids).size).toBe(ids.length);
  expect(ids.length).toBeLessThanOrEqual(5);
@@ -71,7 +71,7 @@ test('motion: continuous carousel, loop, interruption and axis isolation',async(
 
 test('motion: selected image survives Grid/Swipe, detail and return',async({context,page})=>{
  await visualFixture(context);await page.setViewportSize({width:390,height:844});await page.goto('/');
- await page.getByRole('button',{name:'Next character',exact:true}).click();await settled(page);
+ await page.getByRole('button',{name:'Next girl',exact:true}).click();await settled(page);
  const id=await page.locator('.catalog-motion-root').getAttribute('data-catalog-active');
  const card=page.locator(`[data-catalog-source="${id}"]`);await card.evaluate(el=>el.setAttribute('data-identity-probe','retained'));
  await page.getByRole('button',{name:'Open catalog'}).click();await expect(card).toHaveAttribute('data-identity-probe','retained');
@@ -550,8 +550,8 @@ test('motion: throttled spatial movement and rapid reversal',async({browser},tes
   await cdp.send('Network.enable');
   await cdp.send('Network.emulateNetworkConditions',{offline:false,latency:200,downloadThroughput:96000,uploadThroughput:48000});
   await page.goto('/');await expect(page.getByRole('heading',{name:'Character 1, 26',exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'Next character',exact:true}).click();
-  await page.getByRole('button',{name:'Previous character',exact:true}).click({force:true});await settled(page);
+  await page.getByRole('button',{name:'Next girl',exact:true}).click();
+  await page.getByRole('button',{name:'Previous girl',exact:true}).click({force:true});await settled(page);
   await expect(page.locator('.catalog-motion-root')).toHaveAttribute('data-catalog-active','1');
   const [widths]=await Promise.all([
    page.locator('[data-catalog-source="1"] .portrait').evaluate(async element=>{const widths:number[]=[];const end=performance.now()+700;while(performance.now()<end){widths.push(element.getBoundingClientRect().width);await new Promise(requestAnimationFrame);}return widths;}),

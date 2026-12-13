@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {addressedPhoto, applyConversationEvent, applyHistory, applyPhotoAccess, denyConversationRead, reconcileGallery, fresh} from '../src/lib/conversationState';
-import type {Message, History, WebEvent, MediaAccess} from '../src/lib/types';
+import {addressedPhoto, applyConversationEvent, applyHistory, applyPhotoAccess, denyConversationRead, reconcileGallery, fresh} from '../../src/lib/conversationState';
+import type {Message, History, WebEvent, MediaAccess} from '../../src/lib/types';
 
 const at = '2026-01-01T00:00:00Z';
 function row(id: string, client?: string): Message {

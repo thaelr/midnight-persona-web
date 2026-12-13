@@ -1,6 +1,6 @@
 import {expect,test,type BrowserContext} from '@playwright/test';
 import {mockApp,product,userId as fixtureUserId} from './fixtures';
-import eyeMotion from '../src/components/eye-morph.json' with {type:'json'};
+import eyeMotion from '../../src/components/eye-morph.json' with {type:'json'};
 
 const photos=['10000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002'];
 const clip='20000000-0000-4000-8000-000000000001';

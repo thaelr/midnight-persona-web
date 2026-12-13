@@ -1,9 +1,9 @@
 import {test,expect} from '@playwright/test';
 import {fixture,session} from './auth-continuity-fixture';
 import {userId} from './fixtures';
-import ar from '../localization/ar/web.json' with {type:'json'};
-import en from '../localization/en/web.json' with {type:'json'};
-import ru from '../localization/ru/web.json' with {type:'json'};
+import ar from '../../localization/ar/web.json' with {type:'json'};
+import en from '../../localization/en/web.json' with {type:'json'};
+import ru from '../../localization/ru/web.json' with {type:'json'};
 
 const copy={ar,en,ru};
 const address='long.confirmed.address.for.this.reader.at.the.mobile.viewport@example.test';

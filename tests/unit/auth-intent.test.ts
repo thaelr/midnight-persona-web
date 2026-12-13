@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {activeAuthIntentKey,makeAuthIntent,parseAuthIntent,readEntry,readAuthReturn,validChatCode} from '../src/lib/authIntent';
+import {activeAuthIntentKey,makeAuthIntent,parseAuthIntent,readEntry,readAuthReturn,validChatCode} from '../../src/lib/authIntent';
 
 const authId='00000000-0000-4000-8000-000000000001',owner='u123abcd',chat='c123abcd';
 test('Supabase UUID and internal account code remain distinct across a bounded link intent',()=>{

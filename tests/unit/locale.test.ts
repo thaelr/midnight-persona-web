@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { localeLanguage } from '../src/lib/auth';
+import { localeLanguage } from '../../src/lib/auth';
 
 test('locale selection agrees with the audited Gateway language fallback', () => {
   const cases: Array<[string | undefined, 'ru' | 'en' | 'ar' | null]> = [

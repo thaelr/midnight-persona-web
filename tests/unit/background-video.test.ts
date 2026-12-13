@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {backgroundComposition, bufferedThroughEnd, canPrepareAmbient} from '../src/lib/backgroundVideo';
+import {backgroundComposition, bufferedThroughEnd, canPrepareAmbient} from '../../src/lib/backgroundVideo';
 
 const ranges = (...segments: [number, number][]): TimeRanges => ({
   length: segments.length,

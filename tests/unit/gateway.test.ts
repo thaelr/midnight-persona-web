@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ApiError, createGateway } from '../src/lib/gateway';
+import { ApiError, createGateway } from '../../src/lib/gateway';
 
 test('a failed purchase is one request with the unchanged idempotency key', async () => {
   const calls: Array<{ url: string; init: RequestInit }> = [];

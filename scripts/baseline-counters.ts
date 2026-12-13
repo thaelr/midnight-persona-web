@@ -1,5 +1,5 @@
 import {chromium} from '@playwright/test';
-import {mockApp} from '../e2e/fixtures';
+import {mockApp} from '../tests/e2e/fixtures';
 import {writeFile} from 'node:fs/promises';
 const label=process.argv[2]??'current';if(!/^[a-z]+$/.test(label))throw new Error('Invalid report label');
 const browser=await chromium.launch();const results=[];

@@ -1,6 +1,6 @@
 import {resolve} from 'node:path';
 import {expect,test,type BrowserContext,type Page} from '@playwright/test';
-import type {components} from '../src/lib/generated-api';
+import type {components} from '../../src/lib/generated-api';
 import {chat,mockApp,product,profile} from './fixtures';
 
 const basePlan={...product,credit_price:160,settlement_methods:['credits','external'],providers:['platega'],external_prices:{platega:{amount:'20.00',currency:'RUB'}}};
@@ -232,7 +232,7 @@ test('double confirmation and retry after a lost response reuse the same top-up 
   await page.getByRole('button',{name:/^Access & Credits/}).click();
   const sheet=page.getByRole('dialog');
   await sheet.getByRole('button',{name:'Top up'}).click();
-  await sheet.getByRole('button',{name:/550 CRD.*Bonus/}).click();
+  await sheet.getByRole('button',{name:/550 CRD.*Includes 50 bonus credits/}).click();
   state.loseResponse=true;
   state.hideClientLookup=true;
   await sheet.getByRole('button',{name:'Continue to payment'}).evaluate(button=>{

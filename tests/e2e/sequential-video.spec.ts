@@ -103,7 +103,7 @@ test('gift then VideoPass on the same panel: replay across tabs, both clips play
   return r.fulfill({json:{...dto(row),...(url?{video_url:url,expires_at:new Date(Date.now()+(immediatelyExpired?-1000:120_000)).toISOString()}:{})}});
  });
  await context.route('**/clips/*',r=>{
-  const i=Number(new URL(r.request().url()).pathname.split('/').at(-1));return r.fulfill({contentType:'video/webm',body:readFileSync(resolve('e2e/fixtures',i?'green.webm':'blue.webm'))});
+  const i=Number(new URL(r.request().url()).pathname.split('/').at(-1));return r.fulfill({contentType:'video/webm',body:readFileSync(resolve('tests/e2e/fixtures',i?'green.webm':'blue.webm'))});
  });
  const card=(p:Page)=>p.locator('.chat-photo-panel'),animate=(p:Page)=>card(p).getByRole('button',{name:/Animate photo/});
  const playable=async(p:Page,i:number)=>{const video=p.locator('video[src*="/clips/'+i+'?"]');await expect(video).toHaveCount(1);await expect.poll(()=>video.evaluate(v=>(v as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(2);return video;};

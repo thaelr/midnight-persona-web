@@ -2,7 +2,7 @@ import {test,expect,type Page} from '@playwright/test';
 import {spawn,type ChildProcess} from 'node:child_process';
 test.use({serviceWorkers:'allow'});
 let server:ChildProcess;
-test.beforeAll(async()=>{server=spawn(process.execPath,['e2e/pwa-server.mjs'],{stdio:'ignore',windowsHide:true});for(let i=0;i<30;i++){try{await fetch('http://127.0.0.1:5178/terms');return;}catch{await new Promise(r=>setTimeout(r,100));}}throw new Error('PWA fixture unavailable');});
+test.beforeAll(async()=>{server=spawn(process.execPath,['tests/e2e/pwa-server.mjs'],{stdio:'ignore',windowsHide:true});for(let i=0;i<30;i++){try{await fetch('http://127.0.0.1:5178/terms');return;}catch{await new Promise(r=>setTimeout(r,100));}}throw new Error('PWA fixture unavailable');});
 test.afterAll(()=>server?.kill());
 async function hourInBackground(page:Page){await page.evaluate(()=>{const real=Date.now;Object.defineProperty(document,'visibilityState',{value:'hidden',configurable:true});document.dispatchEvent(new Event('visibilitychange'));Date.now=()=>real()+3_600_001;Object.defineProperty(document,'visibilityState',{value:'visible',configurable:true});document.dispatchEvent(new Event('visibilitychange'));});}
 test('A20 real waiting worker waits for both tabs and active video, then replaces the shell once',async({context,page,request})=>{

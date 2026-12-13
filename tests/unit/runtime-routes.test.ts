@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {validCriticalResponse as valid} from '../src/lib/runtimeContract';
-import {ApiError, createGateway} from '../src/lib/gateway';
+import {validCriticalResponse as valid} from '../../src/lib/runtimeContract';
+import {ApiError, createGateway} from '../../src/lib/gateway';
 
 test('routes retain their method, prefix and discriminator boundaries', () => {
   const media = '/web/chats/c/media/p';

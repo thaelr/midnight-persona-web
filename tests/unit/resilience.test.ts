@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createGateway,ApiError} from '../src/lib/gateway';
-import {pollDelay} from '../src/lib/polling';
-import {retryRead} from '../src/lib/queries';
-import {validCriticalResponse} from '../src/lib/runtimeContract';
-import {backgroundEligible,HIDDEN_UPDATE_MS,installPwaUpdates} from '../src/lib/pwa';
-import {setActivity} from '../src/lib/activity';
+import {createGateway,ApiError} from '../../src/lib/gateway';
+import {pollDelay} from '../../src/lib/polling';
+import {retryRead} from '../../src/lib/queries';
+import {validCriticalResponse} from '../../src/lib/runtimeContract';
+import {backgroundEligible,HIDDEN_UPDATE_MS,installPwaUpdates} from '../../src/lib/pwa';
+import {setActivity} from '../../src/lib/activity';
 test('read retries are bounded and never repeat authorization/business errors',()=>{
  for(const status of [400,401,403,404,409,422])assert.equal(retryRead(0,new ApiError(status,'error')),false);
  assert.equal(retryRead(0,new ApiError(503,'unavailable')),true);assert.equal(retryRead(2,new ApiError(503,'unavailable')),false);

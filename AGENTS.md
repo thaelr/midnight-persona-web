@@ -22,7 +22,9 @@
 
 ## Checks
 
-`pnpm check`, `pnpm api:check`, `pnpm test`, `pnpm build`, `pnpm test:e2e` — по риску. Узкий браузерный тест: `pnpm exec playwright test e2e/<name>.spec.ts`. При согласованном изменении API синхронизируй snapshot с Gateway и используй `pnpm api:generate`.
+HTML-точки входа Vite лежат в `pages/`. Их пути внутри этой папки соответствуют путям в `dist/`. Unit/contract-тесты лежат в `tests/unit/`, браузерные тесты и их fixtures — в `tests/e2e/`.
+
+`pnpm check`, `pnpm api:check`, `pnpm test`, `pnpm build`, `pnpm test:e2e` — по риску. Узкий браузерный тест: `pnpm exec playwright test tests/e2e/<name>.spec.ts`. При согласованном изменении API синхронизируй snapshot с Gateway и используй `pnpm api:generate`.
 
 Проверяй наблюдаемое поведение пользователя: доступность действия, фактическую кликабельность, focus, scroll, воспроизведение и восстановление в браузере при соответствующем риске. CSS-класс или React state не доказывает нативный эффект. Не фиксируй случайные детали реализации и декоративные размеры. Fixture E2E не доказывает интеграцию с реальным Gateway. Не дублируй матрицу серверных правил в тестах каждого компонента.
 

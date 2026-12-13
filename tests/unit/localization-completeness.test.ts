@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import ts from 'typescript';
 
 test('every visible literal translation pair exists in matching RU/EN/AR server dictionary',()=>{
- const root=new URL('../',import.meta.url);const dictionaries=Object.fromEntries(['web','commerce'].map(ns=>[ns,Object.fromEntries(['ru','en','ar'].map(locale=>[locale,JSON.parse(fs.readFileSync(new URL(`localization/${locale}/${ns}.json`,root),'utf8'))]))])) as Record<string,Record<string,Record<string,unknown>>>;
+ const root=new URL('../../',import.meta.url);const dictionaries=Object.fromEntries(['web','commerce'].map(ns=>[ns,Object.fromEntries(['ru','en','ar'].map(locale=>[locale,JSON.parse(fs.readFileSync(new URL(`localization/${locale}/${ns}.json`,root),'utf8'))]))])) as Record<string,Record<string,Record<string,unknown>>>;
  let count=0;
  for(const path of fs.readdirSync(new URL('src/',root),{recursive:true}).filter(p=>/\.tsx?$/.test(String(p)))){const filename=String(path),source=ts.createSourceFile(filename,fs.readFileSync(new URL(`src/${filename.replaceAll('\\','/')}`,root),'utf8'),ts.ScriptTarget.Latest,true,filename.endsWith('.tsx')?ts.ScriptKind.TSX:ts.ScriptKind.TS);
   function visit(node:ts.Node,namespace='web'){if(ts.isBlock(node))for(const statement of node.statements){

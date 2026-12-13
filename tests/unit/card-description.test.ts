@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {cardDescription,characterBiography,descriptionBody} from '../src/lib/cardDescription';
-import type {WebCharacter} from '../src/lib/types';
+import {cardDescription,characterBiography,descriptionBody} from '../../src/lib/cardDescription';
+import type {WebCharacter} from '../../src/lib/types';
 
 const character = (description: string, age: number | null = null): WebCharacter => ({
   character_i: 1,

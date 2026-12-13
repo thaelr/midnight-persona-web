@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {ApiError,createGateway,type Gateway} from '../src/lib/gateway';
-import {localeLanguage} from '../src/lib/auth';
-import {translatePair} from '../src/lib/localization';
-import {consumeOAuthError} from '../src/lib/oauthCallback';
-import {recoverPurchases} from '../src/lib/purchaseRecovery';
+import {ApiError,createGateway,type Gateway} from '../../src/lib/gateway';
+import {localeLanguage} from '../../src/lib/auth';
+import {translatePair} from '../../src/lib/localization';
+import {consumeOAuthError} from '../../src/lib/oauthCallback';
+import {recoverPurchases} from '../../src/lib/purchaseRecovery';
 
 test('public localization does not require or send a session and retains locale/namespace',async()=>{
  let tokens=0;const calls:Array<{url:string;init:RequestInit}>=[];
