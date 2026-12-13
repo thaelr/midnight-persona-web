@@ -86,7 +86,7 @@ for(const locale of ['en','ru'] as const)test(`a new guest enters, chooses a lan
   await expect(page.getByRole('button',{name:'English',exact:true})).toHaveCount(0);
   await expect(page.getByRole('checkbox')).toHaveCount(0);
   const enter=page.getByRole('button',{name:entryCopy[locale]});
-  await expect(enter).toHaveText(locale==='ru'?"LET'S GO":'ENTER');
+  await expect(enter).toHaveText(locale==='ru'?'НАЧАТЬ':'ENTER');
   await enter.click();
   await expect.poll(()=>calls.guest).toBe(1);
   const english=page.getByRole('button',{name:'English',exact:true});
