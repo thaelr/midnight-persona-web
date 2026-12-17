@@ -23,13 +23,14 @@ type ProfileSection = 'name'|'benefits'|'language'|'support';
 
 function message(_error: unknown, fallback: string) { return fallback; }
 
-export function ProfileView({ gateway, profile, identity, methods, onProfile, notify, onAuthMethods, language, onLogout,onCommerce }: {
+export function ProfileView({ gateway, profile, identity, methods, onProfile, notify, onAuthMethods, language, onLogout,onCommerce,onSupport }: {
   gateway: Gateway;
   profile: Profile;
   identity: string | null;
   methods: Record<AuthMethod,boolean>;
   onProfile: (profile: Profile,selectedLanguage?:string) => void;
   onCommerce:()=>void;
+  onSupport?:()=>void;
   notify: Notify;
   onAuthMethods: (method:AuthMethod) => void;
   language: Language;
@@ -128,11 +129,12 @@ export function ProfileView({ gateway, profile, identity, methods, onProfile, no
       case 'support':
         return <div className="modal-stack">
           <p className="modal-copy">{t('Если что-то пошло не так, напиши нам.','If something went wrong, get in touch.')}</p>
+          {onSupport&&<button type="button" className="account-primary" onClick={()=>requestClose(onSupport)}>{t('Открыть чат с поддержкой','Open support chat')}</button>}
           <div className="command-list profile-support">
             {telegram&&<div><a className="command-row" href={telegram} target="_blank" rel="noopener noreferrer"><span>Telegram</span><span className="command-row-arrow"><Icon name="upRight" size={18}/></span></a><button type="button" className="account-secondary support-copy" aria-label={t('Скопировать ссылку','Copy link')} onClick={()=>void copyAddress(telegram)}>⧉</button></div>}
             {email&&<div><a className="command-row" href={`mailto:${email}`}><bdi dir="ltr">{email}</bdi></a><button type="button" className="account-secondary support-copy" aria-label={t('Скопировать email','Copy email')} onClick={()=>void copyAddress(email)}>⧉</button></div>}
             {faq&&<a className="command-row" href={faq} target="_blank" rel="noopener noreferrer"><span>{t('FAQ','FAQ')}</span><span className="command-row-arrow"><Icon name="upRight" size={18}/></span></a>}
-            {!telegram&&!email&&!faq&&<p className="modal-copy">{t('Контакты поддержки ещё не добавлены.','Support contact details have not been added yet.')}</p>}
+            {!onSupport&&!telegram&&!email&&!faq&&<p className="modal-copy">{t('Контакты поддержки ещё не добавлены.','Support contact details have not been added yet.')}</p>}
           </div>
         </div>;
     }
