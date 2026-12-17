@@ -1,0 +1,124 @@
+.support-launch {
+ position:fixed;z-index:30;
+ right:calc(24px + env(safe-area-inset-right));bottom:calc(24px + env(safe-area-inset-bottom));
+ display:grid;place-items:center;width:52px;height:52px;padding:0;border-radius:50%;
+ color:var(--text-on-primary);background:var(--primary);
+ transition:background-color var(--duration-feedback),scale var(--duration-press) var(--ease);
+}
+.support-launch svg,.support-spark {transition:transform var(--duration-overlay) var(--ease)}
+.support-spark {transform-box:fill-box;transform-origin:center}
+@media(hover:hover) and (pointer:fine){
+ .support-launch:hover{background-color:var(--accent)}
+ .support-launch:hover svg{transform:translateY(-2px) rotate(-6deg)}
+ .support-launch:hover .support-spark{transform:rotate(90deg) scale(1.16)}
+}
+body:has([role="dialog"],dialog[open]) .support-launch {visibility:hidden}
+body:has(.support-panel[open]) {overflow:hidden}
+
+.support-panel {
+ --edge:24px;
+ --right:calc(var(--edge) + env(safe-area-inset-right));
+ --bottom:calc(var(--edge) + env(safe-area-inset-bottom));
+ --height:min(100dvh,var(--viewport-height,100dvh));
+ position:fixed;inset:auto var(--right) calc(100dvh - var(--height) + var(--bottom)) auto;
+ margin:0;padding:0;max-width:none;max-height:none;
+ width:min(392px,calc(100vw - var(--right) - var(--edge) - env(safe-area-inset-left)));
+ height:min(544px,calc(var(--height) - var(--bottom) - var(--edge) - env(safe-area-inset-top)));
+ color:var(--paper);background:var(--surface-modal);border:0;border-radius:6px;overflow:hidden;
+}
+.support-panel[open] {
+ display:grid;grid-template-rows:auto minmax(0,1fr);
+ animation:support-appear 250ms var(--ease);
+}
+.support-panel::backdrop {
+ background:var(--modal-backdrop);-webkit-backdrop-filter:blur(var(--modal-backdrop-blur));
+ backdrop-filter:blur(var(--modal-backdrop-blur));animation:support-appear 250ms var(--ease);
+}
+@keyframes support-appear {from{opacity:0}}
+.support-panel[data-expanded=true] {
+ inset:0 auto auto 0;width:100%;height:var(--height);border-radius:0;
+ padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.support-toolbar {
+ display:flex;align-items:center;gap:4px;
+ width:min(100%,48rem);margin-inline:auto;min-height:64px;padding-inline:24px 12px;
+}
+.support-toolbar h2 {
+ flex:1;min-width:0;overflow-wrap:anywhere;
+ font-size:var(--type-label-size);line-height:var(--type-label-leading);
+ font-weight:var(--type-label-weight);letter-spacing:var(--type-label-tracking);
+}
+.support-toolbar button {
+ display:flex;justify-content:center;align-items:center;gap:8px;
+ min-width:44px;min-height:44px;padding:0 8px;border-radius:6px;
+ font-size:var(--type-supporting-size);line-height:var(--type-supporting-leading);
+ font-weight:var(--type-supporting-weight);letter-spacing:var(--type-supporting-tracking);
+}
+.support-toolbar .support-resize {color:var(--type-color-secondary)}
+.support-toolbar button:focus-visible {outline-offset:-2px}
+@media(hover:hover) and (pointer:fine){
+ .support-toolbar button:hover{color:var(--paper);background:var(--surface-hover)}
+}
+.support-body {min-height:0;min-width:0}
+.support-body iframe {display:block;border:0;width:100%;height:100%}
+.support-status {
+ display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:16px;
+ height:100%;padding:24px;overflow:auto;text-align:center;overflow-wrap:anywhere;
+ color:var(--type-color-secondary);font-size:var(--type-body-size);line-height:var(--type-body-leading);
+}
+.support-status button {
+ min-height:48px;padding:12px 24px;border-radius:6px;
+ background:var(--primary);color:var(--text-on-primary);
+}
+
+@media(max-width:680px){
+ .support-launch {width:46px;height:46px;right:calc(16px + env(safe-area-inset-right));bottom:calc(16px + env(safe-area-inset-bottom))}
+ .support-launch svg {width:28px;height:28px}
+ .support-panel {--edge:8px}
+ body:has(.app.entered:not(.immersive) .main-nav) .support-launch {bottom:calc(68px + env(safe-area-inset-bottom))}
+ body:has(.support-launch) :is(.welcome,.character-detail.catalog-detail) {
+  padding-bottom:calc(76px + env(safe-area-inset-bottom));overflow-y:auto;
+ }
+ body:has(.support-launch) .welcome {align-items:safe flex-end}
+ body:has(.support-launch) .app.entered:not(.immersive) .app-content:is(.profile,.chats) {
+  /* Keep the last visible row above the launcher as the list scrolls. */
+  max-height:calc(100dvh - 72px - 126px - env(safe-area-inset-bottom));
+ }
+}
+@media(max-width:600px){
+ .support-panel[open][data-expanded=false] {
+  animation:support-slide var(--motion-sheet-duration) var(--ease);
+ }
+ .support-panel[data-expanded=false] .support-toolbar {
+  position:relative;touch-action:none;user-select:none;cursor:grab;padding-top:8px;
+ }
+ .support-panel[data-expanded=false] .support-toolbar::before {
+  content:'';position:absolute;top:8px;left:50%;translate:-50% 0;
+  width:36px;height:3px;border-radius:2px;background:var(--muted);
+ }
+}
+@keyframes support-slide {from{translate:0 calc(100% + var(--bottom))}}
+/* Keep the launcher clear of a growing message field and the return-to-latest control. */
+@media(max-width:1040px){
+ body:has(.support-launch) .app.in-chat .chat-composer-area {anchor-name:--composer}
+ body:has(.app.in-chat) .support-launch {
+  position-anchor:--composer;bottom:calc(anchor(top, 104px) + 12px);
+ }
+ body:has(.app.in-chat .chat-return-latest) .support-launch {bottom:calc(anchor(top, 104px) + 44px)}
+}
+@supports not (position-anchor:--composer){
+ @media(max-width:1040px){
+  body:has(.support-launch) .app.in-chat .chat-main-dialogue .chat-composer-area {padding-right:72px}
+  body:has(.support-launch) .app.in-chat .chat-return-latest {margin-right:72px}
+ }
+}
+@media(max-width:360px){
+ .support-toolbar {padding-inline:16px 4px;gap:0}
+ .support-toolbar .support-resize {gap:4px;padding:0 4px}
+ .support-resize svg {display:none}
+}
+@media(prefers-reduced-motion:reduce){
+ .support-launch,.support-launch svg,.support-spark,.support-toolbar button,.support-status button {transition:none}
+ .support-launch:hover svg,.support-launch:hover .support-spark {transform:none}
+ .support-panel[open][data-expanded],.support-panel::backdrop {animation:none}
+}

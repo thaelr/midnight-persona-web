@@ -8,18 +8,18 @@ function closingPath(state:Record<string,unknown>|null):string[]{
 }
 
 /** Give each transient overlay one history entry, including nested/replaced overlays. */
-export function useOverlayBack(open:boolean,onClose:()=>void){
+export function useOverlayBack(open:boolean,onClose:()=>void,restoreKey?:string){
  const close=useRef(onClose);close.current=onClose;
  const state=useRef({marker:'',generation:0});
  const afterBack=useRef<(()=>void)|null>(null);
  useEffect(()=>{
   if(!open)return;
   const local=state.current,generation=++local.generation;
-  if(!local.marker)local.marker=crypto.randomUUID();
+  if(!local.marker)local.marker=restoreKey??crypto.randomUUID();
   const marker=local.marker,current=history.state;
   const path=overlayPath(current),closing=closingPath(current);
-  if(path.at(-1)===marker){
-   // React StrictMode replays effects without creating a second history entry.
+  if(path.at(-1)===marker||(restoreKey&&path.includes(marker))){
+   // On reload a restored parent can already have a child entry above it.
    history.replaceState({...current,mpOverlayClosing:closing.filter(value=>value!==marker)},'',location.href);
   }else if(closing.includes(path.at(-1)??'')){
    // A same-commit replacement (for example offer -> purchase) inherits the
@@ -54,7 +54,7 @@ export function useOverlayBack(open:boolean,onClose:()=>void){
     local.marker='';
    });
   };
- },[open]);
+ },[open,restoreKey]);
  // Consume this overlay's entry before starting a browser navigation. Otherwise
  // its unmount cleanup can traverse history while an OAuth redirect is in flight.
  return (next:()=>void)=>{

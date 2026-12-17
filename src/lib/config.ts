@@ -1,5 +1,5 @@
-export type AppConfig = {apiBaseUrl:string;supabaseUrl:string;supabasePublishableKey:string;introVideo:string;introVideoMobile:string;ambientVideo:string;ambientVideoMobile:string;backgroundPoster?:string;backgroundPosterMobile?:string;termsUrl:string;privacyUrl:string;supportTelegram:string;supportEmail:string;faqUrl:string;telegramAuthProvider:string};
-export let config:AppConfig={apiBaseUrl:'',supabaseUrl:'',supabasePublishableKey:'',introVideo:'',introVideoMobile:'',ambientVideo:'',ambientVideoMobile:'',backgroundPoster:'',backgroundPosterMobile:'',termsUrl:'',privacyUrl:'',supportTelegram:'',supportEmail:'',faqUrl:'',telegramAuthProvider:''};
+export type AppConfig = {apiBaseUrl:string;supabaseUrl:string;supabasePublishableKey:string;introVideo:string;introVideoMobile:string;ambientVideo:string;ambientVideoMobile:string;backgroundPoster?:string;backgroundPosterMobile?:string;termsUrl:string;privacyUrl:string;supportWidgetOrigin:string;supportTelegram:string;supportEmail:string;faqUrl:string;telegramAuthProvider:string};
+export let config:AppConfig={apiBaseUrl:'',supabaseUrl:'',supabasePublishableKey:'',introVideo:'',introVideoMobile:'',ambientVideo:'',ambientVideoMobile:'',backgroundPoster:'',backgroundPosterMobile:'',termsUrl:'',privacyUrl:'',supportWidgetOrigin:'',supportTelegram:'',supportEmail:'',faqUrl:'',telegramAuthProvider:''};
 export async function loadConfig(){
   const response=await fetch('/config.json',{cache:'no-store'});
   if(!response.ok)throw new Error('Не удалось загрузить настройки приложения.');
@@ -10,6 +10,8 @@ export async function loadConfig(){
   if(config.supabasePublishableKey.startsWith('sb_secret_'))throw new Error('В клиентском конфиге указан серверный ключ.');
   if(config.supabasePublishableKey.split('.').length===3){try{const role=JSON.parse(atob(config.supabasePublishableKey.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).role;if(role==='service_role')throw new Error('Серверный ключ недопустим в браузере.');}catch(e){if(e instanceof Error&&e.message.includes('Серверный'))throw e;}}
   if(config.telegramAuthProvider&&!/^custom:[a-z0-9][a-z0-9:-]{0,42}$/.test(config.telegramAuthProvider))config.telegramAuthProvider='';
+  // The widget holds a separate, anonymous session. Never embed the app origin.
+  if(config.supportWidgetOrigin!=='https://support.midnightpersona.app'||config.supportWidgetOrigin===location.origin)config.supportWidgetOrigin='';
   config.apiBaseUrl=config.apiBaseUrl.replace(/\/$/,'');
 }
 export function isConfigured(){return Boolean(config.apiBaseUrl&&config.supabaseUrl&&config.supabasePublishableKey);}
